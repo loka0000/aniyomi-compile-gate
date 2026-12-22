@@ -33,6 +33,7 @@ import eu.kanade.tachiyomi.ui.player.loader.HosterLoader
 import eu.kanade.tachiyomi.ui.player.settings.OrderNetwork
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import eu.kanade.tachiyomi.ui.player.settings.SubtitlePreferences
+import eu.kanade.tachiyomi.ui.player.settings.Visibility
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.storage.toFFmpegString
 import eu.kanade.tachiyomi.util.system.copyToClipboard
@@ -878,11 +879,27 @@ class AnimeDownloader(
         val serverOrder = preferences.serverOrder(network).get()
         val qualityOrder = preferences.qualityOrder(network).get()
         val ordered = hosters.inSavedOrder(serverOrder) { it.hosterName }
+        // A server or a quality he hid in the player's sheet is not one this download may take: the
+        // order alone does not say which ones are hidden, so the download was landing on a version
+        // he had told the app he did not want. The cast already asks for the same two sets.
+        val rules = preferences.visibilityRules().get()
         download.video = HosterLoader.getBestVideo(
             source = download.source,
             hosterList = ordered,
             preferredFirst = false,
             qualityOrder = qualityOrder,
+            hiddenServers = Visibility.hiddenNames(
+                rules,
+                Visibility.SERVERS,
+                download.anime.id,
+                download.source.id,
+            ),
+            hiddenQualities = Visibility.hiddenNames(
+                rules,
+                Visibility.QUALITIES,
+                download.anime.id,
+                download.source.id,
+            ),
         ) ?: throw Exception(context.stringResource(AYMR.strings.video_list_empty_error))
     }
 
