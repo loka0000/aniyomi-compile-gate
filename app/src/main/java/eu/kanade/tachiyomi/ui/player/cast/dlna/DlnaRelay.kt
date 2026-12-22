@@ -395,7 +395,10 @@ class DlnaRelay(
                         if (!absolute.substringBefore('?').endsWith(".ts", ignoreCase = true)) {
                             allTransportStream = false
                         }
-                        publish(absolute, headers)
+                        // publish answers with the link the set can fetch, or with nothing when the
+                        // segment cannot be served: the line itself is kept then, instead of the
+                        // word "null" being written into the playlist where a link should be.
+                        publish(absolute, headers) ?: line
                     } else {
                         line
                     }
