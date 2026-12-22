@@ -327,8 +327,16 @@ object PartialStreamServer {
                     addHeader("Location", remote)
                 }
             }
-            // An init segment is the header of the stream, not a piece of it.
-            val type = if (name == "init") "video/mp4" else "video/mp2t"
+            // The type follows the segment's own container. An fMP4 playlist names its fragments
+            // .m4s through EXT-X-MAP, and calling those video/mp2t is a type the fragment does not
+            // have - the player only survives it by sniffing. An init segment is the header of the
+            // stream, not a piece of it, and it is always MP4.
+            val extension = name.substringAfterLast('.', "").lowercase()
+            val type = when {
+                name == "init" -> "video/mp4"
+                extension in MP4_SEGMENT_EXTENSIONS -> "video/mp4"
+                else -> "video/mp2t"
+            }
             return newFixedLengthResponse(Response.Status.OK, type, file.inputStream(), file.length())
         }
     }
@@ -450,3 +458,6 @@ object PartialStreamServer {
         }
     }
 }
+
+/** Segment extensions that carry an MP4 fragment rather than a transport stream packet. */
+private val MP4_SEGMENT_EXTENSIONS = setOf("mp4", "m4s", "m4v", "m4a")
