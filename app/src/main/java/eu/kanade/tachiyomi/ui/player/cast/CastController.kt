@@ -98,6 +98,17 @@ interface CastQueue {
     suspend fun previous(current: CastItem): CastItem? = null
 
     suspend fun markWatched(current: CastItem)
+
+    /**
+     * The episodes this queue walks, in the order it walks them, as the screen that started the cast
+     * had them.
+     *
+     * The controller keeps its own copy of the queue so a cast survives the screen being closed, but
+     * it must not choose its own selection: downloaded-only, a hidden-episode filter, the source's
+     * own order - all of that is the screen's, and a queue rebuilt from every episode sorted by
+     * number would walk episodes he cannot play and in the other direction.
+     */
+    fun selection(): List<Long>? = null
 }
 
 /** The player's side of a cast: what it is playing, and how to stop and resume it locally. */
@@ -381,18 +392,28 @@ object CastController : SessionManagerListener<CastSession> {
      * Builds the controller's own queue for [animeId], or null when the series cannot be resolved
      * here - a source that is no longer installed, an anime that is gone, no episodes.
      */
-    private suspend fun buildOwnQueue(animeId: Long): CastQueue? = withContext(Dispatchers.IO) {
-        runCatching {
-            val anime = Injekt.get<tachiyomi.domain.entries.anime.interactor.GetAnime>().await(animeId)
-                ?: return@runCatching null
-            val source = Injekt.get<tachiyomi.domain.source.anime.service.AnimeSourceManager>().get(anime.source)
-                ?: return@runCatching null
-            val episodes = Injekt.get<tachiyomi.domain.items.episode.interactor.GetEpisodesByAnimeId>()
-                .await(animeId)
-            if (episodes.isEmpty()) return@runCatching null
-            EpisodeCastQueue(anime, source, episodes) as CastQueue
-        }.getOrNull()
-    }
+    private suspend fun buildOwnQueue(animeId: Long, selection: List<Long>?): CastQueue? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val anime = Injekt.get<tachiyomi.domain.entries.anime.interactor.GetAnime>().await(animeId)
+                    ?: return@runCatching null
+                val source = Injekt.get<tachiyomi.domain.source.anime.service.AnimeSourceManager>()
+                    .get(anime.source)
+                    ?: return@runCatching null
+                val all = Injekt.get<tachiyomi.domain.items.episode.interactor.GetEpisodesByAnimeId>()
+                    .await(animeId)
+                if (all.isEmpty()) return@runCatching null
+                // The screen's own selection and order, when it gave one: the same episodes it would
+                // walk, in the order it would walk them. Without one, every episode by number.
+                val byId = all.associateBy { it.id }
+                val ordered = selection?.mapNotNull { byId[it] }.orEmpty()
+                if (ordered.isNotEmpty()) {
+                    EpisodeCastQueue(anime, source, ordered, keepOrder = true) as CastQueue
+                } else {
+                    EpisodeCastQueue(anime, source, all) as CastQueue
+                }
+            }.getOrNull()
+        }
 
     fun detachPlayer(playerBridge: CastPlayerBridge) {
         if (bridge === playerBridge) {
@@ -760,7 +781,9 @@ object CastController : SessionManagerListener<CastSession> {
         if (ownQueueAnimeId != newItem.animeId) {
             ownQueueAnimeId = newItem.animeId
             ownQueue = null
-            scope.launch { ownQueue = buildOwnQueue(newItem.animeId) }
+            // The entry point's selection is taken here, while it is still there to ask.
+            val selection = castQueue?.selection()
+            scope.launch { ownQueue = buildOwnQueue(newItem.animeId, selection) }
         }
         // A new episode on the TV may run past its own end; the previous one already did.
         advancedEpisodeId = null
@@ -1810,9 +1833,16 @@ class EpisodeCastQueue(
     private val anime: Anime,
     private val source: AnimeSource,
     episodes: List<Episode>,
+    /**
+     * The list is already in the order it should be walked. The player's playlist is in the source's
+     * order, which is not the number order, and re-sorting it here sent the cast the other way.
+     */
+    keepOrder: Boolean = false,
 ) : CastQueue {
 
-    private val ordered = episodes.sortedBy { it.episodeNumber }
+    private val ordered = if (keepOrder) episodes else episodes.sortedBy { it.episodeNumber }
+
+    override fun selection(): List<Long> = ordered.map { it.id }
 
     private val seenStatus: SetSeenStatus by lazy { Injekt.get<SetSeenStatus>() }
 
