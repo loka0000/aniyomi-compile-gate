@@ -102,7 +102,26 @@ class AnimeUpdatesScreenModel(
     /** The download state worked out for each row, dropped when the download cache changes. */
     private val downloadStates = mutableMapOf<Long, AnimeDownload.State>()
 
+    /**
+     * How many times the download cache has changed under this screen.
+     *
+     * The rows are rebuilt from it, so a change is what tells them to work their state out again
+     * once [downloadStates] has been emptied. Without it the answers kept in that map outlived the
+     * files they were about: a download that finished somewhere else, or a delete from the library,
+     * left the badge on the row saying what used to be true.
+     */
+    private val cacheVersion = MutableStateFlow(0L)
+
     init {
+        screenModelScope.launchIO {
+            downloadCache.changes.collect {
+                // A file appeared or went: every answer in the map was worked out against the cache
+                // as it was, so they are all dropped and the rows ask again on the next build.
+                downloadStates.clear()
+                cacheVersion.update { it + 1 }
+            }
+        }
+
         screenModelScope.launchIO {
             // Set date limit for recent episodes
 
@@ -113,12 +132,16 @@ class AnimeUpdatesScreenModel(
                 limitMonths.flatMapLatest { months ->
                     getUpdates.subscribe(ZonedDateTime.now().minusMonths(months.toLong()).toInstant())
                 }.distinctUntilChanged(),
-                // Not used to clear the cache: it carries no episode, so clearing it here would
-                // either do nothing useful or defeat the cache entirely depending on how often it
-                // fires. The entries follow the queue and the deletions below instead.
+                // Not used for the answers themselves - it carries no episode - but it is what makes
+                // the list build again once the states below have been dropped. It is read in its own
+                // collector, which empties the map before this fires, so the cache is not defeated by
+                // every queue tick: only a file appearing or going empties it.
                 downloadCache.changes,
                 downloadManager.queueState,
-            ) { updates, _, _ -> updates }
+                // Emits after the map above is emptied, so the rows are built again with the states
+                // asked for afresh instead of the ones that were kept.
+                cacheVersion,
+            ) { updates, _, _, _ -> updates }
                 .catch {
                     logcat(LogPriority.ERROR, it)
                     _events.send(Event.InternalError)
