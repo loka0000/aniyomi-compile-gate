@@ -206,7 +206,7 @@ class PlayerActivity : BaseActivity() {
          * The player's own playlist: the downloaded-only filter, the source's order and the episode
          * sort are all in it, and the cast walks what the player would walk.
          */
-        override fun selection(): List<Long>? = viewModel.currentPlaylist.value.map { it.id }
+        override fun selection(): List<Long>? = viewModel.currentPlaylist.value.mapNotNull { it.id }
 
         override suspend fun next(current: CastItem): CastItem? {
             // The local load is what builds the address the TV is given, so it must not be routed
