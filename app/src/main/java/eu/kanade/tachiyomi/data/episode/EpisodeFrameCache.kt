@@ -226,6 +226,9 @@ object EpisodeFrameCache {
      */
     suspend fun storeFromPlayer(context: Context, episodeId: Long, image: File): Boolean =
         withContext(Dispatchers.IO) {
+            // The feature's own switch, the same one every other way in checks: with the frames
+            // turned off, playing an episode still wrote one to the cache and left it there.
+            if (!features.episodeFrames().get()) return@withContext false
             val bitmap = runCatching { BitmapFactory.decodeFile(image.absolutePath) }.getOrNull()
                 ?: return@withContext false
             // A frame of the opening that is still black is no better than the cover: it is dropped
