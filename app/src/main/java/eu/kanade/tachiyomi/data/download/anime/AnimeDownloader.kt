@@ -344,18 +344,23 @@ class AnimeDownloader(
 
             // Use supervisorScope to cancel child jobs when the downloader job is cancelled
             supervisorScope {
-                val downloadJobs = mutableMapOf<AnimeDownload, Job>()
+                // Keyed by the episode, not by the download object: AnimeDownload is a data class
+                // with `var video` in its constructor, so its hashCode changes the moment a fresh
+                // link replaces the video - the next emission then failed to find the row and a
+                // second transfer for the same episode ran beside the first.
+                val downloadJobs = mutableMapOf<Long, Job>()
 
                 activeDownloadsFlow.collectLatest { activeDownloads ->
-                    val downloadJobsToStop = downloadJobs.filter { it.key !in activeDownloads }
-                    downloadJobsToStop.forEach { (download, job) ->
+                    val activeIds = activeDownloads.mapTo(mutableSetOf()) { it.episode.id }
+                    val downloadJobsToStop = downloadJobs.filter { it.key !in activeIds }
+                    downloadJobsToStop.forEach { (episodeId, job) ->
                         job.cancel()
-                        downloadJobs.remove(download)
+                        downloadJobs.remove(episodeId)
                     }
 
-                    val downloadsToStart = activeDownloads.filter { it !in downloadJobs }
+                    val downloadsToStart = activeDownloads.filter { it.episode.id !in downloadJobs }
                     downloadsToStart.forEach { download ->
-                        downloadJobs[download] = launchDownloadJob(download)
+                        downloadJobs[download.episode.id] = launchDownloadJob(download)
                     }
                 }
             }
