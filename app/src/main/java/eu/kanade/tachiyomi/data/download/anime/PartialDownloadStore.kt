@@ -166,5 +166,13 @@ class PartialDownloadStore(
  */
 fun partialFingerprint(videoTitle: String, url: String): String {
     val path = url.substringBefore('?').substringBefore('#')
-    return "$videoTitle|${path.substringAfterLast('/')}"
+    // The whole path, not only its last segment. A playlist served as .../1080/index.m3u8 and
+    // .../720/index.m3u8 - or .../index.m3u8 and .../playlist.m3u8 - is two different files, and the
+    // last segment alone gave them one fingerprint, so a partial fetched for one rendition was
+    // served for the other. A segment that is only a signature changes on every resolve, so it is
+    // dropped instead of being made part of the identity.
+    val cleaned = path.split('/').joinToString("/") { part ->
+        if (part.length >= 24 && part.all { it.isLetterOrDigit() || it == '_' || it == '-' }) "_" else part
+    }
+    return "$videoTitle|$cleaned"
 }
