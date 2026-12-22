@@ -37,6 +37,7 @@ import eu.kanade.tachiyomi.ui.player.loader.HosterLoader
 import eu.kanade.tachiyomi.ui.player.settings.OrderNetwork
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import eu.kanade.tachiyomi.ui.player.settings.Visibility
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +47,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
@@ -213,6 +215,13 @@ object CastController : SessionManagerListener<CastSession> {
 
     /** The timer that takes the "connecting" line away when no TV ever comes up. */
     private var connectWatchdog: Job? = null
+
+    /**
+     * The receiver's answer to the last load, for the screen that has to know whether the episode
+     * was really taken before it says so. It stays after the answer comes, so a screen that asks a
+     * moment late still gets it instead of taking silence for success.
+     */
+    private var pendingLoad: CompletableDeferred<CastRefusal?>? = null
 
     /** Whether the switch has already been watched, so it is watched once. */
     private var watchingCastSwitch = false
@@ -485,6 +494,8 @@ object CastController : SessionManagerListener<CastSession> {
         // The receiver answers the load, and its answer is the cast: the phone used to remember the
         // episode and say it was sent before that answer came back, so a TV that refused the stream
         // was left with a bar at 0:00/0:00, a saved cast and nothing playing.
+        val answer = CompletableDeferred<CastRefusal?>()
+        pendingLoad = answer
         client.load(
             mediaInfo,
             MediaLoadOptions.Builder()
@@ -498,9 +509,10 @@ object CastController : SessionManagerListener<CastSession> {
                 val said = result.status.statusMessage?.takeIf { it.isNotBlank() }
                 val refusal = CastRefusal(CastRefusal.Reason.SET_REFUSED, said)
                 lastRefusal = refusal
-                // Nothing else on screen knows the load was refused: the sheet has already said the
-                // episode was sent, so it is said here.
-                showRefusal(refusal)
+                answer.complete(refusal)
+                // A cast started from the player has no other screen to say it, so it is said here.
+                // The sheets wait on the same answer and report it themselves.
+                if (fromPlayer) showRefusal(refusal)
                 return@setResultCallback
             }
             if (tracks.isNotEmpty()) {
@@ -508,6 +520,7 @@ object CastController : SessionManagerListener<CastSession> {
             }
             rememberCast(newItem, castQueue, fromPlayer)
             publishStatus()
+            answer.complete(null)
         }
         return true
     }
@@ -1117,10 +1130,17 @@ object CastController : SessionManagerListener<CastSession> {
         if (CastSender.currentSession(context)?.remoteMediaClient == null) {
             return Result.failure(IllegalStateException("No TV is connected"))
         }
-        return if (cast(newItem, castQueue)) {
+        if (!cast(newItem, castQueue)) {
+            return Result.failure(CastRefusedException(lastRefusal ?: CastRefusal(CastRefusal.Reason.RELAY_FAILED)))
+        }
+        // cast() only says the load was asked for. The screen that called this says the episode was
+        // sent, so it waits for the receiver's own answer first: "sent to the TV" followed by a
+        // refusal was two things said about the same press.
+        val refusal = withTimeoutOrNull(LOAD_ANSWER_TIMEOUT_MS) { pendingLoad?.await() }
+        return if (refusal == null) {
             Result.success(Unit)
         } else {
-            Result.failure(CastRefusedException(lastRefusal ?: CastRefusal(CastRefusal.Reason.RELAY_FAILED)))
+            Result.failure(CastRefusedException(refusal))
         }
     }
 
@@ -1405,6 +1425,9 @@ object CastController : SessionManagerListener<CastSession> {
 
     /** How long a pick may go unanswered before the "connecting" line is taken away. */
     private const val CONNECT_WATCHDOG_MS = 20_000L
+
+    /** How long a screen waits for the receiver to answer a load before it stops waiting. */
+    private const val LOAD_ANSWER_TIMEOUT_MS = 15_000L
 
     /** How many seconds in a row the set may stay silent before the cast is treated as over. */
 
