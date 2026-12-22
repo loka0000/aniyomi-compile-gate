@@ -83,36 +83,47 @@ fun SubtitleCoverBar(
                 }
                 .size(barWidth, barHeight)
                 .background(Color.Black)
-                .pointerInput(movable, screenWidth, screenHeight, barWidthPx, barHeightPx) {
-                    if (!movable) return@pointerInput
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = {
-                            dragX = 0f
-                            dragY = 0f
-                        },
-                        onDrag = { change, amount ->
-                            change.consume()
-                            dragX += amount.x
-                            dragY += amount.y
-                        },
-                        onDragCancel = {
-                            dragX = 0f
-                            dragY = 0f
-                        },
-                        onDragEnd = {
-                            // The bar keeps its size, so its centre is held far enough from the
-                            // edges that no part of it can leave the screen.
-                            val halfWidth = barWidthPx / 2f / screenWidth
-                            val halfHeight = barHeightPx / 2f / screenHeight
-                            latestOnCenterChange(
-                                (latestCenterX + dragX / screenWidth).coerceIn(halfWidth, 1f - halfWidth),
-                                (latestCenterY + dragY / screenHeight).coerceIn(halfHeight, 1f - halfHeight),
+                // The pointer handler is only installed when the bar can be moved. Installed always,
+                // the bar was a hit target over the middle of the video even when it was locked, and
+                // a single tap, a double tap to seek or a long press in that band went to the bar
+                // instead of the controls behind it.
+                .then(
+                    if (!movable) {
+                        Modifier
+                    } else {
+                        Modifier.pointerInput(screenWidth, screenHeight, barWidthPx, barHeightPx) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    dragX = 0f
+                                    dragY = 0f
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    dragX += amount.x
+                                    dragY += amount.y
+                                },
+                                onDragCancel = {
+                                    dragX = 0f
+                                    dragY = 0f
+                                },
+                                onDragEnd = {
+                                    // The bar keeps its size, so its centre is held far enough from
+                                    // the edges that no part of it can leave the screen.
+                                    val halfWidth = barWidthPx / 2f / screenWidth
+                                    val halfHeight = barHeightPx / 2f / screenHeight
+                                    latestOnCenterChange(
+                                        (latestCenterX + dragX / screenWidth)
+                                            .coerceIn(halfWidth, 1f - halfWidth),
+                                        (latestCenterY + dragY / screenHeight)
+                                            .coerceIn(halfHeight, 1f - halfHeight),
+                                    )
+                                    dragX = 0f
+                                    dragY = 0f
+                                },
                             )
-                            dragX = 0f
-                            dragY = 0f
-                        },
-                    )
-                },
+                        }
+                    },
+                ),
         )
     }
 }
