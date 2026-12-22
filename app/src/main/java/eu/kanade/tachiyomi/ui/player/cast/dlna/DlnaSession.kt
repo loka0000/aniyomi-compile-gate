@@ -862,7 +862,14 @@ class DlnaSession(
         if (copyJob?.isActive == true) return
         val headers = video.headers
         copyJob = copyScope.launch {
-            val copy = ProgressiveAudioGain.await(context, video.videoUrl, headers, level) ?: return@launch
+            val copy = ProgressiveAudioGain.await(context, video.videoUrl, headers, level)
+            if (copy == null) {
+                // Nothing took the level off: not the relay, not a stream from this phone, and not a
+                // copy. Without this the bar went on showing a level the set never had, with no word
+                // about it - gainGivenUp() is what puts "use the TV's volume" there.
+                if (requestedLevel == level) gainFellBack = true
+                return@launch
+            }
             // A level he has already moved on from is not the one the set is put on.
             if (requestedLevel != level) return@launch
             if (servedCopy?.path == copy.path) return@launch
