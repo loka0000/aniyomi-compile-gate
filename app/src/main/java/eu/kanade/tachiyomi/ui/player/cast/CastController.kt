@@ -675,8 +675,14 @@ object CastController : SessionManagerListener<CastSession> {
         val level = percent.coerceIn(1, 100)
         val dlna = dlnaSession
         if (dlna == null) {
-            // A Chromecast is handed the link itself, so there is nothing here to re-encode.
+            // A Chromecast fetches the link itself, so the bytes never pass through this phone and
+            // there is nothing here to re-encode. The level is still kept and published: without it
+            // the status below left gainPercent at its default, so every status tick put the bar
+            // back to 100% and a press flickered to 90% and snapped back a second later.
             DlnaAudioGain.setPercent(level)
+            CastStatusHolder.state.value = CastStatusHolder.state.value?.let {
+                it.copy(gainPercent = level, gainMode = DlnaAudioGain.mode.name, gainUnsupported = true)
+            }
             return
         }
         scope.launch {
@@ -840,7 +846,11 @@ object CastController : SessionManagerListener<CastSession> {
             muted = googleMuted,
             posterUrl = current.posterUrl,
             // The sound is only ever taken down on the way through this phone's relay, and a
-            // Chromecast is handed the link itself.
+            // Chromecast fetches the link itself: the level cannot be applied here, and the line
+            // under the row says so. What he set is still published, because a status that says 100%
+            // is what made the row snap back on every tick.
+            gainPercent = DlnaAudioGain.percent,
+            gainMode = DlnaAudioGain.mode.name,
             gainUnsupported = true,
         )
 
