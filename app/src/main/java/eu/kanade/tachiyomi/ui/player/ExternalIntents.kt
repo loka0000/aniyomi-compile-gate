@@ -183,14 +183,16 @@ class ExternalIntents {
     }
 
     /**
-     * Returns the second to start the external player at.
+     * Returns the position, in milliseconds, to start the external player at.
      *
-     * The episode keeps its position in milliseconds, the same as the player and the cast do, and
-     * the intent carries seconds: every external player reads the "position" extra as seconds. It
-     * was handed the milliseconds as they were, so the player opened an episode hours in - or past
-     * its end - instead of where he stopped.
+     * Milliseconds on both legs, checked against the two players this file builds components for:
+     * Next Player's own PLAYER_API.md states that the request position and the returned position and
+     * duration are in milliseconds, and VLC's Android player intent documentation says the same for
+     * `position`, `extra_position` and `extra_duration`. This road used to divide by a thousand on
+     * the way out and multiply on the way back, so an episode left at 12:00 opened at 0.72 seconds
+     * and came back a thousand times too far in.
      */
-    private fun getLastSecondSeen(): Long {
+    private fun getLastPositionMs(): Long {
         val preserveWatchPos = playerPreferences.preserveWatchingPosition().get()
         // The same rule the player itself follows, so the setting says the same thing on both roads:
         // the position is kept unless the episode is at its very end and the setting is off. The
@@ -201,17 +203,18 @@ class ExternalIntents {
 
         return if (atTheEnd && !preserveWatchPos) {
             // One second in, not zero: an external player reads «0» as no position at all.
-            1L
+            1_000L
         } else {
-            episode.lastSecondSeen / 1000L
+            // Already milliseconds: the episode, the player and the cast all keep it that way.
+            episode.lastSecondSeen
         }
     }
 
     /**
-     * One of the extras an external player answers with, in seconds, whichever box it came in: the
-     * players send these as an Int or a Long depending on the app.
+     * One of the extras an external player answers with, in milliseconds, whichever box it came in:
+     * the players send these as an Int or a Long depending on the app.
      */
-    private fun secondsExtra(intent: Intent, key: String): Long {
+    private fun millisExtra(intent: Intent, key: String): Long {
         val extra = intent.extras?.get(key)
         return if (extra is Int) extra.toLong() else extra as? Long ?: 0L
     }
@@ -315,7 +318,7 @@ class ExternalIntents {
     private fun addExtrasAndFlags(isSupportedPlayer: Boolean, intent: Intent): Intent {
         return intent.apply {
             putExtra("title", anime.title + " - " + episode.name)
-            putExtra("position", getLastSecondSeen().toInt())
+            putExtra("position", getLastPositionMs())
             putExtra("return_result", true)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             if (isSupportedPlayer) putExtra("secure_uri", true)
@@ -413,19 +416,20 @@ class ExternalIntents {
         val duration: Long
         val cause = data.getStringExtra("end_by") ?: ""
 
-        // Check for position and duration as Long values. They come back in seconds - the unit the
-        // intent went out in and the unit an external player answers in - and the episode stores
-        // milliseconds, so the two directions meet here rather than being written a thousandth off.
+        // Both legs are milliseconds: Next Player and VLC both document `position`,
+        // `extra_position` and `extra_duration` that way, and the episode stores milliseconds, so
+        // nothing is scaled here. Scaling the return by a thousand is what made a saved position
+        // read as past the end of its episode.
         if (cause.isNotEmpty()) {
-            currentPosition = secondsExtra(data, "position") * 1000L
-            duration = secondsExtra(data, "duration") * 1000L
+            currentPosition = millisExtra(data, "position")
+            duration = millisExtra(data, "duration")
         } else {
             if (data.extras?.get("extra_position") != null) {
-                currentPosition = data.getLongExtra("extra_position", 0L) * 1000L
-                duration = data.getLongExtra("extra_duration", 0L) * 1000L
+                currentPosition = data.getLongExtra("extra_position", 0L)
+                duration = data.getLongExtra("extra_duration", 0L)
             } else {
-                currentPosition = secondsExtra(data, "position") * 1000L
-                duration = secondsExtra(data, "duration") * 1000L
+                currentPosition = millisExtra(data, "position")
+                duration = millisExtra(data, "duration")
             }
         }
 
