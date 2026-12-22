@@ -197,6 +197,9 @@ internal class AnimeDownloadNotifier(private val context: Context) {
      * @param animeId the id of the entry being warned about
      */
     fun onWarning(reason: String, timeout: Long? = null, contentIntent: PendingIntent? = null, animeId: Long? = null) {
+        // The progress notification goes with it: a pause left it in the shade saying «downloading
+        // 45%» for ever, frozen, beside the warning that says why it stopped.
+        dismissProgress()
         with(errorBuilder()) {
             setContentTitle(context.stringResource(MR.strings.download_notifier_downloader_title))
             setStyle(NotificationCompat.BigTextStyle().bigText(reason))
