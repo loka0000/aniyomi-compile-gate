@@ -128,7 +128,12 @@ class AnimeDownloadStore(
                 val download = AnimeDownload(source, anime, episode)
                 // A download he paused before closing the app comes back paused, not queued: the
                 // queue being restored is not him asking it to carry on.
-                if (obj.paused) download.status = AnimeDownload.State.PAUSED
+                if (obj.paused) {
+                    download.status = AnimeDownload.State.PAUSED
+                    // A pause the network made comes back as one the downloader may lift; his own
+                    // comes back as his.
+                    download.pausedByUser = obj.pausedByUser
+                }
                 downloads.add(download)
             }
         }
@@ -149,6 +154,7 @@ class AnimeDownloadStore(
             episodeId = download.episode.id!!,
             order = order,
             paused = download.status == AnimeDownload.State.PAUSED,
+            pausedByUser = download.pausedByUser,
         )
         return json.encodeToString(obj)
     }
@@ -179,6 +185,8 @@ private data class AnimeDownloadObject(
     val animeId: Long,
     val episodeId: Long,
     val order: Int,
-    /** Whether it was paused by hand, so it comes back paused. */
+    /** Whether it was paused, so it comes back paused. */
     val paused: Boolean = false,
+    /** Whether that pause was his, so it is not lifted on the next start. */
+    val pausedByUser: Boolean = false,
 )

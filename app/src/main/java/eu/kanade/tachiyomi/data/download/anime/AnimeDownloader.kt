@@ -177,9 +177,14 @@ class AnimeDownloader(
         val pending = queueState.value.filter {
             it.status != AnimeDownload.State.DOWNLOADED &&
                 it.status != AnimeDownload.State.ERROR &&
-                it.status != AnimeDownload.State.PAUSED
+                // A pause he made stays; one the network or the schedule made carries on by itself
+                // the next time anything starts the downloader, which is what the reconnect does.
+                (it.status != AnimeDownload.State.PAUSED || !it.pausedByUser)
         }
-        pending.forEach { if (it.status != AnimeDownload.State.QUEUE) it.status = AnimeDownload.State.QUEUE }
+        pending.forEach {
+            if (it.status != AnimeDownload.State.QUEUE) it.status = AnimeDownload.State.QUEUE
+            it.pausedByUser = false
+        }
         // The rows this start queued are written down, or they come back in their old state the next
         // time the app starts.
         if (pending.isNotEmpty()) store.update(pending)
@@ -197,7 +202,10 @@ class AnimeDownloader(
     fun resumeAll() {
         val paused = queueState.value.filter { it.status == AnimeDownload.State.PAUSED }
         if (paused.isEmpty()) return
-        paused.forEach { it.status = AnimeDownload.State.QUEUE }
+        paused.forEach {
+            it.status = AnimeDownload.State.QUEUE
+            it.pausedByUser = false
+        }
         store.update(paused)
         // A running downloader looks at the queue through queueRevision: without this bump the rows
         // went back to QUEUE and nothing picked them up until some other change to the queue.
@@ -222,6 +230,10 @@ class AnimeDownloader(
             .filter { it.status == AnimeDownload.State.DOWNLOADING }
             .onEach { it.status = if (failed) AnimeDownload.State.ERROR else AnimeDownload.State.PAUSED }
             .filter { it.status == AnimeDownload.State.PAUSED }
+            // A stop with a reason is the world's: the network went, the wifi-only rule, or the
+            // schedule's gate. Those rows carry on by themselves when the condition comes back. A
+            // stop with no reason is his own pause-all, and stays.
+            .onEach { it.pausedByUser = reason == null }
         // Written down where the rows are, the same way a pause from the row itself is: a stop that
         // only lived in memory came back queued after a restart while the page still offered
         // "resume all", and the next start - including the one when the player closes - ran it.
@@ -262,6 +274,7 @@ class AnimeDownloader(
         }
         // Written down where the row already sits, so the pause outlives the app being closed
         // without moving it to the end of the queue.
+        downloads.filter { it.status == AnimeDownload.State.PAUSED }.forEach { it.pausedByUser = true }
         store.update(downloads.filter { it.status == AnimeDownload.State.PAUSED })
         queueRevision.update { it + 1 }
     }
@@ -289,7 +302,10 @@ class AnimeDownloader(
     fun resume(downloads: List<AnimeDownload>) {
         val resumed = downloads.filter { it.status == AnimeDownload.State.PAUSED }
         if (resumed.isEmpty()) return
-        resumed.forEach { it.status = AnimeDownload.State.QUEUE }
+        resumed.forEach {
+            it.status = AnimeDownload.State.QUEUE
+            it.pausedByUser = false
+        }
         // Written down as resumed, or it would come back paused the next time the app starts.
         store.update(resumed)
         if (isRunning) queueRevision.update { it + 1 } else start()

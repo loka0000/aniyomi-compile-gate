@@ -73,6 +73,17 @@ class AnimeDownloadManager(
         get() = AnimeDownloadJob.isRunningFlow(context)
 
     /**
+     * Rows the world paused rather than him: the network going, the wifi-only rule, the schedule.
+     *
+     * They carry on by themselves, so the worker asks to be run again while there are any - that is
+     * what makes the queue pick up when the connection comes back.
+     */
+    val hasAutoResumableDownloads: Boolean
+        get() = downloader.queueState.value.any {
+            it.status == AnimeDownload.State.PAUSED && !it.pausedByUser
+        }
+
+    /**
      * Tells the downloader to begin downloads.
      */
     fun startDownloads() {

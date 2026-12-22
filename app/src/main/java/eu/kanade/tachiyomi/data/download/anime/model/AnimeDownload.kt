@@ -24,6 +24,15 @@ data class AnimeDownload(
     @Transient
     private val _statusFlow = MutableStateFlow(State.NOT_DOWNLOADED)
 
+    /**
+     * Whether the pause on this row was his, and only he lifts it.
+     *
+     * A row paused by the network going, by the wifi-only rule or by the schedule is not his pause:
+     * it carries on by itself when the condition comes back. Kept out of the constructor on purpose -
+     * a field in the data class would join equals/hashCode, and this class is a map key.
+     */
+    var pausedByUser: Boolean = false
+
     @Transient
     val statusFlow = _statusFlow.asStateFlow()
     var status: State

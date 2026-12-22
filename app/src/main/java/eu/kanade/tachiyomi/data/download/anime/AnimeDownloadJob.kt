@@ -73,7 +73,8 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
         var active = networkCheck && downloadManager.downloaderStart()
 
         if (!active) {
-            return Result.failure()
+            // No connection but rows waiting on it: ask to be run again rather than dropping them.
+            return if (downloadManager.hasAutoResumableDownloads) Result.retry() else Result.failure()
         }
 
         setForegroundSafely()
@@ -91,6 +92,14 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
         // Keep the worker running when needed
         while (active) {
             active = !isStopped && downloadManager.isRunning && networkCheck
+        }
+
+        // The network going is not the end of the queue: those rows were paused, not failed, and
+        // nothing else would ever bring them back - the downloader skips a pause it thinks is his.
+        // Asking WorkManager for another run is what makes the queue carry on by itself when the
+        // connection returns. A stop he asked for ends the work for good.
+        if (!isStopped && !networkCheck && downloadManager.hasAutoResumableDownloads) {
+            return Result.retry()
         }
 
         return Result.success()
