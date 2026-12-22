@@ -64,6 +64,11 @@
     <string name="pref_intro_length">طول مدة تخطي المقدمة</string>
     <string name="pref_skip_length">إضغط مرتين لتخطي المقدمة</string>
     <string name="pref_skip_disable">تعطيل</string>
+    <string name="pref_skip_30">30 ث</string>
+    <string name="pref_skip_20">20 ث</string>
+    <string name="pref_skip_10">10 ث</string>
+    <string name="pref_skip_5">5 ث</string>
+    <string name="pref_skip_3">3 ث</string>
     <string name="pref_player_smooth_seek">تمكين البحث الدقيق</string>
     <string name="pref_player_smooth_seek_summary">عند التمكين، لن يركز البحث على الإطارات المفتاحية، مما يجعل البحث أكثر دقة وأيضا ابطأ</string>
     <string name="pref_category_double_tap">النقر المزدوج</string>
