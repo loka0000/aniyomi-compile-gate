@@ -84,7 +84,7 @@ object PartialStreamServer {
      * The address to play [episodeId] from, or null when it is not being downloaded, not enough of it
      * is on the phone, or the switch is off - in which case the caller plays the stream as always.
      */
-    fun urlFor(context: Context, episodeId: Long, onlineUrl: String): String? {
+    fun urlFor(context: Context, episodeId: Long, onlineUrl: String, videoTitle: String): String? {
         return runCatching {
             if (!Injekt.get<FeaturePreferences>().downloadWhileWatching().get()) {
                 logcat(LogPriority.INFO) { "partial stream: the switch is off" }
@@ -95,6 +95,15 @@ object PartialStreamServer {
             val state = store.load(key)
             if (state == null) {
                 logcat(LogPriority.INFO) { "partial stream: nothing downloaded yet for $episodeId" }
+                return null
+            }
+            // The bytes on disk belong to one stream: a particular source's particular quality. The
+            // lookup was by episode id alone, so choosing another quality of the same episode
+            // played the download that was already here - the wrong file, from the wrong source -
+            // and only then noticed. A fingerprint that does not match this video is no partial.
+            val expected = partialFingerprint(videoTitle, onlineUrl)
+            if (state.fingerprint.isNotEmpty() && state.fingerprint != expected) {
+                logcat(LogPriority.INFO) { "partial stream: the download here is another stream" }
                 return null
             }
             val total = state.totalBytes

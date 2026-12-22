@@ -47,6 +47,7 @@ object HybridHls {
         episodeId: Long,
         playlistUrl: String,
         headers: Headers?,
+        videoTitle: String,
     ): String? = withContext(Dispatchers.IO) {
         runCatching {
             if (!Injekt.get<FeaturePreferences>().hybridHls().get()) return@runCatching null
@@ -55,6 +56,14 @@ object HybridHls {
             val key = episodeId.toString()
             val state = store.load(key) ?: return@runCatching null
             if (state.segments.isEmpty()) return@runCatching null
+            // The segments here belong to one rendition of one source. Serving them for another
+            // quality would mix that quality's playlist with these bytes - and the init segment of
+            // one with the fragments of another is a file no decoder can open.
+            val expected = partialFingerprint(videoTitle, playlistUrl)
+            if (state.fingerprint.isNotEmpty() && state.fingerprint != expected) {
+                logcat(LogPriority.INFO) { "hls: the download here is another rendition" }
+                return@runCatching null
+            }
             val source = sources[episodeId]?.takeIf { it.requestedUrl == playlistUrl }
                 ?: load(playlistUrl, headers) ?: return@runCatching null
             sources[episodeId] = source

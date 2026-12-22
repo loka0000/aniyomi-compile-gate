@@ -2698,10 +2698,18 @@ class PlayerViewModel @JvmOverloads constructor(
         // the switch off, an index that is not there yet - leaves the stream exactly as it was.
         val partialUrl = currentEpisode.value?.id?.let { episodeId ->
             val app = Injekt.get<Application>()
-            PartialStreamServer.urlFor(app, episodeId, resolvedVideo.videoUrl)
+            // The title is part of the download's own fingerprint, so the partial is only offered
+            // when the bytes here really are this video - not another quality or source.
+            PartialStreamServer.urlFor(app, episodeId, resolvedVideo.videoUrl, resolvedVideo.videoTitle)
                 // An HLS download has no file to stream, so it is served as a playlist instead:
                 // the segments that are here from the phone, the rest from the source.
-                ?: HybridHls.urlFor(app, episodeId, resolvedVideo.videoUrl, resolvedVideo.headers)
+                ?: HybridHls.urlFor(
+                    app,
+                    episodeId,
+                    resolvedVideo.videoUrl,
+                    resolvedVideo.headers,
+                    resolvedVideo.videoTitle,
+                )
         }
         val playable = if (partialUrl != null) resolvedVideo.copy(videoUrl = partialUrl) else resolvedVideo
 
