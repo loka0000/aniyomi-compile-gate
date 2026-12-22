@@ -741,7 +741,7 @@
     <string name="pref_features_sizes_summary">Each server shows its qualities and the size of the episode next to it.</string>
     <string name="continue_watching_season">Season %1$s</string>
     <string name="continue_watching_episode">Episode %1$s</string>
-    <string name="continue_watching_time">%1$s of %2$s · %3$s٪</string>
+    <string name="continue_watching_time">%1$s of %2$s · %3$s%%</string>
     <string name="episode_servers_title">Servers</string>
     <string name="episode_quality_title">Quality</string>
     <string name="episode_servers_empty">No servers for this episode right now.</string>
