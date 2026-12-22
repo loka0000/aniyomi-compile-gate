@@ -228,6 +228,15 @@ object CastController : SessionManagerListener<CastSession> {
         val advancedEpisodeId: Long?,
         /** The level the cast was playing at, so a refusal puts that back with the episode. */
         val gainPercent: Int,
+
+        /**
+         * How that level was being taken off: OFF, DB, FLOOR or PHONE.
+         *
+         * The level is not always applied by this phone: a stream it cannot rebuild is turned down
+         * through the set's own dB volume or its lowest step, and the level the relay holds says
+         * nothing about that - it stays 100 for the whole cast. The bar's own state knows.
+         */
+        val gainMode: String,
     )
 
     /** The DLNA TV that is connected right now; null when the cast is on Google Cast or nothing. */
@@ -587,7 +596,8 @@ object CastController : SessionManagerListener<CastSession> {
                     lastDlnaDuration,
                     lastDlnaPlaying,
                     advancedEpisodeId,
-                    DlnaAudioGain.percent,
+                    CastStatusHolder.state.value?.gainPercent ?: DlnaAudioGain.percent,
+                    CastStatusHolder.state.value?.gainMode ?: "OFF",
                 )
             }
             rememberCast(newItem, castQueue, fromPlayer)
@@ -1448,7 +1458,8 @@ object CastController : SessionManagerListener<CastSession> {
                     lastDlnaDuration,
                     lastDlnaPlaying,
                     advancedEpisodeId,
-                    DlnaAudioGain.percent,
+                    CastStatusHolder.state.value?.gainPercent ?: DlnaAudioGain.percent,
+                    CastStatusHolder.state.value?.gainMode ?: "OFF",
                 )
             }
             resetCastLevel()
@@ -1562,10 +1573,13 @@ object CastController : SessionManagerListener<CastSession> {
             // The bar is put back with it: resetCastLevel wrote 100 there before the set was handed
             // the refused episode, and the poll keeps republishing whatever the state holds.
             if (before.gainPercent < 100) {
+                // The level is put back the way it was being taken off, not assumed to be the phone's
+                // own: setQuiet asks the set again when that is how it was done, and answers with the
+                // way it actually took it.
                 val quiet = runCatching { session.setQuiet(before.gainPercent) }.getOrNull()
                 CastStatusHolder.state.value = CastStatusHolder.state.value?.copy(
                     gainPercent = before.gainPercent,
-                    gainMode = (quiet ?: DlnaSession.Quiet.PHONE).name,
+                    gainMode = quiet?.name ?: before.gainMode,
                 )
             }
             if (!basePreferences.incognitoMode().get()) {
