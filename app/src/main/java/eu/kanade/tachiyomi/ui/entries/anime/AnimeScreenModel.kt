@@ -1049,10 +1049,12 @@ class AnimeScreenModel(
         if (episodes.isEmpty()) return emptyList()
         if (thenMarkSeen && !downloadPreferences.removeAfterMarkedAsRead().get()) return emptyList()
         val anime = successState?.anime ?: return emptyList()
-        // A local folder is not the download store, so it never asks.
-        if (anime.isLocal()) return emptyList()
         val candidates = if (thenMarkSeen) episodes.filterNot { it.seen } else episodes
         if (candidates.isEmpty()) return emptyList()
+        // A local series and the «Aniyomi videos» folder are not in the download cache, so asking it
+        // would answer zero and the deletion would run with no confirmation at all. Every episode of
+        // such a series is a file on this phone, so the candidates are the files that will go.
+        if (anime.isLocal()) return candidates
         return downloadManager.episodesThatWouldBeDeleted(candidates, anime)
     }
 
