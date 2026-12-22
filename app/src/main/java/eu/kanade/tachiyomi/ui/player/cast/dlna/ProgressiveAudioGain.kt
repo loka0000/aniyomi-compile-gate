@@ -93,6 +93,7 @@ private fun feedEncoderWith(
     pcm: ByteBuffer,
     presentationTimeUs: Long,
     onIdle: () -> Unit,
+    alive: () -> Boolean = { true },
 ) {
     var offset = 0
     // The read point is where the block starts plus what has already been taken. It used to be the
@@ -102,12 +103,20 @@ private fun feedEncoderWith(
     // input buffer is far larger, so the split almost never happens.
     val start = pcm.position()
     val size = pcm.limit() - start
+    var waitingSince = 0L
     while (offset < size) {
+        // A copy that has been superseded, or an encoder that has stopped taking sound, ends this
+        // loop instead of holding the codec and a core for the rest of the copy.
+        if (!alive()) return
         val index = encoder.dequeueInputBuffer(CODEC_TIMEOUT_US)
         if (index < 0) {
             onIdle()
+            val now = System.currentTimeMillis()
+            if (waitingSince == 0L) waitingSince = now
+            if (now - waitingSince > FEED_STALL_MS) return
             continue
         }
+        waitingSince = 0L
         val input = encoder.getInputBuffer(index) ?: return
         input.clear()
         pcm.position(start + offset)
@@ -189,6 +198,10 @@ object ProgressiveAudioGain {
      * television's own speakers, and re-encoding a 640 kbps AC3 track to AAC at the same rate costs
      * five times the encoder work and five times the file for a difference nothing hears.
      */
+
+    /** How long a feed may wait for an encoder input buffer before it gives up. */
+    private const val FEED_STALL_MS = 10_000L
+
     private const val CAST_MAX_BITRATE = 160_000
 
     /**
@@ -913,43 +926,15 @@ object ProgressiveAudioGain {
             var decoderDone = false
             var outputDone = false
             var lastProgress = 0
+            var eosQueued = false
 
-            while (!outputDone) {
-                if (!alive()) return false
-                if (!inputDone) {
-                    val index = decode.dequeueInputBuffer(TIMEOUT_US)
-                    if (index >= 0) {
-                        val buffer = decode.getInputBuffer(index) ?: ByteBuffer.allocate(0)
-                        val size = extractor.readSampleData(buffer, 0)
-                        if (size < 0) {
-                            decode.queueInputBuffer(index, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inputDone = true
-                        } else {
-                            decode.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
-                            extractor.advance()
-                        }
-                    }
-                }
-
-                val outIndex = decode.dequeueOutputBuffer(info, TIMEOUT_US)
-                if (outIndex >= 0) {
-                    val pcm = decode.getOutputBuffer(outIndex)
-                    if (pcm != null && info.size > 0) {
-                        applyGain(pcm, info.offset, info.size, gain)
-                        feedEncoder(encode, pcm, info.presentationTimeUs)
-                    }
-                    decode.releaseOutputBuffer(outIndex, false)
-                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 && !decoderDone) {
-                        // The end of the sound is the end of the encoder's input too, and without it
-                        // the encoder never says it is finished and the loop below never ends.
-                        decoderDone = true
-                        val index = encode.dequeueInputBuffer(TIMEOUT_US)
-                        if (index >= 0) {
-                            encode.queueInputBuffer(index, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                        }
-                    }
-                }
-
+            /**
+             * Takes whatever the encoder has finished and writes it, so its buffers can be used
+             * again. Called from the loop and from the feed's own idle path: an encoder whose output
+             * buffers are all full cannot free an input buffer, so waiting without draining is a
+             * stall that never ends.
+             */
+            fun drainEncoder() {
                 while (true) {
                     val encIndex = encode.dequeueOutputBuffer(info, 0L)
                     if (encIndex == MediaCodec.INFO_TRY_AGAIN_LATER) break
@@ -977,6 +962,52 @@ object ProgressiveAudioGain {
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
                 }
             }
+
+            while (!outputDone) {
+                if (!alive()) return false
+                // The end of the sound is queued from the top of the loop, not only where the
+                // decoder's last output happened to arrive: that moment may have no input buffer
+                // free, and then the encoder was never told the sound ended, outputDone never
+                // became true, and this loop spun for ever.
+                if (decoderDone && !eosQueued) {
+                    val index = encode.dequeueInputBuffer(0L)
+                    if (index >= 0) {
+                        encode.queueInputBuffer(index, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        eosQueued = true
+                    }
+                }
+                if (!inputDone) {
+                    val index = decode.dequeueInputBuffer(TIMEOUT_US)
+                    if (index >= 0) {
+                        val buffer = decode.getInputBuffer(index) ?: ByteBuffer.allocate(0)
+                        val size = extractor.readSampleData(buffer, 0)
+                        if (size < 0) {
+                            decode.queueInputBuffer(index, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            decode.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+
+                val outIndex = decode.dequeueOutputBuffer(info, TIMEOUT_US)
+                if (outIndex >= 0) {
+                    val pcm = decode.getOutputBuffer(outIndex)
+                    if (pcm != null && info.size > 0) {
+                        applyGain(pcm, info.offset, info.size, gain)
+                        feedEncoder(encode, pcm, info.presentationTimeUs, ::drainEncoder, alive)
+                    }
+                    decode.releaseOutputBuffer(outIndex, false)
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 && !decoderDone) {
+                        // The end of the sound is the end of the encoder's input too, and without it
+                        // the encoder never says it is finished and the loop below never ends.
+                        decoderDone = true
+                    }
+                }
+
+                drainEncoder()
+            }
             return muxerStarted && target.length() > 0L
         } finally {
             runCatching { muxer?.stop() }
@@ -989,8 +1020,13 @@ object ProgressiveAudioGain {
         }
     }
 
-    private fun feedEncoder(encoder: MediaCodec, pcm: ByteBuffer, presentationTimeUs: Long) =
-        feedEncoderWith(encoder, pcm, presentationTimeUs) {}
+    private fun feedEncoder(
+        encoder: MediaCodec,
+        pcm: ByteBuffer,
+        presentationTimeUs: Long,
+        onIdle: () -> Unit,
+        alive: () -> Boolean,
+    ) = feedEncoderWith(encoder, pcm, presentationTimeUs, onIdle, alive)
 
     private fun applyGain(buffer: ByteBuffer, offset: Int, size: Int, gain: Float) =
         applyGainTo(buffer, offset, size, gain)
