@@ -1598,7 +1598,14 @@ object CastController : SessionManagerListener<CastSession> {
                 val reportedPosition = position?.positionMs?.takeIf { it > 0L && !switching }
                 val reportedDuration = position?.durationMs?.takeIf { it > 0L && !switching }
                 if (reportedPosition != null) lastDlnaPosition = reportedPosition
-                if (reportedDuration != null) {
+                // A stream this phone is still making has no length yet: the set is given an EVENT
+                // playlist whose length is whatever exists so far, and the producer is paced twenty
+                // seconds ahead, so the first length it reports is about twenty seconds. Taking it
+                // as the episode's length made the end test fire at eighteen seconds - the episode
+                // marked watched, its position written there, the next one sent, and with
+                // remove-after-marked-as-read on, the download deleted.
+                val liveStream = session.liveStream
+                if (reportedDuration != null && !liveStream) {
                     // A length that disagrees with the one this episode has been reporting is a set
                     // still reading a file, not a shorter episode.
                     val known = lastDlnaDuration
@@ -1606,12 +1613,23 @@ object CastController : SessionManagerListener<CastSession> {
                         lastDlnaDuration = reportedDuration
                     }
                 }
-                if (state != null) lastDlnaPlaying = state == "PLAYING"
+                if (state != null) {
+                    lastDlnaPlaying = state == "PLAYING"
+                    // The set can be paused from its own remote, and the stream being made has to
+                    // hear it or it keeps writing segments nobody is reading.
+                    session.notePlaying(lastDlnaPlaying)
+                }
                 // The set's own length when it reports one, and the length the phone knows
                 // otherwise: a live playlist carries none, and with 0 here the bar sat at 0:00, the
                 // scrubber was dead, the end of the episode was never reached and a set that
                 // stopped near it was treated as a set that had gone.
-                val knownDuration = lastDlnaDuration.takeIf { it > 0L } ?: current.durationMs
+                val knownDuration = if (liveStream) {
+                    // The length the phone knows, never the one the set is reading out of a playlist
+                    // that is still growing.
+                    current.durationMs
+                } else {
+                    lastDlnaDuration.takeIf { it > 0L } ?: current.durationMs
+                }
 
                 // A set stopped by its own remote answers STOPPED, and nothing here asked for it: a
                 // pause answers PAUSED, and a set being moved onto another link is left alone above.
