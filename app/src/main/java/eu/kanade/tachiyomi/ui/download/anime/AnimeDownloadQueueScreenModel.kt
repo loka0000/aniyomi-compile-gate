@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadManager
 import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
 import eu.kanade.tachiyomi.databinding.DownloadListBinding
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,6 +63,12 @@ class AnimeDownloadQueueScreenModel(
     }
 
     fun isRunning(): Boolean = downloadManager.isRunning
+
+    /**
+     * Whether the download worker is running, as a flow: the page's stop button reads this instead
+     * of remembering a boolean, so it agrees with the queue after any change it did not make itself.
+     */
+    val runningFlow: Flow<Boolean> = downloadManager.isDownloaderRunning
 
     /**
      * Map of jobs for active downloads.

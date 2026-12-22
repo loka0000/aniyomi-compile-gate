@@ -187,7 +187,9 @@ private fun DownloadTuningRow(screenModel: AnimeDownloadQueueScreenModel) {
  */
 @Composable
 private fun QueueStopRow(screenModel: AnimeDownloadQueueScreenModel) {
-    var running by remember { mutableStateOf(screenModel.isRunning()) }
+    // Read from the worker, not from a copy taken when the row was first drawn: the button flipped a
+    // remembered boolean and then disagreed with the queue for the rest of the screen's life.
+    val running by screenModel.runningFlow.collectAsState(initial = screenModel.isRunning())
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -197,7 +199,6 @@ private fun QueueStopRow(screenModel: AnimeDownloadQueueScreenModel) {
         OutlinedButton(
             onClick = {
                 if (running) screenModel.stopAll() else screenModel.resumeAll()
-                running = !running
             },
         ) {
             Icon(
