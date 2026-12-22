@@ -160,7 +160,10 @@ class ParallelVideoDownloader(client: OkHttpClient) {
             val contentRange = response.header("Content-Range")
             val total = contentRange?.substringAfterLast('/')?.trim()?.toLongOrNull()
             DownloadProbe(
-                size = total ?: response.body.contentLength(),
+                // A 206 that does not say how long the file is answers with one byte: its body's
+                // length is the range, not the file. Reading it as the size declared the download
+                // complete after that one byte.
+                size = total ?: if (response.code == 206) 0L else response.body.contentLength(),
                 supportsRanges = response.code == 206 && total != null,
                 etag = response.header("ETag"),
                 lastModified = response.header("Last-Modified"),
@@ -213,7 +216,10 @@ class ParallelVideoDownloader(client: OkHttpClient) {
         target.parentFile?.mkdirs()
         if (!target.exists()) target.createNewFile()
         if (total > 0) {
-            ensureSpace(total - state.completedBytes(), total)
+            // The internal volume has to hold the whole file, not just the rest of it: the line
+            // below preallocates the file to its full length, so a check for the remaining bytes
+            // passed on a nearly full volume and the preallocation then failed.
+            ensureSpace(total, total)
             RandomAccessFile(target, "rw").use { it.setLength(total) }
         }
 
