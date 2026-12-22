@@ -71,9 +71,12 @@ fun ContinueWatchingBar(
     // list itself re-queried the history on every tick. What the effect actually reads is here: the
     // ids, the watched flags and the saved positions.
     val episodeKey = remember(episodes) {
-        episodes.joinToString(",") { "${it.episode.id}:${it.episode.seen}:${it.episode.lastSecondSeen}" }
+        episodes.joinToString(",") {
+            "${it.episode.id}:${it.episode.episodeNumber}:${it.episode.seen}:${it.episode.lastSecondSeen}"
+        }
     }
-    LaunchedEffect(animeId, episodeKey) {
+    // The threshold decides which episode counts as finished, and the effect reads it too.
+    LaunchedEffect(animeId, episodeKey, progressThreshold) {
         val ordered = episodes.map { it.episode }.sortedBy { it.episodeNumber }
         val last = history.await(animeId)
             .maxByOrNull { it.seenAt?.time ?: 0L }
