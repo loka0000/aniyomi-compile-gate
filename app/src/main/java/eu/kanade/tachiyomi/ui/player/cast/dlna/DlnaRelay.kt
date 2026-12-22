@@ -654,16 +654,47 @@ private fun addressOf(manager: ConnectivityManager, network: Network?): String? 
         ?.hostAddress
 }
 
-/** True for a link a TV could fetch from the internet, false for this phone's own addresses. */
+/**
+ * True for a link a TV could fetch from the internet, false for this phone's own addresses and for
+ * the network it sits on.
+ *
+ * The relay fetches whatever a playlist names and hands it to the set, so a playlist written by
+ * someone else could make this phone read his router's page or a file server on the same wifi and
+ * put it on the television. Loopback was already refused; the private ranges are refused for the
+ * same reason - nothing on this phone's own network is a video the set should be given.
+ */
 private fun isRelayable(url: String): Boolean = runCatching {
     val parsed = URL(url)
     val scheme = parsed.protocol.lowercase()
-    val host = parsed.host.orEmpty().lowercase()
+    val host = parsed.host.orEmpty().lowercase().trim('[', ']')
     (scheme == "http" || scheme == "https") &&
         host.isNotEmpty() &&
         host != "localhost" &&
         host != "::1" &&
-        host != "[::1]" &&
         host != "0.0.0.0" &&
-        !host.startsWith("127.")
+        !host.startsWith("127.") &&
+        !isPrivateAddress(host)
 }.getOrDefault(false)
+
+/** True for a private or link-local address: this phone's own network, not the internet. */
+private fun isPrivateAddress(host: String): Boolean {
+    // IPv6 link-local, and the unique-local range: both are this network.
+    if (host.contains(':')) {
+        return host.startsWith("fe80:") ||
+            host.startsWith("fc") ||
+            host.startsWith("fd")
+    }
+    val parts = host.split('.')
+    if (parts.size != 4) return false
+    val octets = parts.map { it.toIntOrNull() ?: return false }
+    if (octets.any { it !in 0..255 }) return false
+    val a = octets[0]
+    val b = octets[1]
+    return when {
+        a == 10 -> true
+        a == 172 && b in 16..31 -> true
+        a == 192 && b == 168 -> true
+        a == 169 && b == 254 -> true
+        else -> false
+    }
+}
