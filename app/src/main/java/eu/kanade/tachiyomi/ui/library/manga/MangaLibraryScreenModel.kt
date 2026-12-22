@@ -51,9 +51,11 @@ import tachiyomi.core.common.util.lang.compareToWithCollator
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.domain.category.manga.interactor.GetVisibleMangaCategories
 import tachiyomi.domain.category.manga.interactor.SetMangaCategories
 import tachiyomi.domain.category.model.Category
+import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.entries.applyFilter
 import tachiyomi.domain.entries.manga.interactor.GetLibraryManga
 import tachiyomi.domain.entries.manga.model.Manga
@@ -94,6 +96,7 @@ class MangaLibraryScreenModel(
     private val sourceManager: MangaSourceManager = Injekt.get(),
     private val downloadManager: MangaDownloadManager = Injekt.get(),
     private val downloadCache: MangaDownloadCache = Injekt.get(),
+    private val downloadPreferences: DownloadPreferences = Injekt.get(),
     private val trackerManager: TrackerManager = Injekt.get(),
 ) : StateScreenModel<MangaLibraryScreenModel.State>(State()) {
 
@@ -493,15 +496,57 @@ class MangaLibraryScreenModel(
      */
     fun markReadSelection(read: Boolean) {
         val mangas = state.value.selection.toList()
-        screenModelScope.launchNonCancellable {
-            mangas.forEach { manga ->
-                setReadStatus.await(
-                    manga = manga.manga,
-                    read = read,
-                )
+        // The same treatment the anime library got: marking a selection read deletes a file for every
+        // downloaded chapter when «delete after reading» is on, so the files that will really go are
+        // counted first and the selection stays until he answers.
+        if (read &&
+            downloadPreferences.confirmBeforeDeleteDownloads().get() &&
+            downloadPreferences.removeAfterMarkedAsRead().get()
+        ) {
+            screenModelScope.launchIO {
+                val count = mangas.sumOf { selected ->
+                    val chapters = getChaptersByMangaId.await(selected.manga.id)
+                        .filterNot { it.read }
+                    if (chapters.isEmpty()) {
+                        0
+                    } else {
+                        downloadManager.chaptersThatWouldBeDeleted(chapters, selected.manga).size
+                    }
+                }
+                if (count > 0) {
+                    mutableState.update {
+                        it.copy(
+                            dialog = Dialog.ConfirmMarkRead(
+                                manga = mangas.map { it.manga },
+                                count = count,
+                            ),
+                        )
+                    }
+                    return@launchIO
+                }
+                markReadNow(mangas.map { it.manga }, read)
+                withUIContext { clearSelection() }
             }
+            return
         }
+        screenModelScope.launchNonCancellable { markReadNow(mangas.map { it.manga }, read) }
         clearSelection()
+    }
+
+    private suspend fun markReadNow(mangas: List<Manga>, read: Boolean) {
+        mangas.forEach { manga ->
+            setReadStatus.await(
+                manga = manga,
+                read = read,
+            )
+        }
+    }
+
+    /** Marks the selection read after the confirmation, and clears it. */
+    fun confirmMarkRead(dialog: Dialog.ConfirmMarkRead) {
+        mutableState.update { it.copy(dialog = null) }
+        clearSelection()
+        screenModelScope.launchNonCancellable { markReadNow(dialog.manga, read = true) }
     }
 
     /**
@@ -731,6 +776,7 @@ class MangaLibraryScreenModel(
             val initialSelection: ImmutableList<CheckboxState<Category>>,
         ) : Dialog
         data class DeleteManga(val manga: List<Manga>) : Dialog
+        data class ConfirmMarkRead(val manga: List<Manga>, val count: Int) : Dialog
     }
 
     @Immutable
