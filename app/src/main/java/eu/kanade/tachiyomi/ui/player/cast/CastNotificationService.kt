@@ -366,7 +366,9 @@ class CastNotificationService : Service() {
         )
         val style = MediaStyle()
             .setMediaSession(mediaSession.sessionToken)
-            // The three the bar puts in the middle: back, play or pause, forward.
+            // The three the bar puts in the middle: the episode before, play or pause, the one
+            // after. They have to be the first three actions added below, in that order - they were
+            // next, play and volume up, because no previous button was added at all.
             .setShowActionsInCompactView(0, 1, 2)
         return notificationBuilder(Notifications.CHANNEL_CAST) {
             setContentTitle(status.title)
@@ -386,14 +388,15 @@ class CastNotificationService : Service() {
             setShowWhen(false)
             setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             // Phones before Android 13 draw these as they are added. From 13 the card is built from
-            // the session instead, and the five are the same five: play or pause, next episode,
-            // volume up, volume down and the way out.
-            addAction(R.drawable.ic_skip_next_24dp, null, action(ACTION_NEXT, REQUEST_NEXT))
+            // the session instead, and the six are: the episode before, play or pause, the episode
+            // after, volume up, volume down and the way out.
+            addAction(R.drawable.ic_skip_previous_24dp, null, action(ACTION_PREVIOUS, REQUEST_PREVIOUS))
             addAction(
                 if (status.playing) R.drawable.ic_pause_24dp else R.drawable.ic_play_arrow_24dp,
                 null,
                 action(ACTION_TOGGLE, REQUEST_TOGGLE),
             )
+            addAction(R.drawable.ic_skip_next_24dp, null, action(ACTION_NEXT, REQUEST_NEXT))
             addAction(R.drawable.ic_volume_up_24dp, null, action(ACTION_VOLUME_UP, REQUEST_VOLUME_UP))
             addAction(R.drawable.ic_volume_down_24dp, null, action(ACTION_VOLUME_DOWN, REQUEST_VOLUME_DOWN))
             addAction(R.drawable.ic_close_24dp, null, action(ACTION_STOP, REQUEST_STOP))
