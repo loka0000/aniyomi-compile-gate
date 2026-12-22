@@ -534,6 +534,10 @@ class AnimeDownloader(
 
             val filename = DiskUtil.buildValidFilename("${download.anime.title} - ${download.episode.name}")
             tmpDir.findFile("${filename}_tmp.mkv")?.delete()
+            // The name the player looks the sidecar up by: the video's own name without its
+            // extension, in the folder the video sits in. Named after the series and the episode,
+            // it was a name nothing ever asks for.
+            val videoBaseName = videoFileBaseName(tmpDir)
             // What the file was downloaded in, so the player can say the quality beside the word
             // download later. A resolution is the number the badge prints.
             val qualityText = download.video?.resolution?.toString()
@@ -558,7 +562,7 @@ class AnimeDownloader(
                     episode = download.episode.episodeNumber.toInt(),
                     videoUrl = "download:${download.episode.url}",
                 ) ?: return@runCatching
-                val subtitleName = "$filename.ar.srt"
+                val subtitleName = videoBaseName?.let { "$it.ar.srt" } ?: return@runCatching
                 val target = tmpDir.findFile(subtitleName) ?: tmpDir.createFile(subtitleName)
                 target?.openOutputStream()?.use { output -> output.write(subtitle.readBytes()) }
             }.onFailure { logcat(LogPriority.WARN, it) { "Arabic subtitle: not saved with the episode" } }
@@ -570,7 +574,7 @@ class AnimeDownloader(
             // way the next attempt expects to find it.
             if (!tmpDir.renameTo(episodeDirname)) {
                 tmpDir.findFile(DOWNLOADED_QUALITY_FILE)?.delete()
-                tmpDir.findFile("$filename.ar.srt")?.delete()
+                videoBaseName?.let { tmpDir.findFile("$it.ar.srt")?.delete() }
                 throw IOException("Could not move the download into place")
             }
 
@@ -868,6 +872,25 @@ class AnimeDownloader(
      * Downloads made before the extension followed the container are named `.mkv` and are found the
      * same way, so nothing that already exists on the phone is lost by the change.
      */
+    /**
+     * The base name of the video in [tmpDir], which is the name the Arabic subtitle has to carry.
+     *
+     * The only reader is the player: it looks for "<video name without extension>.ar.srt" beside
+     * the video and for nothing else. The sidecar was named after the series and the episode, so a
+     * downloaded episode never found its own subtitle - offline it had none at all, and online the
+     * player asked OpenSubtitles again on every play.
+     */
+    private fun videoFileBaseName(tmpDir: UniFile): String? = tmpDir.listFiles()
+        ?.firstOrNull { file ->
+            val name = file.name.orEmpty()
+            name.isNotEmpty() &&
+                !name.endsWith(".tmp") &&
+                !name.endsWith(".srt") &&
+                name != DOWNLOADED_QUALITY_FILE
+        }
+        ?.name
+        ?.substringBeforeLast('.')
+
     private fun storedFile(tmpDir: UniFile, filename: String): UniFile? = tmpDir.listFiles()
         ?.firstOrNull { file ->
             val name = file.name.orEmpty()
