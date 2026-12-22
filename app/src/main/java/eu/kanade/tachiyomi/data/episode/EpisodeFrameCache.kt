@@ -98,8 +98,16 @@ object EpisodeFrameCache {
     /** How often a frame that is already made has its timestamp renewed for the pruning. */
     private const val TOUCH_INTERVAL_MS = 60L * 60 * 1000L
 
-    /** How many episodes of a series are made when it opens; the rest are made as they are reached. */
-    private const val MAX_WARM = 60
+    /**
+     * How many episodes of a series are made when it opens; the rest are made as they are reached.
+     *
+     * Ten, not sixty: a frame costs the source's server list, its quality list and a piece of the
+     * episode itself, so sixty warmed episodes were up to a hundred and twenty extension requests
+     * per page open, through the Cloudflare path and on his own data, for pictures he may never
+     * scroll to. The rows on the screen are asked for by their own row, ahead of this, so what he
+     * sees is still filled first.
+     */
+    private const val MAX_WARM = 10
 
     /** Changes every time a frame lands, so a row showing the cover knows to look again. */
     private val _version = MutableStateFlow(0)
