@@ -155,6 +155,10 @@ class DlnaSession(
         // at once - so the cast walked forward through episodes by itself.
         stopLiveGain()
         requestedLevel = 100
+        // The last position the set gave was the last episode's. Kept, the first level press on the
+        // next episode resumed it at the previous episode's second - and that second is what got
+        // written into the new episode's record.
+        lastReportedMs = 0L
         val mimeType = file?.mimeType ?: CastStreams.mimeOf(video.videoUrl)
         // A level he set before casting is in the stream from its first link, so nothing is swapped
         // under the set while it plays. A single file cannot be turned down as it is served, so the
@@ -331,6 +335,17 @@ class DlnaSession(
 
     /** True while the set is playing a stream this phone is making as it plays. */
     val liveStream: Boolean get() = liveGain != null
+
+    /**
+     * True once the stream this phone is making has written its last segment and closed the
+     * playlist.
+     *
+     * This is the only end a live cast has: the set's own length is a growing playlist, and the
+     * phone's copy of the episode's length is often unknown - so without this the set stopping at
+     * the end of a finished stream looked like a set that had gone, and the cast ended there
+     * instead of the episode being marked and the next one sent.
+     */
+    val liveFinished: Boolean get() = liveGain?.finished?.get() == true
 
     /**
      * What the set itself is doing, from the cast's own poll.
