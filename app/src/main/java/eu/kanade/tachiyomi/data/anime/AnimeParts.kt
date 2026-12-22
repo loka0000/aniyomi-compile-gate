@@ -1678,6 +1678,9 @@ object AnimeParts {
                 details.publishing_status.contains("currently", ignoreCase = true) -> State.AIRING
                 else -> State.FINISHED
             },
+            // The format is what says a film or an OVA is not a season of the series: without it
+            // every MAL entry was filed as a series, so a film sat in the strip as another season.
+            kind = kindOf(details.mediaType),
             startDate = start,
             nextEpisode = null,
             nextAirDate = null,
