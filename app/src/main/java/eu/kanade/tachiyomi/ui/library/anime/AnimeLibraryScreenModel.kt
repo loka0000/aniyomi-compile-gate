@@ -514,7 +514,13 @@ class AnimeLibraryScreenModel(
         // Marking a whole selection watched deletes a file for every downloaded episode in it when
         // «delete after watching» is on, so the count is worked out first and the selection is only
         // cleared once he has answered.
-        if (seen && downloadPreferences.confirmBeforeDeleteDownloads().get()) {
+        // The same two guards the series page uses: «delete after watching» is what decides whether
+        // marking deletes anything at all, and the confirmation only speaks for a deletion that will
+        // really happen.
+        if (seen &&
+            downloadPreferences.confirmBeforeDeleteDownloads().get() &&
+            downloadPreferences.removeAfterMarkedAsRead().get()
+        ) {
             screenModelScope.launchIO {
                 val count = animes.sumOf { selected ->
                     val episodes = getEpisodesByAnimeId.await(selected.anime.id)

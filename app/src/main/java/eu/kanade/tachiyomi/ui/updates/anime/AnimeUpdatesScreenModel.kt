@@ -327,7 +327,13 @@ class AnimeUpdatesScreenModel(
     fun markUpdatesSeen(updates: List<AnimeUpdatesItem>, seen: Boolean) {
         screenModelScope.launchIO {
             val episodes = updates.mapNotNull { getEpisode.await(it.update.episodeId) }
-            if (seen && downloadPreferences.confirmBeforeDeleteDownloads().get()) {
+            // The same two guards the series page uses: «delete after watching» is what decides
+            // whether marking deletes anything at all, and the confirmation only speaks for a
+            // deletion that will really happen.
+            if (seen &&
+                downloadPreferences.confirmBeforeDeleteDownloads().get() &&
+                downloadPreferences.removeAfterMarkedAsRead().get()
+            ) {
                 val willDelete = episodes
                     .filterNot { it.seen }
                     .groupBy { it.animeId }
