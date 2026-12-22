@@ -173,6 +173,7 @@ object CastController : SessionManagerListener<CastSession> {
         val positionMs: Long,
         val durationMs: Long,
         val playing: Boolean,
+        val advancedEpisodeId: Long?,
     )
 
     /** The DLNA TV that is connected right now; null when the cast is on Google Cast or nothing. */
@@ -478,7 +479,15 @@ object CastController : SessionManagerListener<CastSession> {
             // No Google Cast session: a DLNA set that is already connected takes the episode.
             val dlna = dlnaSession ?: return false
             val previous = item?.let {
-                PreviousCast(it, queue, castFromPlayer, lastDlnaPosition, lastDlnaDuration, lastDlnaPlaying)
+                PreviousCast(
+                    it,
+                    queue,
+                    castFromPlayer,
+                    lastDlnaPosition,
+                    lastDlnaDuration,
+                    lastDlnaPlaying,
+                    advancedEpisodeId,
+                )
             }
             rememberCast(newItem, castQueue, fromPlayer)
             scope.launch { sendToDlna(dlna, newItem, previous) }
@@ -1197,7 +1206,15 @@ object CastController : SessionManagerListener<CastSession> {
             // way there: a refusal has to put that episode back, the same way the player's own path
             // does, or the television is left on nothing while the bar still shows the old episode.
             val previous = item?.let {
-                PreviousCast(it, queue, castFromPlayer, lastDlnaPosition, lastDlnaDuration, lastDlnaPlaying)
+                PreviousCast(
+                    it,
+                    queue,
+                    castFromPlayer,
+                    lastDlnaPosition,
+                    lastDlnaDuration,
+                    lastDlnaPlaying,
+                    advancedEpisodeId,
+                )
             }
             resetCastLevel()
             val started = withContext(Dispatchers.IO) {
@@ -1299,6 +1316,12 @@ object CastController : SessionManagerListener<CastSession> {
             lastDlnaDuration = before.durationMs
             lastDlnaPlaying = before.playing
             missedDlnaReports = 0
+            // The marker that says this episode's end was already acted on goes back as well.
+            // rememberCast cleared it when the refused episode was handed over, so the next poll saw
+            // the position at the end again and advanced once more: a refusal toast every second,
+            // the watched mark and the end-of-episode work re-run each time - which deletes a
+            // downloaded episode when remove-after-marked-as-read is on.
+            advancedEpisodeId = before.advancedEpisodeId
             runCatching { Injekt.get<CastRecord>().save(castRecordOf(before.item)) }
             startDlnaPolling()
         } else {
