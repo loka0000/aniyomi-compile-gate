@@ -315,9 +315,10 @@ class DlnaSession(
      * the answer is kept, so the next poll cannot flip the button back to a state the set accepted.
      */
     suspend fun setMuted(muted: Boolean): Boolean? {
-        // Where the set was before we touch it, so a television he had already muted comes back
-        // muted instead of at full volume.
-        if (muted && mutedBeforeQuiet == null) mutedBeforeQuiet = renderer.muted()
+        // Nothing is remembered here: a mute from the bar is his, and it stays until he undoes it.
+        // It used to be recorded as "the mute the level took off the set" and put back by
+        // restoreSetVolume, so the next episode - or the end of the cast - unmuted a television he
+        // had muted himself.
         if (!renderer.setMuted(muted)) return null
         lastMuted = muted() ?: muted
         return lastMuted
@@ -365,8 +366,6 @@ class DlnaSession(
      */
     private var volumeBeforeQuiet: Float? = null
 
-    /** Whether the set was already muted before this session silenced it. */
-    private var mutedBeforeQuiet: Boolean? = null
     private var volumeDbBeforeQuiet: Int? = null
 
     /** What the set turned out to accept, or null before anything was asked of it. */
@@ -527,10 +526,6 @@ class DlnaSession(
         volumeBeforeQuiet?.let { volume ->
             volumeBeforeQuiet = null
             renderer.setVolume(volume)
-        }
-        mutedBeforeQuiet?.let { wasMuted ->
-            mutedBeforeQuiet = null
-            renderer.setMuted(wasMuted)
         }
     }
 
