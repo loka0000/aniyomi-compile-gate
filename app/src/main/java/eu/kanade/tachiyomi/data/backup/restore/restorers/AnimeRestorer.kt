@@ -241,6 +241,13 @@ class AnimeRestorer(
      * A row with no length, or a negative position, is left exactly as the backup has it: a wrong
      * guess there is worse than a number he can still fix by seeking. A position past its own length
      * is the mixed shape the migration already handles, and it is handled the same way here.
+     *
+     * This runs on EVERY restore, not once at migration: the backup format carries no schema version
+     * to gate it on (Backup.kt is protobuf fields and a legacy flag, nothing more), so a backup made
+     * by this build is passed through the same rule as one made before 1.9.10. That means the shape
+     * the rule gets wrong - a millisecond row for a clip under 14.4 seconds - comes back with every
+     * restore of such a backup, not once: it is multiplied again on each one and its resume point
+     * lands past the end of the file each time.
      */
     private fun Episode.withMilliseconds(): Episode {
         if (totalSeconds <= 0L || totalSeconds > MAX_SECONDS_LENGTH) return this
