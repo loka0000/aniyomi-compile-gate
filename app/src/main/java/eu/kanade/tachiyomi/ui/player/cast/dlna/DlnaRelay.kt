@@ -298,7 +298,12 @@ class DlnaRelay(
             return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", "upstream failed")
         }
 
-        val contentType = response.header("Content-Type") ?: "video/mp4"
+        val upstreamType = response.header("Content-Type") ?: "video/mp4"
+        // What the set is told the bytes are. A source that labels its fragments
+        // application/octet-stream would hand that label on, and the link the relay published ends in
+        // the fragment's own extension - the two have to agree, so a missing or generic type is read
+        // off the address instead.
+        val contentType = if (upstreamType.isGenericType()) CastStreams.mimeOf(target.url) else upstreamType
         val status = when (response.code) {
             206 -> Response.Status.PARTIAL_CONTENT
             200 -> Response.Status.OK
@@ -469,6 +474,16 @@ class DlnaRelay(
         if (partial) answer.addHeader("Content-Range", "bytes $servedStart-$end/$size")
         answer.addHeader("Accept-Ranges", "bytes")
         return answer
+    }
+
+    /** True for a type that says nothing about the container: anything could be behind it. */
+    private fun String.isGenericType(): Boolean {
+        val base = substringBefore(';').trim().lowercase()
+        return base.isEmpty() ||
+            base == "application/octet-stream" ||
+            base == "binary/octet-stream" ||
+            base == "application/binary" ||
+            base == "application/x-binary"
     }
 
     private fun isPlaylist(url: String, contentType: String): Boolean =
