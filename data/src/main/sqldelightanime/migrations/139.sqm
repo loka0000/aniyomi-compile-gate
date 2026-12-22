@@ -4,7 +4,14 @@
 -- seconds and 14,400,000 in milliseconds, and no episode is four hours long, so a length at or
 -- below 14,400 can only be seconds and anything above it can only be milliseconds. Rows already in
 -- milliseconds are therefore left exactly as they are, and this is not a bare UPDATE on purpose.
+-- Two kinds of row the length test alone leaves behind, and they keep the wrong unit for ever:
+-- a row with a position but no length at all (total_seconds = 0), whose resume point would then be
+-- a thousandth of where he stopped, and a row whose position is larger than its length, which can
+-- only be one column in each unit. The position is bounded the same way the length is, so a row
+-- already in milliseconds is still left alone.
 UPDATE episodes
 SET last_second_seen = last_second_seen * 1000,
     total_seconds    = total_seconds * 1000
-WHERE total_seconds > 0 AND total_seconds <= 14400;
+WHERE (total_seconds > 0 AND total_seconds <= 14400)
+   OR (total_seconds = 0 AND last_second_seen > 0 AND last_second_seen <= 14400)
+   OR (total_seconds > 0 AND last_second_seen > total_seconds);
