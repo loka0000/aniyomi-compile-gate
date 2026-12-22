@@ -230,11 +230,17 @@ object ProgressiveAudioGain {
         // The level he just asked for is the one worth the bandwidth: a copy for a level he has
         // moved on from is stopped rather than run beside it.
         jobs.forEach { (otherId, job) -> if (otherId != id) job.cancel() }
-        val job = jobs[id] ?: scope.launch {
+        // Started after it is in the map: a launch starts on IO at once, and a prepare that failed
+        // quickly could remove the entry before this thread put it there - leaving a finished job in
+        // the map, so that link and level was never tried again for the life of the process.
+        val job = jobs[id] ?: scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             runCatching { prepare(context, url, headers, percent) }
                 .onFailure { logcat(LogPriority.WARN, it) { "cast gain: the copy was not made" } }
             jobs.remove(id)
-        }.also { jobs[id] = it }
+        }.also {
+            jobs[id] = it
+            it.start()
+        }
         job.join()
         return cachedFile(context, url, percent)
     }
