@@ -496,15 +496,17 @@ object AnimeParts {
      * AniList enrichment threw away a good MAL one.
      */
     private suspend fun <T> enriching(
-        failures: MutableList<String>,
         label: String,
         block: suspend () -> T,
     ): T? =
         runCatching { block() }
             .onFailure { error ->
                 if (error is CancellationException) throw error
+                // Logged, and nothing else: an enrichment that fails costs the extra detail and not
+                // the answer. Recording it as a missing entry made the whole answer «partial», so it
+                // was never cached, every draw re-walked the whole chain, and the guide could never
+                // store that series - all because AniList was down while MAL was fine.
                 logcat(LogPriority.DEBUG, error) { "parts: $label" }
-                failures.add(label)
             }
             .getOrNull()
 
@@ -572,7 +574,7 @@ object AnimeParts {
     ): List<Season> {
         val start = remoteId ?: anilistSearch(title) ?: return emptyList()
         val nodes = LinkedHashMap<Long, Node>()
-        enriching(failures, "anilist:entry") { readAnilist(listOf(start)) }
+        enriching("anilist:entry") { readAnilist(listOf(start)) }
             ?.forEach { nodes[it.id] = it }
         // The chain is walked both ways from the entry he is on: its precursors back to the first
         // part, then its sequels forward. Two rounds are enough for the neighbours to name the rest.
@@ -583,13 +585,13 @@ object AnimeParts {
                 .distinct()
                 .take(MAX_ENTRIES)
             if (wanted.isEmpty()) return@repeat
-            enriching(failures, "anilist:neighbours") { readAnilist(wanted) }
+            enriching("anilist:neighbours") { readAnilist(wanted) }
                 ?.forEach { nodes[it.id] = it }
         }
         if (nodes.isEmpty()) return emptyList()
         // A season aired in two cours is one entry here, and only its own episode dates say so.
         val ordered = splitCours(chain(nodes, start)) { node ->
-            enriching(failures, "anilist:dates:${node.id}") { anilistEpisodeDates(node.id) }
+            enriching("anilist:dates:${node.id}") { anilistEpisodeDates(node.id) }
                 ?: emptyList()
         }
         // The films, the OVAs and the specials of the series are parts of it too, and they are not
@@ -1615,7 +1617,7 @@ object AnimeParts {
             // two cours is read off those dates: the second cour starts weeks after the first ended,
             // and each half keeps its own count and its own aired count.
             val cours = if ((episodes ?: 0) > 12) {
-                val dated = enriching(failures, "tmdb:season:$number") {
+                val dated = enriching("tmdb:season:$number") {
                     getObject("$TMDB_URL/tv/$id/season/$number?api_key=$key&language=en")
                         ?.optJSONArray("episodes")
                 }
@@ -1725,7 +1727,7 @@ object AnimeParts {
         if (nodes.isEmpty()) return emptyList()
         // MAL carries no date for the next episode; AniList does, and the two entries are tied by
         // the MAL id. One request fills the running part's "next ep" instead of leaving it empty.
-        val next = enriching(failures, "mal:next") { anilistNextEpisodes(nodes.keys.toList()) }
+        val next = enriching("mal:next") { anilistNextEpisodes(nodes.keys.toList()) }
             ?: emptyMap()
         nodes.replaceAll { id, node ->
             val airing = next[id] ?: return@replaceAll node
@@ -1736,7 +1738,7 @@ object AnimeParts {
         }
         // A season aired in two cours is one entry here, and only its own episode dates say so.
         val ordered = splitCours(chain(nodes, start)) { node ->
-            enriching(failures, "mal:dates:${node.id}") { malEpisodeDates(node.id) }
+            enriching("mal:dates:${node.id}") { malEpisodeDates(node.id) }
                 ?: emptyList()
         }
         // The films, the OVAs and the specials of the series are parts of it too, and they are not
