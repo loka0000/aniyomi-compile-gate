@@ -112,6 +112,16 @@ object LiveCastGain {
         @Volatile
         var stopped = false
 
+        /**
+         * Set while the television is paused.
+         *
+         * Nothing is reading the stream then, so nothing should be made: the producer used to keep
+         * writing three-second segments at real time for the whole pause, which is the same unbounded
+         * cache growth the pacing was added to stop, just spread over the pause.
+         */
+        @Volatile
+        var paused = false
+
         fun stop() {
             stopped = true
             job?.cancel()
@@ -287,7 +297,10 @@ object LiveCastGain {
             if (lastSoundUs > segmentLastUs) segmentLastUs = lastSoundUs
         }
 
-        val startedAt = System.currentTimeMillis()
+        // Time the television has actually played, not wall clock: a pause stops the clock, so
+        // resuming does not make the producer catch up in a burst either.
+        var playedMs = 0L
+        var lastTick = System.currentTimeMillis()
         var firstMediaUs = -1L
 
         try {
@@ -298,14 +311,22 @@ object LiveCastGain {
                 // The stream is made at the speed it is watched, not at the speed the phone can
                 // encode: without this the rest of the episode was muxed into flash in the first
                 // minutes, for a television reading three seconds ahead of the picture.
+                val now = System.currentTimeMillis()
                 if (firstMediaUs >= 0L) {
+                    if (live.paused) {
+                        lastTick = now
+                        Thread.sleep(PACE_SLEEP_MS)
+                        continue
+                    }
+                    playedMs += now - lastTick
                     val produced = (segmentLastUs - firstMediaUs) / 1_000_000.0
-                    val elapsed = (System.currentTimeMillis() - startedAt) / 1000.0
-                    if (produced > elapsed + LEAD_SECONDS) {
+                    if (produced > playedMs / 1000.0 + LEAD_SECONDS) {
+                        lastTick = now
                         Thread.sleep(PACE_SLEEP_MS)
                         continue
                     }
                 }
+                lastTick = now
                 // The picture is written whenever it is not more than a lead ahead of the sound, so
                 // the two stay interleaved and the set keeps them in step.
                 val pictureFirst =
@@ -357,7 +378,12 @@ object LiveCastGain {
                 // Where the media itself starts, which is what the lead is measured against: the
                 // clock begins when the first segment has something in it, not when the codecs
                 // were opened.
-                if (firstMediaUs < 0L && samplesInSegment > 0) firstMediaUs = segmentStartUs
+                if (firstMediaUs < 0L && samplesInSegment > 0) {
+                    firstMediaUs = segmentStartUs
+                    // The clock starts with the first sample, not with the codecs opening.
+                    playedMs = 0L
+                    lastTick = System.currentTimeMillis()
+                }
             }
             closeSegment()
         } finally {

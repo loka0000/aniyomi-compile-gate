@@ -328,9 +328,14 @@ class DlnaSession(
         return published
     }
 
-    suspend fun play(): Boolean = renderer.play()
+    suspend fun play(): Boolean = renderer.play().also { started ->
+        // A stream this phone is making produces only while the set is playing.
+        if (started) liveGain?.paused = false
+    }
 
-    suspend fun pause(): Boolean = renderer.pause()
+    suspend fun pause(): Boolean = renderer.pause().also { paused ->
+        if (paused) liveGain?.paused = true
+    }
 
     suspend fun stop() {
         runCatching { renderer.stop() }
