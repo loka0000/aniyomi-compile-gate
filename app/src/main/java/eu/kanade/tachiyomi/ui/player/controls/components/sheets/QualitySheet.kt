@@ -454,7 +454,7 @@ fun HosterTrack(
         // The downloaded episode's own row carries the constant name the app uses for "no server",
         // so an eye here wrote a global rule that hid the downloaded episode of every series - the
         // same defect the quality row below no longer has.
-        if (hoster.name != stringResource(AYMR.strings.no_hosters)) {
+        if (hoster.name != Hoster.NO_HOSTER_LIST) {
             VisibilityButton(name = hoster.name, kind = Visibility.SERVERS)
         }
         Text(
