@@ -211,11 +211,14 @@ object SocialVideoDownloader {
             val name = fileNameFor(title, downloaded.extension)
             val base = name.substringBeforeLast('.')
 
-            folder.findFile(name)?.delete()
+            // The old file goes only once the new one exists: deleting first left him with neither
+            // if creating the new one failed.
+            val previous = folder.findFile(name)
             val created = folder.createFile(name) ?: return@withContext null
             downloaded.inputStream().use { input ->
                 created.openOutputStream()?.use { output -> input.copyTo(output) }
             }
+            if (previous != null && previous.uri != created.uri) runCatching { previous.delete() }
 
             // The poster and the details stay next to the video, so the folder can show a picture
             // and a real description for every video it holds.
