@@ -466,6 +466,9 @@ class DlnaSession(
             requestedLevel = 100
             copyJob?.cancel()
             copyJob = null
+            // The copy itself lives in the gain object's own scope: cancelling the waiting job above
+            // left the encode reading and writing the whole episode for a level he had turned off.
+            ProgressiveAudioGain.cancelAll()
             // A stream this phone is making has the level in its own sound - it was baked in when
             // the stream was made - so turning the relay's level off changes nothing on the
             // television: it played on quiet while the bar read 100% and off. The set is put back on
