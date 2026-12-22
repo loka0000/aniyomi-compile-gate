@@ -41,6 +41,7 @@ import eu.kanade.presentation.entries.anime.EpisodeSettingsDialog
 import eu.kanade.presentation.entries.anime.SeasonSettingsDialog
 import eu.kanade.presentation.entries.anime.components.AnimeImagesDialog
 import eu.kanade.presentation.entries.anime.components.CastEpisodeDialog
+import eu.kanade.presentation.entries.anime.components.EpisodeServerPick
 import eu.kanade.presentation.entries.anime.components.EpisodeServersSheet
 import eu.kanade.presentation.entries.anime.components.SeasonCardActionsDialog
 import eu.kanade.presentation.entries.components.DeleteItemsDialog
@@ -290,13 +291,13 @@ class AnimeScreen(
                 anime = successState.anime,
                 source = successState.source,
                 castQueue = castQueue,
-                onPlay = {
+                onPlay = { pick ->
                     serversEpisode = null
                     scope.launchIO {
                         if (screenModel.isTorrentEnabled() && successState.source.isSourceForTorrents()) {
                             TorrentServerService.start()
                         }
-                        openEpisode(context, episode, screenModel.alwaysUseExternalPlayer)
+                        openEpisode(context, episode, screenModel.alwaysUseExternalPlayer, pick)
                     }
                 },
                 onDismiss = { serversEpisode = null },
@@ -530,13 +531,29 @@ class AnimeScreen(
         if (unseenEpisode != null) openEpisode(context, unseenEpisode, useExternalPlayer)
     }
 
-    private suspend fun openEpisode(context: Context, episode: Episode, useExternalPlayer: Boolean) {
+    /**
+     * Opens [episode] in the player, on the server and quality he picked when he picked one.
+     *
+     * The sheet's Play button used to pass only the episode, so the player chose its own server and
+     * quality and the choice made in the sheet was ignored - while the Cast button beside it sent
+     * exactly what he had picked.
+     */
+    private suspend fun openEpisode(
+        context: Context,
+        episode: Episode,
+        useExternalPlayer: Boolean,
+        pick: EpisodeServerPick? = null,
+    ) {
         withIOContext {
             MainActivity.startPlayerActivity(
-                context,
-                episode.animeId,
-                episode.id,
-                useExternalPlayer,
+                context = context,
+                animeId = episode.animeId,
+                episodeId = episode.id,
+                extPlayer = useExternalPlayer,
+                video = pick?.video,
+                hosterIndex = pick?.hosterIndex ?: -1,
+                videoIndex = pick?.videoIndex ?: -1,
+                hosterList = pick?.hosters,
             )
         }
     }

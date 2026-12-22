@@ -85,7 +85,7 @@ fun EpisodeServersSheet(
     posterUrl: String?,
     source: AnimeSource,
     castQueue: CastQueue?,
-    onPlay: () -> Unit,
+    onPlay: (EpisodeServerPick) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -389,7 +389,21 @@ fun EpisodeServersSheet(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onPlay) {
+                Button(
+                    onClick = {
+                        // What he picked here is what the player opens on: passing only the episode
+                        // id left the player to pick its own server and quality, so the sheet's
+                        // choice was thrown away while the Cast button beside it honoured it.
+                        onPlay(
+                            EpisodeServerPick(
+                                hosters = hosters,
+                                hosterIndex = selectedHoster,
+                                videos = videos,
+                                videoIndex = selectedVideo?.let { videos.indexOf(it) } ?: -1,
+                            ),
+                        )
+                    },
+                ) {
                     Text(stringResource(AYMR.strings.episode_play))
                 }
                 if (castEnabled) {
@@ -467,4 +481,20 @@ fun EpisodeServersSheet(
             },
         )
     }
+}
+
+/**
+ * The server and the quality he picked in the sheet, with the lists they came from.
+ *
+ * The player is handed the pair rather than left to choose, and the lists with it: it needs the
+ * server list to name the choice it is on and to move between the others.
+ */
+data class EpisodeServerPick(
+    val hosters: List<Hoster>,
+    val hosterIndex: Int,
+    val videos: List<Video>,
+    val videoIndex: Int,
+) {
+    /** The quality itself, for the external player, which is handed the link and not an index. */
+    val video: Video? get() = videos.getOrNull(videoIndex)
 }
