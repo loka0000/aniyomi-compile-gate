@@ -88,6 +88,10 @@ private fun applyGainTo(buffer: ByteBuffer, offset: Int, size: Int, gain: Float)
  * buffers are all full cannot free an input buffer, and the wait becomes a stall: the copy stops
  * moving and nothing in the log says why.
  */
+
+/** How long a feed may wait for an encoder input buffer before it gives up. */
+private const val FEED_STALL_MS = 10_000L
+
 private fun feedEncoderWith(
     encoder: MediaCodec,
     pcm: ByteBuffer,
@@ -198,9 +202,6 @@ object ProgressiveAudioGain {
      * television's own speakers, and re-encoding a 640 kbps AC3 track to AAC at the same rate costs
      * five times the encoder work and five times the file for a difference nothing hears.
      */
-
-    /** How long a feed may wait for an encoder input buffer before it gives up. */
-    private const val FEED_STALL_MS = 10_000L
 
     private const val CAST_MAX_BITRATE = 160_000
 
@@ -577,10 +578,20 @@ object ProgressiveAudioGain {
                 if (pcm != null && info.size > 0) {
                     if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
                         val sixteenBit = toSixteenBit(pcm, info.offset, info.size, gain)
-                        feedEncoderWith(encode, sixteenBit, info.presentationTimeUs) { drainEncoder(encode) }
+                        feedEncoderWith(
+                            encode,
+                            sixteenBit,
+                            info.presentationTimeUs,
+                            onIdle = { drainEncoder(encode) },
+                        )
                     } else {
                         applyGainTo(pcm, info.offset, info.size, gain)
-                        feedEncoderWith(encode, pcm, info.presentationTimeUs) { drainEncoder(encode) }
+                        feedEncoderWith(
+                            encode,
+                            pcm,
+                            info.presentationTimeUs,
+                            onIdle = { drainEncoder(encode) },
+                        )
                     }
                 }
                 val end = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
