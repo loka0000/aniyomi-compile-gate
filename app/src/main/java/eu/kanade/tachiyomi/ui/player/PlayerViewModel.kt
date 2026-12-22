@@ -534,6 +534,14 @@ class PlayerViewModel @JvmOverloads constructor(
     private val _selectedSubtitles = MutableStateFlow(Pair(-1, -1))
     val selectedSubtitles = _selectedSubtitles.asStateFlow()
 
+    /**
+     * A subtitle he turned off himself.
+     *
+     * The track list is reloaded on every quality or server change, and the reload picks a
+     * subtitle again: without this, the one he had just switched off came back on a second later.
+     */
+    private var subtitlesOffByUser = false
+
     private val _audioTracks = MutableStateFlow<List<VideoTrack>>(emptyList())
     val audioTracks = _audioTracks.asStateFlow()
     private val _selectedAudio = MutableStateFlow(-1)
@@ -852,21 +860,34 @@ class PlayerViewModel @JvmOverloads constructor(
         val preferredSubtitle = trackSelect.getPreferredTrackIndex(subtitleTracks.value)
         // Never the «Off» row as the default: it is the first entry of the list, and taking it here
         // would turn every episode's subtitles off on load.
-        (preferredSubtitle ?: subtitleTracks.value.firstOrNull { it.id != -1 })?.let {
+        if (subtitlesOffByUser) {
+            // Off stays off: a reload does not choose for him again.
             if (engine != null) {
-                engine.selectSubtitleTrack(engineSubtitleTrackIds.getOrNull(it.id))
-            } else {
-                activity.player.sid = it.id
-                // A track reload used to wipe the second subtitle here, so it vanished on any
-                // reload of the list. It is put back when it is still a track of the file that is
-                // open, and dropped when it is not: a track id belongs to one file.
-                val secondary = _selectedSubtitles.value.second
-                activity.player.secondarySid =
-                    if (secondary >= 0 && subtitleTracks.value.any { track -> track.id == secondary }) {
-                        secondary
-                    } else {
-                        -1
-                    }
+                _selectedSubtitles.update { _ -> Pair(-1, -1) }
+                engine.selectSubtitleTrack(null)
+            }
+        } else {
+            (preferredSubtitle ?: subtitleTracks.value.firstOrNull { it.id != -1 })?.let {
+                if (engine != null) {
+                    // What the engine plays is what the sheet ticks, from the first load on. Without
+                    // this the sheet ticked «Off» while a subtitle was on screen, the first tap on
+                    // the playing track was a no-op instead of turning it off, and a cast was told
+                    // no embedded index at all.
+                    _selectedSubtitles.update { _ -> Pair(it.id, -1) }
+                    engine.selectSubtitleTrack(engineSubtitleTrackIds.getOrNull(it.id))
+                } else {
+                    activity.player.sid = it.id
+                    // A track reload used to wipe the second subtitle here, so it vanished on any
+                    // reload of the list. It is put back when it is still a track of the file that
+                    // is open, and dropped when it is not: a track id belongs to one file.
+                    val secondary = _selectedSubtitles.value.second
+                    activity.player.secondarySid =
+                        if (secondary >= 0 && subtitleTracks.value.any { track -> track.id == secondary }) {
+                            secondary
+                        } else {
+                            -1
+                        }
+                }
             }
         }
 
@@ -1181,6 +1202,7 @@ class PlayerViewModel @JvmOverloads constructor(
             // Tapping the track that is already on turns subtitles off, the way the mpv road below
             // does, and the sheet's own «Off» row (-1) says the same thing plainly.
             val next = if (id < 0 || id == _selectedSubtitles.value.first) -1 else id
+            subtitlesOffByUser = next < 0
             _selectedSubtitles.update { _ -> Pair(next, -1) }
             publishCastSubtitle()
             media3Engine()?.selectSubtitleTrack(engineSubtitleTrackIds.getOrNull(next))
@@ -1206,6 +1228,7 @@ class PlayerViewModel @JvmOverloads constructor(
             engine.selectSubtitleTrack(engineSubtitleTrackIds.getOrNull(primary))
             return
         }
+        subtitlesOffByUser = _selectedSubtitles.value.first < 0
         activity.player.secondarySid = _selectedSubtitles.value.second
         activity.player.sid = _selectedSubtitles.value.first
     }
@@ -2051,6 +2074,7 @@ class PlayerViewModel @JvmOverloads constructor(
         _subtitleTracks.update { emptyList() }
         _selectedAudio.update { -1 }
         _selectedSubtitles.update { Pair(-1, -1) }
+        subtitlesOffByUser = false
         engineAudioTrackIds = emptyList()
         engineSubtitleTrackIds = emptyList()
         engineTrackSignature = null
