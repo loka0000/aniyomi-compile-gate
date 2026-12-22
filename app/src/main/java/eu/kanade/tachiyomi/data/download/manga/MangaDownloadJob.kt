@@ -12,6 +12,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.download.DownloadSchedule
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.NetworkState
 import eu.kanade.tachiyomi.util.system.activeNetworkState
@@ -19,6 +20,7 @@ import eu.kanade.tachiyomi.util.system.networkStateFlow
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combineTransform
 import kotlinx.coroutines.flow.launchIn
@@ -54,6 +56,16 @@ class MangaDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
     }
 
     override suspend fun doWork(): Result {
+        // The charger and the night window are asked of both queues: a download scheduled for either
+        // waits here instead of giving up, and starts by itself when the condition comes.
+        if (!scheduleMet()) {
+            setForegroundSafely()
+            while (!isStopped && !scheduleMet()) {
+                delay(DownloadSchedule.RECHECK_MS)
+            }
+            if (isStopped) return Result.success()
+        }
+
         var networkCheck = checkNetworkState(
             applicationContext.activeNetworkState(),
             downloadPreferences.downloadOnlyOverWifi().get(),
@@ -83,6 +95,12 @@ class MangaDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
 
         return Result.success()
     }
+
+    /** Whether the charger and the night window, when asked for, allow a download right now. */
+    private fun scheduleMet(): Boolean = DownloadSchedule.met(
+        applicationContext,
+        downloadPreferences,
+    ) { why -> downloadManager.downloaderStop(why) }
 
     private fun checkNetworkState(state: NetworkState, requireWifi: Boolean): Boolean {
         return if (state.isOnline) {

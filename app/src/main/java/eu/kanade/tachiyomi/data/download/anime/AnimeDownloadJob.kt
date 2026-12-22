@@ -12,10 +12,10 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.download.DownloadSchedule
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.NetworkState
 import eu.kanade.tachiyomi.util.system.activeNetworkState
-import eu.kanade.tachiyomi.util.system.isCharging
 import eu.kanade.tachiyomi.util.system.networkStateFlow
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
@@ -26,9 +26,7 @@ import kotlinx.coroutines.flow.combineTransform
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
-import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.download.service.DownloadPreferences
-import tachiyomi.i18n.aniyomi.AYMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -63,7 +61,7 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
         if (!scheduleMet()) {
             setForegroundSafely()
             while (!isStopped && !scheduleMet()) {
-                delay(SCHEDULE_RECHECK_MS)
+                delay(DownloadSchedule.RECHECK_MS)
             }
             if (isStopped) return Result.success()
         }
@@ -99,30 +97,10 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
     }
 
     /** Whether the charger and the night window, when asked for, allow a download right now. */
-    private fun scheduleMet(): Boolean {
-        if (downloadPreferences.downloadOnlyWhileCharging().get() && !applicationContext.isCharging()) {
-            downloadManager.downloaderStop(
-                applicationContext.stringResource(AYMR.strings.download_notifier_waiting_charging),
-            )
-            return false
-        }
-        if (downloadPreferences.downloadOnlyAtNight().get() && !isNightNow()) {
-            downloadManager.downloaderStop(
-                applicationContext.stringResource(AYMR.strings.download_notifier_waiting_night),
-            )
-            return false
-        }
-        return true
-    }
-
-    private fun isNightNow(): Boolean {
-        val calendar = java.util.Calendar.getInstance()
-        val minute = calendar.get(java.util.Calendar.HOUR_OF_DAY) * 60 + calendar.get(java.util.Calendar.MINUTE)
-        val start = downloadPreferences.downloadNightStart().get()
-        val end = downloadPreferences.downloadNightEnd().get()
-        // A window that starts and ends on the same side of midnight is still a window.
-        return if (start <= end) minute in start until end else minute >= start || minute < end
-    }
+    private fun scheduleMet(): Boolean = DownloadSchedule.met(
+        applicationContext,
+        downloadPreferences,
+    ) { why -> downloadManager.downloaderStop(why) }
 
     private fun checkNetworkState(state: NetworkState, requireWifi: Boolean): Boolean {
         return if (state.isOnline) {
@@ -143,8 +121,6 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
         private const val TAG = "AnimeDownloader"
 
         /** How often a download waiting for the charger or the night looks again. */
-        private const val SCHEDULE_RECHECK_MS = 60_000L
-
         fun start(context: Context) {
             val request = OneTimeWorkRequestBuilder<AnimeDownloadJob>()
                 .addTag(TAG)
