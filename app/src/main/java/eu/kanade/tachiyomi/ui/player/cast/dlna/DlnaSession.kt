@@ -286,7 +286,8 @@ class DlnaSession(
         return false
     }
 
-    private fun streamUrl(video: Video, file: CastFile?): String? {
+    /** Suspend because it asks the source's answer what the stream is when its address does not say. */
+    private suspend fun streamUrl(video: Video, file: CastFile?): String? {
         val url = video.videoUrl
         // A downloaded episode is served from the phone, so the TV plays the file, not the stream.
         if (file != null) {
