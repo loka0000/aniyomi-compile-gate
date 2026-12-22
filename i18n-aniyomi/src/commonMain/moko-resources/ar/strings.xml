@@ -86,7 +86,7 @@
     <string name="pref_try_hw">تجربة فك الترميز بالأجهزة</string>
     <string name="pref_gpu_next_title">تمكين gpu-next</string>
     <string name="pref_gpu_next_subtitle">واجهة خلفية جديدة لعرض الفيديو</string>
-    <string name="pref_debanding_title">Khalid</string>
+    <string name="pref_debanding_title">إزالة التدرّج</string>
     <string name="pref_debanding_none">بدون تنعيم</string>
     <string name="pref_debanding_cpu">وحدة المعالجة المركزية</string>
     <string name="pref_debanding_gpu">وحدة معالجة الرسوميات</string>
