@@ -1695,7 +1695,10 @@ private fun SharedAnimeBottomActionMenu(
             onEpisodeClicked(selected.fastMap { it.episode }.first(), true)
         }.takeIf { !alwaysUseExternalPlayer && selected.size == 1 },
         onInternalClicked = {
-            onEpisodeClicked(selected.fastMap { it.episode }.first(), true)
+            // The third parameter is useExternalPlayer: passing true here made the button that says
+            // «play inside the app» open the external player, so with «always use external player»
+            // on, the internal player could not be reached from this bar at all.
+            onEpisodeClicked(selected.fastMap { it.episode }.first(), false)
         }.takeIf { alwaysUseExternalPlayer && selected.size == 1 },
         isManga = false,
     )
