@@ -86,6 +86,10 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
         // with launchIn(this) and never cancelled, so the scope waited on a flow that never
         // completes: everything below it - the loop, the retry - was unreachable, and the worker
         // stayed RUNNING for ever with its notification after the network went.
+        // Sticky: the loop can exit in the same second the connection came back, and reading the
+        // live flag then said «nothing happened» - rows paused by a wifi-to-mobile handover were
+        // left with no worker at all.
+        var networkWentDown = false
         coroutineScope {
             val networkWatcher = launch {
                 combineTransform(
@@ -93,7 +97,10 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
                     downloadPreferences.downloadOnlyOverWifi().changes(),
                     transform = { a, b -> emit(checkNetworkState(a, b)) },
                 )
-                    .collect { networkCheck = it }
+                    .collect {
+                        if (!it) networkWentDown = true
+                        networkCheck = it
+                    }
             }
             try {
                 while (!isStopped && downloadManager.isRunning && networkCheck) {
@@ -108,7 +115,7 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
         // nothing else would ever bring them back - the downloader skips a pause it thinks is his.
         // Asking WorkManager for another run is what makes the queue carry on by itself when the
         // connection returns. A stop he asked for ends the work for good.
-        if (!isStopped && !networkCheck && downloadManager.hasResumableDownloads) {
+        if (!isStopped && networkWentDown && downloadManager.hasResumableDownloads) {
             return Result.retry()
         }
 
