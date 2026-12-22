@@ -1294,7 +1294,11 @@ object AnimeParts {
         }
         if (nodes.isEmpty()) return emptyList()
         // A season aired in two cours is one entry here, and only its own episode dates say so.
-        val ordered = splitCours(chain(nodes, start)) { kitsuEpisodeDates(it.id) }
+        val ordered = splitCours(chain(nodes, start)) { node ->
+            // Optional detail, not the answer: a 429 or a 500 on the episode dates used to throw out
+            // of kitsuSeasons and turn the whole service answer into empty plus partial.
+            enriching("kitsu:dates:${node.id}") { kitsuEpisodeDates(node.id) } ?: emptyList()
+        }
         // The films, the OVAs and the specials of the series are parts of it too, and they are not
         // on the chain: they are gathered beside it, in the order they came out.
         val extras = nodes.values
@@ -1412,7 +1416,11 @@ object AnimeParts {
         }
         if (nodes.isEmpty()) return emptyList()
         // A season aired in two cours is one entry here, and only its own episode dates say so.
-        val ordered = splitCours(chain(nodes, start)) { bangumiEpisodeDates(it.id) }
+        val ordered = splitCours(chain(nodes, start)) { node ->
+            // Same as Kitsu: the cours split is a detail, and a failed date read cost the service's
+            // whole answer.
+            enriching("bangumi:dates:${node.id}") { bangumiEpisodeDates(node.id) } ?: emptyList()
+        }
         // The films, the OVAs and the specials of the series are parts of it too, and they are not
         // on the chain: they are gathered beside it, in the order they came out.
         val extras = nodes.values
