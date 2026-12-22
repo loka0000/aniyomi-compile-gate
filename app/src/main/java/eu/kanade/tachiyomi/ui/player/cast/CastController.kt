@@ -973,6 +973,11 @@ object CastController : SessionManagerListener<CastSession> {
             // this used to do.
             return
         }
+        // The number moves the moment it is pressed. setQuiet can take many seconds - it starts a
+        // stream of this phone's own or a copy of the file - and until it returned the bar kept the
+        // old level, which the poll republished every second: the button visibly snapped back to
+        // 100 % for the whole wait and then jumped again.
+        CastStatusHolder.state.value = CastStatusHolder.state.value?.copy(gainPercent = level)
         scope.launch {
             val mode = runCatching { dlna.setQuiet(level) }.getOrNull() ?: DlnaSession.Quiet.PHONE
             CastStatusHolder.state.value = CastStatusHolder.state.value?.let {
