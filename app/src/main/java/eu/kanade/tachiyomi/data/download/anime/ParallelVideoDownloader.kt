@@ -611,6 +611,10 @@ class ParallelVideoDownloader(client: OkHttpClient) {
                             }
                         }
                     }
+                    // A 206 whose body ends before a single byte is not progress: without this the
+                    // outer loop asked again from the same position with no failure counted and no
+                    // delay, so a proxy answering empty ranges became a tight request loop.
+                    if (position == before) throw IOException("The connection sent no bytes")
                 }
             } catch (e: LinkExpiredException) {
                 throw e
