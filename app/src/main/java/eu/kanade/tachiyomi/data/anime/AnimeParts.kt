@@ -476,6 +476,24 @@ object AnimeParts {
     }
 
     /**
+     * A read that only makes the answer better, not the answer itself: a failed one is recorded as
+     * missing and the rest of the answer stands.
+     *
+     * The trackers' extra passes - episode dates, next-airing lookups, a second batch of entries -
+     * used to throw straight out of the tracker and cost the whole service answer, so a failed
+     * AniList enrichment threw away a good MAL one.
+     */
+    private suspend fun <T> enriching(
+        failures: MutableList<String>,
+        label: String,
+        block: suspend () -> T,
+    ): T? =
+        runCatching { block() }
+            .onFailure { logcat(LogPriority.DEBUG, it) { "parts: $label" } }
+            .onFailure { failures.add(label) }
+            .getOrNull()
+
+    /**
      * Reads [ids] a few at a time. One after another was the slow path: a long series asked its
      * neighbours one by one, two requests each, and the block waited on every one of them.
      */
@@ -534,7 +552,8 @@ object AnimeParts {
     ): List<Season> {
         val start = remoteId ?: anilistSearch(title) ?: return emptyList()
         val nodes = LinkedHashMap<Long, Node>()
-        readAnilist(listOf(start)).forEach { nodes[it.id] = it }
+        enriching(failures, "anilist:entry") { readAnilist(listOf(start)) }
+            ?.forEach { nodes[it.id] = it }
         // The chain is walked both ways from the entry he is on: its precursors back to the first
         // part, then its sequels forward. Two rounds are enough for the neighbours to name the rest.
         repeat(2) {
@@ -544,11 +563,15 @@ object AnimeParts {
                 .distinct()
                 .take(MAX_ENTRIES)
             if (wanted.isEmpty()) return@repeat
-            readAnilist(wanted).forEach { nodes[it.id] = it }
+            enriching(failures, "anilist:neighbours") { readAnilist(wanted) }
+                ?.forEach { nodes[it.id] = it }
         }
         if (nodes.isEmpty()) return emptyList()
         // A season aired in two cours is one entry here, and only its own episode dates say so.
-        val ordered = splitCours(chain(nodes, start)) { anilistEpisodeDates(it.id) }
+        val ordered = splitCours(chain(nodes, start)) { node ->
+            enriching(failures, "anilist:dates:${node.id}") { anilistEpisodeDates(node.id) }
+                ?: emptyList()
+        }
         // The films, the OVAs and the specials of the series are parts of it too, and they are not
         // on the chain: they are gathered beside it, in the order they came out.
         val extras = nodes.values
@@ -1572,8 +1595,10 @@ object AnimeParts {
             // two cours is read off those dates: the second cour starts weeks after the first ended,
             // and each half keeps its own count and its own aired count.
             val cours = if ((episodes ?: 0) > 12) {
-                val dated = getObject("$TMDB_URL/tv/$id/season/$number?api_key=$key&language=en")
-                    ?.optJSONArray("episodes")
+                val dated = enriching(failures, "tmdb:season:$number") {
+                    getObject("$TMDB_URL/tv/$id/season/$number?api_key=$key&language=en")
+                        ?.optJSONArray("episodes")
+                }
                 val dates = dated?.let { array ->
                     (0 until array.length()).mapNotNull { at ->
                         val episode = array.optJSONObject(at) ?: return@mapNotNull null
@@ -1680,7 +1705,8 @@ object AnimeParts {
         if (nodes.isEmpty()) return emptyList()
         // MAL carries no date for the next episode; AniList does, and the two entries are tied by
         // the MAL id. One request fills the running part's "next ep" instead of leaving it empty.
-        val next = anilistNextEpisodes(nodes.keys.toList())
+        val next = enriching(failures, "mal:next") { anilistNextEpisodes(nodes.keys.toList()) }
+            ?: emptyMap()
         nodes.replaceAll { id, node ->
             val airing = next[id] ?: return@replaceAll node
             node.copy(
@@ -1689,7 +1715,10 @@ object AnimeParts {
             )
         }
         // A season aired in two cours is one entry here, and only its own episode dates say so.
-        val ordered = splitCours(chain(nodes, start)) { malEpisodeDates(it.id) }
+        val ordered = splitCours(chain(nodes, start)) { node ->
+            enriching(failures, "mal:dates:${node.id}") { malEpisodeDates(node.id) }
+                ?: emptyList()
+        }
         // The films, the OVAs and the specials of the series are parts of it too, and they are not
         // on the chain: they are gathered beside it, in the order they came out.
         val extras = nodes.values
