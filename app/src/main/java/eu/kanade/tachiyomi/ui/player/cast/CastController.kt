@@ -1660,13 +1660,16 @@ object CastController : SessionManagerListener<CastSession> {
                             knownDuration > 0L &&
                                 lastDlnaPosition >= knownDuration - END_TOLERANCE_MS
                             )
-                    if (atTheEnd && producerFinished) {
-                        // The set stopped at the end of the stream: the episode is over, so it is
-                        // marked and the next one is sent, instead of the cast ending as if the
-                        // television had gone away.
+                    if (atTheEnd) {
+                        // The set stopped at the end: either the stream this phone made wrote its
+                        // last segment, or the set stopped inside the tolerance of the length. The
+                        // episode is over, so it is marked and the next one is sent, instead of the
+                        // cast ending as if the television had gone away. The test was
+                        // `atTheEnd && producerFinished`, which is just `producerFinished`: the
+                        // length half blocked the ending below and never advanced, so a set that
+                        // stopped at the end of a stream with no producer flag froze for ever.
                         advance()
-                    }
-                    if (!atTheEnd) {
+                    } else {
                         // The cast is over on the television: nothing here asked it to stop and it
                         // is not the end of the episode. The session ends with it, so the bar and the
                         // badge stop showing a cast that is not there any more, and the phone picks
