@@ -1294,6 +1294,8 @@ private data class Availability(
     val parts: List<AnimeParts.Season> = emptyList(),
     /** True when the series was found by its name, so the parts may belong to another series. */
     val partsApproximate: Boolean = false,
+    /** Some entries behind the parts could not be read: the lines are not the whole story. */
+    val partsPartial: Boolean = false,
 )
 
 @Composable
@@ -1387,7 +1389,15 @@ private fun availability(state: AnimeScreenModel.State.Success): Availability {
         Injekt.get<GetAnimeTracks>().subscribe(state.anime.id).collectLatest { tracks ->
             // Every linked service is asked at once under one deadline, and the fullest answer is
             // the one drawn: the mapping of tracker to service lives in AnimeParts alone.
-            value = AnimeParts.answers(tracks, state.anime.title)
+            var answer = AnimeParts.answers(tracks, state.anime.title)
+            // One second chance when the answer came back cut, the same rule the tracking sheet
+            // follows: a partial answer is never cached, so nothing else would ask again.
+            if (answer.partial) {
+                delay(PARTIAL_RETRY_MS)
+                val again = AnimeParts.answers(tracks, state.anime.title)
+                if (!again.partial || again.seasons.size > answer.seasons.size) answer = again
+            }
+            value = answer
         }
     }
 
@@ -1444,6 +1454,7 @@ private fun availability(state: AnimeScreenModel.State.Success): Availability {
         runningNextAirDate = fromTmdb?.runningNextAirDate,
         parts = fromParts.seasons,
         partsApproximate = fromParts.approximate,
+        partsPartial = fromParts.partial,
     )
 }
 
@@ -1479,7 +1490,7 @@ private fun seasonLines(
     // started yet is one line that says so.
     val parts = from?.parts.orEmpty()
     if (parts.isNotEmpty()) {
-        val lines = partLines(parts, from?.partsApproximate == true, libraryMaxEpisode)
+        val lines = partLines(parts, from?.partsApproximate == true, libraryMaxEpisode, from?.partsPartial == true)
         // The part's own number, the same one a pick stores, so the line a pick replaces is found
         // even when the catalogue numbers a part differently from the order it lists them in.
         val keys = parts.flatMap { season ->

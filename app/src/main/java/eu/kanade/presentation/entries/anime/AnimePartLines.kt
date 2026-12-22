@@ -14,6 +14,7 @@ import eu.kanade.presentation.theme.InstinctColors
 import eu.kanade.tachiyomi.data.anime.AnimeGuide
 import eu.kanade.tachiyomi.data.anime.AnimeParts
 import eu.kanade.tachiyomi.ui.entries.anime.track.AnimeTrackItem
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import tachiyomi.domain.feature.service.FeaturePreferences
@@ -39,6 +40,9 @@ import kotlin.math.abs
  */
 internal const val FACT_SEPARATOR = "\u202F· "
 
+/** How long a cut answer waits before it is asked for once more. */
+internal const val PARTIAL_RETRY_MS = 1_500L
+
 /**
  * The seasons and parts of a series as the trackers describe them, for the screens that show them
  * outside the series page - the tracking sheet, where the seasons line used to say only «(S1, S2)».
@@ -60,6 +64,14 @@ fun rememberAnimePartLines(
             // Every linked service is asked at once, and the fullest answer so far is drawn as it
             // lands: a service that is slow or down no longer holds the block blank.
             AnimeParts.answers(tracks, title) { value = it }
+            // One second chance when the answer came back cut: the entry that failed is often fine a
+            // moment later, and a partial answer is never cached, so nothing else would ask again.
+            val first = value
+            if (first.partial) {
+                delay(PARTIAL_RETRY_MS)
+                val again = AnimeParts.answers(tracks, title)
+                if (!again.partial || again.seasons.size > first.seasons.size) value = again
+            }
         }
     }
     // The lines he picked in the guide stand beside the trackers' own, in the same order and the
@@ -74,7 +86,7 @@ fun rememberAnimePartLines(
     // Read whether or not they are merged in below: they decide which tracker lines are drawn.
     val seasons = mergeGuide(answer.seasons, if (includePicks) picks else emptyList())
     if (seasons.isEmpty()) return emptyList()
-    val lines = partLines(seasons, answer.approximate, libraryMaxEpisode = null)
+    val lines = partLines(seasons, answer.approximate, libraryMaxEpisode = null, partial = answer.partial)
     // One line per part, in the order the parts come: a pick for the same season and part replaces
     // the tracker's shorter line rather than standing beside it. The key is the part's own number,
     // not the place it came in: a pick stores the number its catalogue gave it, and a season whose
@@ -263,6 +275,7 @@ internal fun partLines(
     seasons: List<AnimeParts.Season>,
     approximate: Boolean,
     libraryMaxEpisode: Double? = null,
+    partial: Boolean = false,
 ): List<PartLineText> {
     val lines = mutableListOf<PartLineText>()
     seasons.forEach { season ->
@@ -382,6 +395,18 @@ internal fun partLines(
                 continuesSeason = index > 0,
             )
         }
+    }
+    if (partial && lines.isNotEmpty()) {
+        // A chain cut by failed reads is not a short series, and drawing it as one says the
+        // catalogue's last word when it is not. The answer is never cached, so the next read asks
+        // again.
+        lines += PartLineText(
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = InstinctColors.AvailabilityGoldDim)) {
+                    append(stringResource(AYMR.strings.parts_partial))
+                }
+            },
+        )
     }
     if (approximate && lines.isNotEmpty()) {
         // A name search can land on a series that is not the one on screen, and a wrong season

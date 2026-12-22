@@ -968,6 +968,7 @@
     <string name="pref_opensubtitles_test_summary">Asks OpenSubtitles whether it accepts this key.</string>
     <string name="pref_opensubtitles_test_ok">The key works</string>
     <string name="pref_opensubtitles_test_fail">The key was refused</string>
+    <string name="parts_partial">Some entries could not be read — showing what came back</string>
     <string name="parts_approximate">~ approximate</string>
     <string name="continue_watching_remove">Remove this episode from the row</string>
     <string name="parts_aired">aired %1$d of %2$d</string>
