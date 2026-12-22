@@ -717,9 +717,18 @@ object CastController : SessionManagerListener<CastSession> {
     }
 
     fun seekTo(positionMs: Long) {
+        // Clamped to the episode at both ends, once, for every caller. The bar's skip buttons asked
+        // for a position past the end, and a DLNA set answers a seek outside the file with a fault
+        // that is swallowed here - a button that does nothing at all. The phone's own controls clamp
+        // the same way.
+        val duration = CastStatusHolder.state.value?.durationMs ?: 0L
+        val target = if (duration > 0L) {
+            positionMs.coerceIn(0L, duration)
+        } else {
+            positionMs.coerceAtLeast(0L)
+        }
         val dlna = dlnaSession
         if (dlna != null) {
-            val target = positionMs.coerceAtLeast(0L)
             lastDlnaPosition = target
             // Published at once, the way the volume is. The bar works out each seek from the position
             // it was last given, and that came from the once-a-second poll: two quick presses of
@@ -732,7 +741,6 @@ object CastController : SessionManagerListener<CastSession> {
         // The same for a Chromecast: the bar counts its next press from the position it was given,
         // and that comes from the receiver's own reports, which arrive a second or so apart. Two
         // quick presses of "+10" moved ten seconds between them, not twenty.
-        val target = positionMs.coerceAtLeast(0L)
         runCatching { currentClient()?.seek(target) }
         CastStatusHolder.state.value = CastStatusHolder.state.value?.let { it.copy(positionMs = target) }
     }
