@@ -701,7 +701,11 @@ object DlnaAudioGain {
     /** Multiplies the 16 bit PCM in [buffer] by [gain], clipping instead of wrapping. */
     private fun attenuate(buffer: ByteBuffer, offset: Int, size: Int, gain: Float) {
         if (gain >= 1f || size < 2) return
-        val shorts = buffer.order(ByteOrder.nativeOrder()).asShortBuffer()
+        // The view is made over a copy put back to the buffer's start: [offset] counts from there,
+        // while asShortBuffer() starts at the buffer's own position. A decoder that hands its output
+        // back with a non-zero position would otherwise shift every sample by that much, and the
+        // sound would be quietly wrong instead of failing.
+        val shorts = buffer.duplicate().apply { position(0) }.order(ByteOrder.nativeOrder()).asShortBuffer()
         val start = offset / 2
         val total = size / 2
         for (i in 0 until total) {
@@ -724,7 +728,9 @@ object DlnaAudioGain {
         gain: Float,
         pcm: ByteBuffer,
     ): Int {
-        val floats = source.order(ByteOrder.nativeOrder()).asFloatBuffer()
+        // Same as [attenuate]: [offset] is measured from the start of the buffer, not from its
+        // position, so the view is made over a copy positioned there.
+        val floats = source.duplicate().apply { position(0) }.order(ByteOrder.nativeOrder()).asFloatBuffer()
         val start = offset / 4
         val available = (floats.limit() - start).coerceAtLeast(0)
         val count = minOf(size / 4, available, pcm.capacity() / 2)
