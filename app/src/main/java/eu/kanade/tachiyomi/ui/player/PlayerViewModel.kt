@@ -41,6 +41,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.hippo.unifile.UniFile
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.entries.anime.interactor.SetAnimeViewerFlags
@@ -2548,14 +2549,37 @@ class PlayerViewModel @JvmOverloads constructor(
      * fetches twice. No key or no match leaves the episode exactly as it was.
      */
 
-    /** The subtitle that was saved beside a downloaded episode, when there is one. */
+    /**
+     * The subtitle that was saved beside a downloaded episode, when there is one.
+     *
+     * A downloaded episode can be on SAF storage, where its link is a content:// URI and a [File]
+     * built from it is a path that does not exist: the sidecar was never found there, so
+     * OpenSubtitles was asked again on every play and offline there was no subtitle at all. The
+     * document is asked for its folder instead, and the subtitle is copied out of it once, because
+     * both engines are handed a path and mpv cannot open a content:// link.
+     */
     private fun sidecarSubtitle(videoUrl: String): File? {
-        val path = videoUrl.removePrefix("file://")
-        val file = File(path)
-        val parent = file.parentFile ?: return null
-        val name = file.nameWithoutExtension
-        return parent.listFiles()
-            ?.firstOrNull { it.name == "$name.ar.srt" && it.length() > 0L }
+        val uri = Uri.parse(videoUrl)
+        val path = uri.takeIf { it.scheme.isNullOrEmpty() || it.scheme == "file" }?.path
+        if (path != null) {
+            val file = File(path)
+            val parent = file.parentFile ?: return null
+            val name = file.nameWithoutExtension
+            return parent.listFiles()
+                ?.firstOrNull { it.name == "$name.ar.srt" && it.length() > 0L }
+        }
+        val context = Injekt.get<Application>()
+        val document = UniFile.fromUri(context, uri) ?: return null
+        val name = document.name?.substringBeforeLast('.') ?: return null
+        val sidecar = document.parentFile
+            ?.listFiles()
+            ?.firstOrNull { it.name == "$name.ar.srt" && (it.length() ?: 0L) > 0L }
+            ?: return null
+        val target = File(context.cacheDir, "sidecar.ar.srt")
+        val copied = runCatching {
+            sidecar.openInputStream()?.use { input -> target.outputStream().use { input.copyTo(it) } }
+        }.isSuccess
+        return target.takeIf { copied && it.length() > 0L }
     }
 
     /** Puts a subtitle file on whichever engine is playing, and tells a cast about it. */
