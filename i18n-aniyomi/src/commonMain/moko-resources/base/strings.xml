@@ -265,6 +265,7 @@
     <string name="player_aniskip_dontskip">Don\'t skip</string>
     <string name="player_aniskip_dontskip_toast">Skipping %s in %d seconds</string>
     <string name="player_aniskip_skip">%s skipped</string>
+    <string name="player_aniskip_skip_intro_toast">Skip Intro: %1$s</string>
     <!-- Errors -->
     <string name="no_next_episode">Next Episode not found!</string>
     <string name="no_prev_episode">Previous Episode not found!</string>
@@ -272,6 +273,7 @@
     <string name="air_day_weekly">Every %1$s</string>
     <string name="air_day_next">Next: %1$s</string>
     <string name="no_available_videos">No available videos</string>
+    <string name="crash_logs_failed">Failed to get logs</string>
     <string name="no_hosters">Hoster list is empty</string>
     <string name="no_episode_loaded">No episode loaded</string>
     <string name="select_hoster_from_empty_list">Hoster selected from empty list</string>

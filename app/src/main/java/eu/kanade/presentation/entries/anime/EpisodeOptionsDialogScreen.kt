@@ -565,7 +565,7 @@ fun EpisodeOptionsDialog(
         LaunchedEffect(nothingToShow) {
             if (nothingToShow) {
                 logcat(LogPriority.ERROR) { "Error getting links" }
-                context.toast("No available videos")
+                context.toast(context.stringResource(AYMR.strings.no_available_videos))
                 EpisodeOptionsDialogScreen.onDismissDialog()
             }
         }

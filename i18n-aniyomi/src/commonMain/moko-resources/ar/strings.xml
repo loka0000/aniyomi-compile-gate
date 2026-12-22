@@ -146,6 +146,7 @@
     <string name="player_aniskip_dontskip">لا تتخطى</string>
     <string name="player_aniskip_dontskip_toast">تخطي %s خلال %d ثانية</string>
     <string name="player_aniskip_skip">تم تخطي %s</string>
+    <string name="player_aniskip_skip_intro_toast">تخطي المقدمة: %1$s</string>
     <string name="no_next_episode">الحلقة التالية غير موجودة!</string>
     <string name="no_prev_episode">الحلقة السابقة غير موجودة!</string>
     <string name="player_sheets_delay_set_as_default">تعيين كافتراضي</string>
@@ -669,6 +670,7 @@
     <string name="thumbnail_updated">الصورة المصغّرة اتحدثت</string>
     <string name="background_updated">الخلفية اتحدثت</string>
     <string name="no_available_videos">مفيش فيديوهات متاحة</string>
+    <string name="crash_logs_failed">تعذّر جلب السجلات</string>
     <string name="no_episode_loaded">مفيش حلقة متحمّلة</string>
     <string name="select_hoster_from_empty_list">اتختار سيرفر من قائمة فاضية</string>
     <string name="player_intro_skipped">اتخطّى %1$s</string>

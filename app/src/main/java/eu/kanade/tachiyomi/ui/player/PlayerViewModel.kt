@@ -3409,11 +3409,14 @@ class PlayerViewModel @JvmOverloads constructor(
                     // show a toast with the seconds before the skip
                     if (waitingSkipIntro == defaultWaitingTime) {
                         activity.showToast(
-                            "Skip Intro: ${activity.stringResource(
-                                AYMR.strings.player_aniskip_dontskip_toast,
-                                chapter.name,
-                                waitingSkipIntro,
-                            )}",
+                            activity.stringResource(
+                                AYMR.strings.player_aniskip_skip_intro_toast,
+                                activity.stringResource(
+                                    AYMR.strings.player_aniskip_dontskip_toast,
+                                    chapter.name,
+                                    waitingSkipIntro,
+                                ),
+                            ),
                         )
                     }
                     showSkipIntroButton(chapter, nextChapterPos, waitingSkipIntro)
