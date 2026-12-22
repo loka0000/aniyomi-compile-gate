@@ -28,20 +28,24 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
+import eu.kanade.tachiyomi.util.episode.episodeHeIsOn
 import tachiyomi.domain.items.episode.model.Episode
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 /**
  * The episode list behind the cast action on the series page. Casting asks for the episode, then
  * the server, then the quality, so this list comes first and nothing is picked for him.
  *
  * An episode already watched carries a check and a faded colour, so where he reached is visible
- * before anything is sent. The episode that has the turn, the one on the TV or else the first not
- * watched yet, is named in a coloured bar above the list and carries a progress bar under it; one
- * tap on either sends it to the TV from the second the episode itself reached.
+ * before anything is sent. The episode that has the turn, the one on the TV or else the one he is
+ * on, is named in a coloured bar above the list and carries a progress bar under it; one tap on
+ * either sends it to the TV from the second the episode itself reached.
  */
 @Composable
 fun CastEpisodeDialog(
@@ -50,11 +54,13 @@ fun CastEpisodeDialog(
     onDismiss: () -> Unit,
     onPick: (Episode) -> Unit,
 ) {
-    // The episode with the turn: the one on the TV, or the first one not watched yet.
-    val turn = remember(episodes, playingEpisodeId) {
+    // The episode with the turn: the one on the TV, or else the one he is on. When everything is
+    // watched there is no such episode, and the list says so by having no bar above it; the last
+    // episode used to be named here, which read as "carry on" with nothing left to carry on with.
+    val threshold = remember { Injekt.get<PlayerPreferences>().progressPreference().get() }
+    val turn = remember(episodes, playingEpisodeId, threshold) {
         playingEpisodeId?.let { id -> episodes.firstOrNull { it.id == id } }
-            ?: episodes.firstOrNull { !it.seen }
-            ?: episodes.lastOrNull()
+            ?: episodes.episodeHeIsOn(threshold)
     }
 
     AlertDialog(

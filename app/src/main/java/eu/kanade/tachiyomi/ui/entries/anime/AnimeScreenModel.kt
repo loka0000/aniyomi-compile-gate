@@ -55,7 +55,7 @@ import eu.kanade.tachiyomi.ui.entries.anime.track.AnimeTrackItem
 import eu.kanade.tachiyomi.ui.player.settings.GesturePreferences
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import eu.kanade.tachiyomi.util.AniChartApi
-import eu.kanade.tachiyomi.util.episode.getNextUnseen
+import eu.kanade.tachiyomi.util.episode.getEpisodeHeIsOn
 import eu.kanade.tachiyomi.util.removeCovers
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.ImmutableList
@@ -786,16 +786,18 @@ class AnimeScreenModel(
         }
     }
 
-    suspend fun getNextUnseenEpisode(anime: Anime): Episode? {
-        return getEpisodesByAnimeId.await(anime.id).getNextUnseen(anime, downloadManager)
+    /** The episode he is on in [anime], or null when there is nothing left of it. */
+    suspend fun getEpisodeHeIsOn(anime: Anime): Episode? {
+        return getEpisodesByAnimeId.await(anime.id).getEpisodeHeIsOn(anime, downloadManager)
     }
 
     /**
-     * Returns the next unseen episode or null if everything is seen.
+     * The episode he is on: the one he started and has not finished, and when there is none, the
+     * first he has not watched. Null when he has watched everything.
      */
-    fun getNextUnseenEpisode(): Episode? {
+    fun getEpisodeHeIsOn(): Episode? {
         val successState = successState ?: return null
-        return successState.episodes.getNextUnseen(successState.anime)
+        return successState.episodes.getEpisodeHeIsOn(successState.anime)
     }
 
     private fun getUnseenEpisodes(): List<Episode> {

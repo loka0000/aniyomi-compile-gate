@@ -208,7 +208,7 @@ data object AnimeLibraryTab : Tab {
                         onAnimeClicked = { navigator.push(AnimeScreen(it)) },
                         onContinueWatchingClicked = { it: LibraryAnime ->
                             scope.launchIO {
-                                val episode = screenModel.getNextUnseenEpisode(it.anime)
+                                val episode = screenModel.getEpisodeHeIsOn(it.anime)
                                 if (episode != null) openEpisode(episode)
                             }
                             Unit
