@@ -212,7 +212,14 @@ object LiveCastGain {
         val encoderFormat = sound.start(audio)
 
         val info = MediaCodec.BufferInfo()
-        val buffer = java.nio.ByteBuffer.allocateDirect(VIDEO_BUFFER_SIZE)
+        // A sample larger than the buffer makes readSampleData throw, and the throw ends the whole
+        // live stream mid-episode: the cast drops back to a full copy and starts again. The track
+        // says how large its largest sample can be, so the buffer is that size when it says it, and
+        // the old 2 MB when it does not.
+        val declared = videoFormat.takeIf { it.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE) }
+            ?.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
+            ?: 0
+        val buffer = java.nio.ByteBuffer.allocateDirect(maxOf(VIDEO_BUFFER_SIZE, declared))
         var pictureDone = false
         var soundDone = false
 
