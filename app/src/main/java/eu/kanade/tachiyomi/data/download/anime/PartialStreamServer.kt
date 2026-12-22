@@ -242,7 +242,24 @@ object PartialStreamServer {
             // A suffix range's number is a length, not an end: "bytes=-500" of a 100000-byte file
             // starts at 99500 and ends at 99999, not at 500. Reading it as an end answered the last
             // byte only - and a set reading an MP4's index from the tail asks exactly this way.
-            val to = (if (suffix) total - 1 else requestedEnd ?: (total - 1)).coerceIn(from, total - 1)
+            var to = (if (suffix) total - 1 else requestedEnd ?: (total - 1)).coerceIn(from, total - 1)
+            // A suffix read is answered from what has already arrived, so its end has to be inside
+            // that: promising the whole tail and stopping at the download's edge is a truncated
+            // response, which is worse than the wait it replaced. A tail that is not here yet is
+            // answered as unsatisfiable, and the player asks again when more has landed.
+            if (suffix) {
+                val have = state.coversFrom(0L)
+                if (from >= have) {
+                    val unsatisfiable = newFixedLengthResponse(
+                        Response.Status.RANGE_NOT_SATISFIABLE,
+                        MIME_PLAINTEXT,
+                        "",
+                    )
+                    unsatisfiable.addHeader("Content-Range", "bytes */$total")
+                    return unsatisfiable
+                }
+                to = to.coerceAtMost(have - 1).coerceIn(from, total - 1)
+            }
             val response = newFixedLengthResponse(
                 if (range != null) Response.Status.PARTIAL_CONTENT else Response.Status.OK,
                 "video/mp4",
