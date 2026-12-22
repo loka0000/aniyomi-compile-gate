@@ -58,7 +58,14 @@ fun ExtensionRepoCreateDialog(
         },
         text = {
             Column {
-                Text(text = stringResource(AYMR.strings.action_add_repo_message))
+                // The sentence names the app, and the no-argument overload left a literal "%s"
+                // where the name should be - in both languages.
+                Text(
+                    text = stringResource(
+                        AYMR.strings.action_add_repo_message,
+                        stringResource(MR.strings.app_name),
+                    ),
+                )
 
                 OutlinedTextField(
                     modifier = Modifier
