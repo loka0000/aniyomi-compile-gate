@@ -1750,10 +1750,14 @@ private fun LazyGridScope.sharedSeasons(
  * three lines under every episode. Null only when descriptions are turned off, which is what puts
  * the row back into its single-line form.
  */
-private fun episodeDescription(episode: Episode, show: Boolean): String? {
+private fun episodeDescription(episode: Episode, show: Boolean, title: String): String? {
     if (!show) return null
-    return episode.summary?.takeIf { it.isNotBlank() }
-        ?: episode.name.takeIf { it.isNotBlank() }
+    val summary = episode.summary?.takeIf { it.isNotBlank() }
+    if (summary != null) return summary
+    // The fallback is the episode's own name, and the default display mode already prints that name
+    // as the row's title: every source without a summary printed it twice under itself. The grid
+    // item guards the same thing with its own comparison.
+    return episode.name.takeIf { it.isNotBlank() && it != title }
 }
 
 /**
@@ -1930,7 +1934,7 @@ private fun LazyGridScope.sharedEpisodeItems(
                     watchProgressFraction = watchProgressFraction,
                     watchProgress = watchProgress,
                     scanlator = episodeItem.episode.scanlator.takeIf { !it.isNullOrBlank() },
-                    summary = episodeDescription(episodeItem.episode, showSummaries),
+                    summary = episodeDescription(episodeItem.episode, showSummaries, title),
                     summaryIsFallback = episodeItem.episode.summary.isNullOrBlank(),
                     previewUrl = rememberEpisodeThumbnail(episodeItem.episode, anime, showPreviews),
                     seen = episodeItem.episode.seen,
