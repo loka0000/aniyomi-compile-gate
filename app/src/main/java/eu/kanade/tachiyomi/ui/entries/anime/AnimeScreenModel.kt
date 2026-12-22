@@ -662,7 +662,10 @@ class AnimeScreenModel(
             } else {
                 downloadManager.getQueuedDownloadOrNull(episode.id)
             }
-            val downloaded = if (isLocal) {
+            // A local series and the «Aniyomi videos» folder are files on this phone that the
+            // download cache does not index; asking it made every one of them read NOT_DOWNLOADED,
+            // so the row offered to download a file that was already there.
+            val downloaded = if (isLocal || anime.isVideosFolder()) {
                 true
             } else {
                 downloadManager.isEpisodeDownloaded(

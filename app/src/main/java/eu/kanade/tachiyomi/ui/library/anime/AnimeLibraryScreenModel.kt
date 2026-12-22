@@ -592,7 +592,10 @@ class AnimeLibraryScreenModel(
 
             if (deleteEpisodes) {
                 animeToDelete.forEach { anime ->
-                    val source = sourceManager.get(anime.source) as? AnimeHttpSource
+                    // Not every source is an HTTP one: the «Aniyomi videos» folder is a plain
+                    // AnimeSource, so the cast answered null and the delete the dialog offered did
+                    // nothing at all.
+                    val source = sourceManager.get(anime.source)
                     if (source != null) {
                         downloadManager.deleteAnime(anime, source)
                     }

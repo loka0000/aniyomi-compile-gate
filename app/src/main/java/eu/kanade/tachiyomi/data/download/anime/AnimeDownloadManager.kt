@@ -4,6 +4,7 @@ import android.content.Context
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
+import eu.kanade.tachiyomi.source.anime.isVideosFolder
 import eu.kanade.tachiyomi.source.anime.AnimeVideosSource
 import eu.kanade.tachiyomi.util.size
 import kotlinx.coroutines.CancellationException
@@ -581,6 +582,11 @@ class AnimeDownloadManager(
      * selection, and a mark-seen that deletes nothing asks nothing.
      */
     suspend fun episodesThatWouldBeDeleted(episodes: List<Episode>, anime: Anime): List<Episode> {
+        // The «Aniyomi videos» folder is a download store as far as deletion goes and not as far as
+        // the cache goes: asking the cache about it answers zero, so every caller - the series page,
+        // the library, the updates screen - skipped the confirmation while the files went anyway.
+        // The rule lives here so all three agree.
+        if (anime.isVideosFolder()) return episodes
         return getEpisodesToDelete(episodes, anime)
             .filter { isEpisodeDownloaded(it.name, it.scanlator, anime.title, anime.source) }
     }
