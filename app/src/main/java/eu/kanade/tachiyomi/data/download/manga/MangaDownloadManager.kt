@@ -406,6 +406,18 @@ class MangaDownloadManager(
         }
     }
 
+    /**
+     * The files [deleteChapters] would really take for these chapters: the same filters it applies,
+     * and only the ones that have a file on disk.
+     *
+     * The confirmation asks with this number, so it names what will go instead of the size of the
+     * selection, and a mark-read that deletes nothing asks nothing.
+     */
+    suspend fun chaptersThatWouldBeDeleted(chapters: List<Chapter>, manga: Manga): List<Chapter> {
+        return getChaptersToDelete(chapters, manga)
+            .filter { isChapterDownloaded(it.name, it.scanlator, manga.title, manga.source) }
+    }
+
     private suspend fun getChaptersToDelete(chapters: List<Chapter>, manga: Manga): List<Chapter> {
         // Retrieve the categories that are set to exclude from being deleted on read
         val categoriesToExclude = downloadPreferences.removeExcludeCategories().get().map(

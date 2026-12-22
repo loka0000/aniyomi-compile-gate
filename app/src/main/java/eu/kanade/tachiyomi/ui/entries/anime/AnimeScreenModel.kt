@@ -894,18 +894,25 @@ class AnimeScreenModel(
             }
             EpisodeDownloadAction.DELETE -> {
                 val episodes = items.map { it.episode }
-                if (needsDeleteConfirmation(episodes, thenMarkSeen = false)) {
-                    updateSuccessState {
-                        it.copy(
-                            dialog = Dialog.ConfirmDeleteDownloads(
-                                episodes = episodes,
-                                thenMarkSeen = false,
-                                wholeSeason = false,
-                            ),
-                        )
+                screenModelScope.launchIO {
+                    val willDelete = if (downloadPreferences.confirmBeforeDeleteDownloads().get()) {
+                        episodesThatWillBeDeleted(episodes, thenMarkSeen = false)
+                    } else {
+                        emptyList()
                     }
-                } else {
-                    deleteEpisodes(episodes)
+                    if (willDelete.isNotEmpty()) {
+                        updateSuccessState {
+                            it.copy(
+                                dialog = Dialog.ConfirmDeleteDownloads(
+                                    episodes = willDelete,
+                                    markSeen = emptyList(),
+                                    wholeSeason = false,
+                                ),
+                            )
+                        }
+                    } else {
+                        deleteEpisodes(episodes)
+                    }
                 }
             }
             EpisodeDownloadAction.SHOW_QUALITIES -> {
@@ -981,12 +988,17 @@ class AnimeScreenModel(
                 withUIContext { context.toast(AYMR.strings.season_download_empty) }
                 return@launchIO
             }
-            if (needsDeleteConfirmation(episodes, thenMarkSeen = true)) {
+            val willDelete = if (downloadPreferences.confirmBeforeDeleteDownloads().get()) {
+                episodesThatWillBeDeleted(episodes, thenMarkSeen = true)
+            } else {
+                emptyList()
+            }
+            if (willDelete.isNotEmpty()) {
                 updateSuccessState {
                     it.copy(
                         dialog = Dialog.ConfirmDeleteDownloads(
-                            episodes = episodes,
-                            thenMarkSeen = true,
+                            episodes = willDelete,
+                            markSeen = episodes,
                             wholeSeason = true,
                         ),
                     )
@@ -1006,36 +1018,36 @@ class AnimeScreenModel(
     }
 
     /**
-     * Whether deleting the downloads of [episodes] has to ask first.
+     * The files that will really go if [episodes] are marked watched (or deleted, when
+     * [thenMarkSeen] is false).
      *
-     * Only when something is actually going to be deleted: the user left the confirmation on, the
-     * episodes are downloaded, and - for the paths that delete as a side effect of marking watched
-     * episodes - that side effect is switched on. A local folder is not the download store, so it
-     * never asks.
+     * Worked out with the same rules the deletion itself applies, so the number in the confirmation
+     * is the number of files: an episode already watched is skipped, because SetSeenStatus only
+     * touches the ones that are not; the bookmark and excluded-category rules are the downloader's
+     * own ([AnimeDownloadManager.episodesThatWouldBeDeleted]); and nothing is asked when
+     * «delete after watching» is off, because then marking deletes nothing.
      */
-    private fun needsDeleteConfirmation(episodes: List<Episode>, thenMarkSeen: Boolean): Boolean {
-        if (episodes.isEmpty()) return false
-        if (!downloadPreferences.confirmBeforeDeleteDownloads().get()) return false
-        if (thenMarkSeen && !downloadPreferences.removeAfterMarkedAsRead().get()) return false
-        val anime = successState?.anime ?: return false
-        if (anime.isLocal()) return false
-        return episodes.any { episode ->
-            downloadManager.isEpisodeDownloaded(
-                episode.name,
-                episode.scanlator,
-                anime.title,
-                anime.source,
-            )
-        }
+    private suspend fun episodesThatWillBeDeleted(
+        episodes: List<Episode>,
+        thenMarkSeen: Boolean,
+    ): List<Episode> {
+        if (episodes.isEmpty()) return emptyList()
+        if (thenMarkSeen && !downloadPreferences.removeAfterMarkedAsRead().get()) return emptyList()
+        val anime = successState?.anime ?: return emptyList()
+        // A local folder is not the download store, so it never asks.
+        if (anime.isLocal()) return emptyList()
+        val candidates = if (thenMarkSeen) episodes.filterNot { it.seen } else episodes
+        if (candidates.isEmpty()) return emptyList()
+        return downloadManager.episodesThatWouldBeDeleted(candidates, anime)
     }
 
     /** Runs the deletion the confirmation was asked for. */
     fun confirmDeleteDownloads(dialog: Dialog.ConfirmDeleteDownloads) {
         dismissDialog()
         when {
-            !dialog.thenMarkSeen -> deleteEpisodes(dialog.episodes)
-            dialog.wholeSeason -> screenModelScope.launchIO { markSeasonSeenNow(dialog.episodes) }
-            else -> markEpisodesSeen(dialog.episodes, seen = true, confirmed = true)
+            dialog.markSeen.isEmpty() -> deleteEpisodes(dialog.episodes)
+            dialog.wholeSeason -> screenModelScope.launchIO { markSeasonSeenNow(dialog.markSeen) }
+            else -> markEpisodesSeen(dialog.markSeen, seen = true, confirmed = true)
         }
     }
 
@@ -1061,26 +1073,40 @@ class AnimeScreenModel(
     fun markEpisodesSeen(episodes: List<Episode>, seen: Boolean, confirmed: Boolean = false) {
         toggleAllSelection(false)
         if (episodes.isEmpty()) return
-        if (seen && !confirmed && needsDeleteConfirmation(episodes, thenMarkSeen = true)) {
-            updateSuccessState {
-                it.copy(
-                    dialog = Dialog.ConfirmDeleteDownloads(
-                        episodes = episodes,
-                        thenMarkSeen = true,
-                        wholeSeason = false,
-                    ),
-                )
+        if (seen && !confirmed) {
+            screenModelScope.launchIO {
+                val willDelete = if (downloadPreferences.confirmBeforeDeleteDownloads().get()) {
+                    episodesThatWillBeDeleted(episodes, thenMarkSeen = true)
+                } else {
+                    emptyList()
+                }
+                if (willDelete.isNotEmpty()) {
+                    updateSuccessState {
+                        it.copy(
+                            dialog = Dialog.ConfirmDeleteDownloads(
+                                episodes = willDelete,
+                                markSeen = episodes,
+                                wholeSeason = false,
+                            ),
+                        )
+                    }
+                    return@launchIO
+                }
+                markSeenNow(episodes, seen)
             }
             return
         }
-        screenModelScope.launchIO {
-            setSeenStatus.await(
-                seen = seen,
-                episodes = episodes.toTypedArray(),
-            )
+        screenModelScope.launchIO { markSeenNow(episodes, seen) }
+    }
 
-            afterEpisodesSeen(episodes, seen)
-        }
+    /** Marks them watched and runs the tracker step, once the confirmation (if any) is behind us. */
+    private suspend fun markSeenNow(episodes: List<Episode>, seen: Boolean) {
+        setSeenStatus.await(
+            seen = seen,
+            episodes = episodes.toTypedArray(),
+        )
+
+        afterEpisodesSeen(episodes, seen)
     }
 
     /** The tracker half of marking episodes watched, shared with the season card. */
@@ -1865,8 +1891,10 @@ class AnimeScreenModel(
         ) : Dialog
         data class DeleteEpisodes(val episodes: List<Episode>) : Dialog
         data class ConfirmDeleteDownloads(
+            /** The episodes whose files will really go: the message's number is this size. */
             val episodes: List<Episode>,
-            val thenMarkSeen: Boolean,
+            /** What to mark watched when the deletion is the side effect of marking. Empty otherwise. */
+            val markSeen: List<Episode>,
             val wholeSeason: Boolean,
         ) : Dialog
         data class DuplicateAnime(val anime: Anime, val duplicate: Anime) : Dialog

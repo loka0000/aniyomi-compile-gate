@@ -383,7 +383,7 @@ class AnimeScreen(
                 val message = when {
                     dialog.wholeSeason ->
                         stringResource(AYMR.strings.confirm_delete_downloads_season_message, count)
-                    dialog.thenMarkSeen ->
+                    dialog.markSeen.isNotEmpty() ->
                         stringResource(AYMR.strings.confirm_delete_downloads_mark_seen_message, count)
                     else -> stringResource(AYMR.strings.confirm_delete_downloads_message, count)
                 }

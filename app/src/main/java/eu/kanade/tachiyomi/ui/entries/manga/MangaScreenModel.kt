@@ -716,17 +716,24 @@ class MangaScreenModel(
             }
             ChapterDownloadAction.DELETE -> {
                 val chapters = items.map { it.chapter }
-                if (needsDeleteConfirmation(chapters, thenMarkRead = false)) {
-                    updateSuccessState {
-                        it.copy(
-                            dialog = Dialog.ConfirmDeleteDownloads(
-                                chapters = chapters,
-                                thenMarkRead = false,
-                            ),
-                        )
+                screenModelScope.launchIO {
+                    val willDelete = if (downloadPreferences.confirmBeforeDeleteDownloads().get()) {
+                        chaptersThatWillBeDeleted(chapters, thenMarkRead = false)
+                    } else {
+                        emptyList()
                     }
-                } else {
-                    deleteChapters(chapters)
+                    if (willDelete.isNotEmpty()) {
+                        updateSuccessState {
+                            it.copy(
+                                dialog = Dialog.ConfirmDeleteDownloads(
+                                    chapters = willDelete,
+                                    markRead = emptyList(),
+                                ),
+                            )
+                        }
+                    } else {
+                        deleteChapters(chapters)
+                    }
                 }
             }
         }
@@ -768,54 +775,68 @@ class MangaScreenModel(
     fun markChaptersRead(chapters: List<Chapter>, read: Boolean, confirmed: Boolean = false) {
         toggleAllSelection(false)
         if (chapters.isEmpty()) return
-        if (read && !confirmed && needsDeleteConfirmation(chapters, thenMarkRead = true)) {
-            updateSuccessState {
-                it.copy(
-                    dialog = Dialog.ConfirmDeleteDownloads(
-                        chapters = chapters,
-                        thenMarkRead = true,
-                    ),
+        if (read && !confirmed) {
+            screenModelScope.launchIO {
+                val willDelete = if (downloadPreferences.confirmBeforeDeleteDownloads().get()) {
+                    chaptersThatWillBeDeleted(chapters, thenMarkRead = true)
+                } else {
+                    emptyList()
+                }
+                if (willDelete.isNotEmpty()) {
+                    updateSuccessState {
+                        it.copy(
+                            dialog = Dialog.ConfirmDeleteDownloads(
+                                chapters = willDelete,
+                                markRead = chapters,
+                            ),
+                        )
+                    }
+                    return@launchIO
+                }
+                markReadNow(chapters, read)
+            }
+            return
+        }
+        screenModelScope.launchIO { markReadNow(chapters, read) }
+    }
+
+    /** Marks them read and runs the tracker step, once the confirmation (if any) is behind us. */
+    private suspend fun markReadNow(chapters: List<Chapter>, read: Boolean) {
+        setReadStatus.await(
+            read = read,
+            chapters = chapters.toTypedArray(),
+        )
+
+        if (!read || successState?.hasLoggedInTrackers == false || autoTrackState == AutoTrackState.NEVER) {
+            return
+        }
+
+        refreshTrackers()
+
+        val tracks = getTracks.await(mangaId)
+        val maxChapterNumber = chapters.maxOf { it.chapterNumber }
+        val shouldPromptTrackingUpdate = tracks.any { track -> maxChapterNumber > track.lastChapterRead }
+
+        if (!shouldPromptTrackingUpdate) return
+
+        if (autoTrackState == AutoTrackState.ALWAYS) {
+            trackChapter.await(context, mangaId, maxChapterNumber)
+            withUIContext {
+                context.toast(
+                    context.stringResource(AYMR.strings.trackers_updated_summary_manga, maxChapterNumber.toInt()),
                 )
             }
             return
         }
-        screenModelScope.launchIO {
-            setReadStatus.await(
-                read = read,
-                chapters = chapters.toTypedArray(),
-            )
 
-            if (!read || successState?.hasLoggedInTrackers == false || autoTrackState == AutoTrackState.NEVER) {
-                return@launchIO
-            }
-
-            refreshTrackers()
-
-            val tracks = getTracks.await(mangaId)
-            val maxChapterNumber = chapters.maxOf { it.chapterNumber }
-            val shouldPromptTrackingUpdate = tracks.any { track -> maxChapterNumber > track.lastChapterRead }
-
-            if (!shouldPromptTrackingUpdate) return@launchIO
-
-            if (autoTrackState == AutoTrackState.ALWAYS) {
-                trackChapter.await(context, mangaId, maxChapterNumber)
-                withUIContext {
-                    context.toast(
-                        context.stringResource(AYMR.strings.trackers_updated_summary_manga, maxChapterNumber.toInt()),
-                    )
-                }
-                return@launchIO
-            }
-
-            val result = snackbarHostState.showSnackbar(
-                message = context.stringResource(MR.strings.confirm_tracker_update, maxChapterNumber.toInt()),
-                actionLabel = context.stringResource(MR.strings.action_ok),
-                duration = SnackbarDuration.Short,
-                withDismissAction = true,
-            )
-            if (result == SnackbarResult.ActionPerformed) {
-                trackChapter.await(context, mangaId, maxChapterNumber)
-            }
+        val result = snackbarHostState.showSnackbar(
+            message = context.stringResource(MR.strings.confirm_tracker_update, maxChapterNumber.toInt()),
+            actionLabel = context.stringResource(MR.strings.action_ok),
+            duration = SnackbarDuration.Short,
+            withDismissAction = true,
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            trackChapter.await(context, mangaId, maxChapterNumber)
         }
     }
 
@@ -878,29 +899,27 @@ class MangaScreenModel(
      * read - that side effect is switched on. A local folder is not the download store, so it never
      * asks.
      */
-    private fun needsDeleteConfirmation(chapters: List<Chapter>, thenMarkRead: Boolean): Boolean {
-        if (chapters.isEmpty()) return false
-        if (!downloadPreferences.confirmBeforeDeleteDownloads().get()) return false
-        if (thenMarkRead && !downloadPreferences.removeAfterMarkedAsRead().get()) return false
-        val manga = successState?.manga ?: return false
-        if (manga.isLocal()) return false
-        return chapters.any { chapter ->
-            downloadManager.isChapterDownloaded(
-                chapter.name,
-                chapter.scanlator,
-                manga.title,
-                manga.source,
-            )
-        }
+    private suspend fun chaptersThatWillBeDeleted(
+        chapters: List<Chapter>,
+        thenMarkRead: Boolean,
+    ): List<Chapter> {
+        if (chapters.isEmpty()) return emptyList()
+        if (thenMarkRead && !downloadPreferences.removeAfterMarkedAsRead().get()) return emptyList()
+        val manga = successState?.manga ?: return emptyList()
+        // A local folder is not the download store, so it never asks.
+        if (manga.isLocal()) return emptyList()
+        val candidates = if (thenMarkRead) chapters.filterNot { it.read } else chapters
+        if (candidates.isEmpty()) return emptyList()
+        return downloadManager.chaptersThatWouldBeDeleted(candidates, manga)
     }
 
     /** Runs the deletion the confirmation was asked for. */
     fun confirmDeleteDownloads(dialog: Dialog.ConfirmDeleteDownloads) {
         dismissDialog()
-        if (dialog.thenMarkRead) {
-            markChaptersRead(dialog.chapters, read = true, confirmed = true)
-        } else {
+        if (dialog.markRead.isEmpty()) {
             deleteChapters(dialog.chapters)
+        } else {
+            markChaptersRead(dialog.markRead, read = true, confirmed = true)
         }
     }
 
@@ -1158,8 +1177,10 @@ class MangaScreenModel(
         ) : Dialog
         data class DeleteChapters(val chapters: List<Chapter>) : Dialog
         data class ConfirmDeleteDownloads(
+            /** The chapters whose files will really go: the message's number is this size. */
             val chapters: List<Chapter>,
-            val thenMarkRead: Boolean,
+            /** What to mark read when the deletion is the side effect of marking. Empty otherwise. */
+            val markRead: List<Chapter>,
         ) : Dialog
         data class DuplicateManga(val manga: Manga, val duplicate: Manga) : Dialog
         data class Migrate(val newManga: Manga, val oldManga: Manga) : Dialog

@@ -553,6 +553,18 @@ class AnimeDownloadManager(
         }
     }
 
+    /**
+     * The files [deleteEpisodes] would really take for these episodes: the same filters it applies,
+     * and only the ones that have a file on disk.
+     *
+     * The confirmation asks with this number, so it names what will go instead of the size of the
+     * selection, and a mark-seen that deletes nothing asks nothing.
+     */
+    suspend fun episodesThatWouldBeDeleted(episodes: List<Episode>, anime: Anime): List<Episode> {
+        return getEpisodesToDelete(episodes, anime)
+            .filter { isEpisodeDownloaded(it.name, it.scanlator, anime.title, anime.source) }
+    }
+
     private suspend fun getEpisodesToDelete(episodes: List<Episode>, anime: Anime): List<Episode> {
         // Retrieve the categories that are set to exclude from being deleted on read
         val categoriesToExclude =
