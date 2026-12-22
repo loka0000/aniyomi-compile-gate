@@ -355,7 +355,14 @@ class PlayerViewModel @JvmOverloads constructor(
         if (engine == null) return
         endOfEpisodeJob = viewModelScope.launch {
             engine.state.collect { state ->
-                if (!state.hasEnded) return@collect
+                if (!state.hasEnded) {
+                    // The same episode is playing again - he pressed previous to rewatch the ending,
+                    // or dragged the bar back from it - so its end is a new event when it comes. The
+                    // latch was never cleared, so a finished episode replayed to its end just
+                    // stopped, with auto-play on.
+                    episodeEndHandled = null
+                    return@collect
+                }
                 // Keyed on the episode, not on the transition and not on the engine. mpv's end flag
                 // is a level that comes and goes, a newly built engine publishes a fresh state in
                 // the middle of a switch, and neither may turn one finished episode into two
@@ -1538,6 +1545,16 @@ class PlayerViewModel @JvmOverloads constructor(
     fun seekBy(offset: Int, precise: Boolean = false) {
         pendingSeekTarget = (_pos.value + offset).coerceIn(0f, duration.value.coerceAtLeast(0f))
         pendingSeekAt = System.currentTimeMillis()
+        // While it casts, a skip is a skip on the TV, the same way seekTo already works: the phone's
+        // own player is paused and has nothing to move, so the double taps, the ±10 second buttons
+        // and the skip button moved the bar and left the television where it was - and the bar then
+        // snapped back when the cast's own position came in.
+        if (CastController.isCastingFromPlayer()) {
+            val target = pendingSeekTarget ?: return
+            _pos.update { target }
+            CastController.seekTo((target * 1000L).toLong())
+            return
+        }
         playerEngine?.takeIf { it.type == PlayerEngineType.MEDIA3 }?.let {
             // Everything above this line counts in seconds; the engine counts in milliseconds.
             // Passing seconds through seeked by a few milliseconds, so a seek looked like nothing
