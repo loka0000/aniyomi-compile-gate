@@ -63,10 +63,29 @@ class TrackEpisode(
             // so a season linked as a second entry moves on its own and never on the row's number.
             // An entry further along the series counts from where the entries before it end: the
             // service's own row first, then the extra entries in the order he linked them.
+            val extraEntries = ExtraTrackLink.get(animeId)
+            if (!context.isOnline() && extraEntries.isNotEmpty()) {
+                // Nothing can be sent, but these entries have to be replayed later: the delayed store
+                // is keyed by the row's own id and the job that drains it calls this function again,
+                // which is where the entries below move. Without a record here a season linked as its
+                // own entry never moved for an episode watched offline - there was nothing to replay.
+                // Queued when the row itself is behind, and also when only an entry is: the job
+                // replays this episode number through this same function, and the row it already
+                // has is skipped there, so nothing is ever sent backwards.
+                val entryBehind = extraEntries.any { episodeNumber > it.lastEpisodeSeen }
+                tracks.forEach { track ->
+                    if (entryBehind || episodeNumber > track.lastEpisodeSeen) {
+                        delayedTrackingStore.addAnime(track.id, episodeNumber)
+                    }
+                }
+                if (tracks.isNotEmpty() && setupJobOnFailure) {
+                    DelayedAnimeTrackingUpdateJob.setupTask(context)
+                }
+            }
             if (context.isOnline()) {
                 val primaryTotals = tracks.associate { it.trackerId to it.totalEpisodes }
-                val due = mutableListOf<Pair<ExtraTrackLink.Entry, Int>>()
-                ExtraTrackLink.get(animeId).groupBy { it.trackerId }.forEach { (trackerId, entries) ->
+                val due = mutableListOf<Pair<ExtraTrackLink.Entry, Double>>()
+                extraEntries.groupBy { it.trackerId }.forEach { (trackerId, entries) ->
                     // Where the service's own row ends. A row that states no total cannot place the
                     // entries after it, and a number guessed from it would be sent to the service as
                     // if it were right, so those entries wait rather than move on a wrong number.
@@ -74,9 +93,9 @@ class TrackEpisode(
                     if (rowTotal != null && rowTotal <= 0L) return@forEach
                     var offset = rowTotal ?: 0L
                     entries.forEach { entry ->
-                        // The offset is a count of episodes and the number sent is an Int, so the
-                        // subtraction is brought back to Int here instead of widening the pair.
-                        val number = (episodeNumber.toInt() - offset).toInt()
+                        // The episode number keeps its fraction: 12.5 counted from an offset of 12
+                        // used to be sent as 0, and the entry never moved past its first episode.
+                        val number = episodeNumber - offset
                         // Never past the entry's own last episode: the service would reject it, and
                         // an entry that states no total takes what the series gives it.
                         val insideEntry = entry.totalEpisodes <= 0L || number <= entry.totalEpisodes
@@ -104,7 +123,7 @@ class TrackEpisode(
                             // A service already further along keeps its number; only a later episode
                             // moves the entry, so nothing is ever sent backwards.
                             if (number > remote.last_episode_seen) {
-                                remote.last_episode_seen = number.toDouble()
+                                remote.last_episode_seen = number
                                 service.animeService.update(remote, true)
                             }
                             // Kept only once the service took it, so the next episode still moves it
