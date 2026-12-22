@@ -591,8 +591,14 @@ object CastController : SessionManagerListener<CastSession> {
     fun seekTo(positionMs: Long) {
         val dlna = dlnaSession
         if (dlna != null) {
-            lastDlnaPosition = positionMs.coerceAtLeast(0L)
-            scope.launch { runCatching { dlna.seekTo(positionMs) } }
+            val target = positionMs.coerceAtLeast(0L)
+            lastDlnaPosition = target
+            // Published at once, the way the volume is. The bar works out each seek from the position
+            // it was last given, and that came from the once-a-second poll: two quick presses of
+            // "+10" moved ten seconds between them instead of twenty, because the second press was
+            // counted from a position that had not caught up with the first.
+            CastStatusHolder.state.value = CastStatusHolder.state.value?.let { it.copy(positionMs = target) }
+            scope.launch { runCatching { dlna.seekTo(target) } }
             return
         }
         runCatching { currentClient()?.seek(positionMs.coerceAtLeast(0L)) }
