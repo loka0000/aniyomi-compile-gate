@@ -511,8 +511,10 @@ object CastController : SessionManagerListener<CastSession> {
      * this is the one route where the container decides it: a DLNA set is asked to play whatever it
      * is given. Null when the receiver can take it.
      *
-     * For a file on this phone the container is read from the file's own bytes, because a download is
-     * always named ".mkv" whatever the source served.
+     * For a file on this phone the container is read from the file's own bytes: the name says what
+     * the road that stored it decided (a plain-file download is named after the container it sniffed
+     * since then), but an older download is still a ".mkv" holding whatever the source served, so the
+     * bytes are the answer and the name is only a fallback.
      */
     fun googleCastRefusalFor(video: Video?): CastRefusal? {
         if (video == null) return null

@@ -8,11 +8,11 @@ import java.io.InputStream
 /**
  * What a video file really is, read from its own first bytes.
  *
- * A download is always named ".mkv" whatever the source served: `AnimeDownloader` renames every
- * finished file, and the plain-file path only copies the bytes across, so an MP4 from a source keeps
- * MP4 bytes under a ".mkv" name. The name therefore cannot decide what a TV can decode. The first
- * bytes of the file name the container, so they decide, and the name is kept only as the fallback for
- * a file whose bytes say nothing.
+ * The name cannot decide what a TV can decode. `AnimeDownloader`'s plain-file road copies the
+ * source's bytes across and now names the file after the container it sniffed, but every download
+ * made before that is a ".mkv" holding whatever the source served - an MP4 with MP4 bytes under a
+ * Matroska name. The first bytes of the file name the container, so they decide, and the name is kept
+ * only as the fallback for a file whose bytes say nothing.
  *
  * Reading stops after [HEADER_BYTES], and one answer per address is kept, so a file is opened once
  * however often a screen asks about it.
