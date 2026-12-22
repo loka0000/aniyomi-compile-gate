@@ -998,8 +998,14 @@ class AnimeScreenModel(
                 withUIContext { context.toast(AYMR.strings.season_download_empty) }
                 return@launchIO
             }
+            // The season's own anime, not the page's: with the parent, every file lookup was false,
+            // no dialog appeared and the season's files were deleted with no confirmation at all.
+            val seasonAnime = successState?.seasons
+                ?.firstOrNull { it.seasonAnime.anime.id == seasonId }
+                ?.seasonAnime
+                ?.anime
             val willDelete = if (downloadPreferences.confirmBeforeDeleteDownloads().get()) {
-                episodesThatWillBeDeleted(episodes, thenMarkSeen = true)
+                episodesThatWillBeDeleted(episodes, thenMarkSeen = true, anime = seasonAnime)
             } else {
                 emptyList()
             }
@@ -1048,22 +1054,27 @@ class AnimeScreenModel(
     private suspend fun episodesThatWillBeDeleted(
         episodes: List<Episode>,
         thenMarkSeen: Boolean,
+        anime: Anime? = null,
     ): List<Episode> {
         if (episodes.isEmpty()) return emptyList()
         if (thenMarkSeen && !downloadPreferences.removeAfterMarkedAsRead().get()) return emptyList()
-        val anime = successState?.anime ?: return emptyList()
+        // The series these episodes belong to. A season card is drawn on the parent's page, so the
+        // parent is not the series a season's files are filed under: a caller that knows the season
+        // passes it, and the title the files are looked up by and the categories below are the
+        // season's own.
+        val series = anime ?: successState?.anime ?: return emptyList()
         val candidates = if (thenMarkSeen) episodes.filterNot { it.seen } else episodes
         if (candidates.isEmpty()) return emptyList()
         // A local library series promises nothing: marking watched writes the flag and deletes
         // nothing (the same reason DeleteLibraryEntryDialog hides its delete checkbox for local
         // entries), so asking here would promise a deletion that never happens.
-        if (anime.isLocal()) return emptyList()
+        if (series.isLocal()) return emptyList()
         // Everything else is the downloader's own answer, the «Aniyomi videos» folder included: it
         // is a download store as far as deletion goes, and it applies the bookmark and
         // excluded-category filters the deletion itself applies. Answering «every candidate» here
         // counted bookmarked videos that the deletion keeps, so the dialog named a file that was
         // still on the phone.
-        return downloadManager.episodesThatWouldBeDeleted(candidates, anime)
+        return downloadManager.episodesThatWouldBeDeleted(candidates, series)
     }
 
     /** Runs the deletion the confirmation was asked for. */
