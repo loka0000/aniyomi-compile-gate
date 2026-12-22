@@ -313,7 +313,12 @@ object CastController : SessionManagerListener<CastSession> {
                 return@launch
             }
             // Skipping away from an episode does not mark it watched: only reaching its end does.
-            cast(target, castQueue, fromPlayer = castFromPlayer)
+            // A refusal - a container the receiver cannot decode, a relay that could not publish -
+            // is said here: cast() answers false and used to be ignored, so pressing next on an
+            // episode the TV could not take did nothing and said nothing.
+            if (!cast(target, castQueue, fromPlayer = castFromPlayer)) {
+                lastRefusal?.let { showRefusal(it) }
+            }
         }
     }
 
@@ -1061,8 +1066,11 @@ object CastController : SessionManagerListener<CastSession> {
                 // is the player's, and it runs from the same place the phone's own end does.
                 runCatching { bridge?.episodeFinished(current.episodeId) }
                 val next = castQueue?.let { runCatching { it.next(current) }.getOrNull() }
-                if (next != null) {
-                    cast(next, castQueue, fromPlayer = castFromPlayer)
+                if (next != null && !cast(next, castQueue, fromPlayer = castFromPlayer)) {
+                    // The next episode was refused - a container the receiver cannot decode, a relay
+                    // that could not publish - and the refusal used to be dropped here, so the cast
+                    // simply stopped advancing and said nothing.
+                    lastRefusal?.let { showRefusal(it) }
                 }
             } finally {
                 advancing = false
