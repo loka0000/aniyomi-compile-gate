@@ -25,6 +25,13 @@ import java.time.ZonedDateTime
 import java.util.Date
 import kotlin.math.max
 
+/**
+ * The longest a length can be and still be seconds: four hours.
+ *
+ * The same number the migration uses, and for the same reason - see [withMilliseconds].
+ */
+private const val MAX_SECONDS_LENGTH = 14_400L
+
 class AnimeRestorer(
     private val handler: AnimeDatabaseHandler = Injekt.get(),
     private val getCategories: GetAnimeCategories = Injekt.get(),
@@ -174,7 +181,9 @@ class AnimeRestorer(
 
         val (existingEpisodes, newEpisodes) = backupEpisodes
             .mapNotNull {
-                val episode = it.toEpisodeImpl().copy(animeId = anime.id)
+                // The backup's own positions are brought into the unit the database keeps, before
+                // they are mixed with anything the database already has.
+                val episode = it.toEpisodeImpl().copy(animeId = anime.id).withMilliseconds()
 
                 val dbEpisode = dbEpisodesByUrl[episode.url]
                     ?: // New episode
@@ -209,6 +218,29 @@ class AnimeRestorer(
 
         insertNewEpisodes(newEpisodes)
         updateExistingEpisodes(existingEpisodes)
+    }
+
+    /**
+     * The episode's two positions in milliseconds, as the database now keeps them.
+     *
+     * A backup made before 1.9.10 holds seconds, and the database has been converted since, so a
+     * restored row left in seconds resumes at 0:00 of 0:01 for ever. The length is what tells the
+     * two apart, exactly as it does in the migration that converted the table: a real episode is a
+     * minute to about four hours, which is 60 to 14,400 as seconds and 60,000 to 14,400,000 as
+     * milliseconds. A length above 14,400 read as milliseconds would be an episode shorter than
+     * fifteen seconds, so a row at or below it is seconds and both columns come up together.
+     *
+     * A row with no length, or a position that does not fit inside its own length, is left exactly
+     * as the backup has it: a wrong guess in a restore is worse than a number he can still fix by
+     * seeking.
+     */
+    private fun Episode.withMilliseconds(): Episode {
+        if (totalSeconds <= 0L || totalSeconds > MAX_SECONDS_LENGTH) return this
+        if (lastSecondSeen < 0L || lastSecondSeen > totalSeconds) return this
+        return copy(
+            lastSecondSeen = lastSecondSeen * 1000L,
+            totalSeconds = totalSeconds * 1000L,
+        )
     }
 
     private fun Episode.forComparison() =
