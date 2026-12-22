@@ -66,6 +66,14 @@ class DlnaSession(
      * is where continue-watching restarted from.
      */
     private var liveStartMs: Long = 0L
+
+    /**
+     * The last position the set gave, for the moments it gives none.
+     *
+     * A set that does not report RelTime answers nothing, and the switches below used to fall back
+     * to zero: lowering the volume on such a set restarted the episode from the beginning.
+     */
+    private var lastReportedMs: Long = 0L
     private var requestedLevel: Int = 100
     private var pendingSeekMs: Long? = null
 
@@ -355,11 +363,13 @@ class DlnaSession(
     /** Where the set is and what it is playing, in the episode's own timeline. */
     suspend fun position(): DlnaPosition? {
         val reported = renderer.position() ?: return null
-        val start = liveStartMs.takeIf { liveGain != null } ?: return reported
+        val start = liveStartMs.takeIf { liveGain != null } ?: return reported.also {
+            it.positionMs?.let { position -> lastReportedMs = position }
+        }
         return DlnaPosition(
             positionMs = reported.positionMs?.let { it + start },
             durationMs = reported.durationMs?.let { it + start },
-        )
+        ).also { lastReportedMs = it.positionMs ?: lastReportedMs }
     }
 
     suspend fun volume(): Float? = renderer.volume()?.also { lastVolume = it }
@@ -486,7 +496,7 @@ class DlnaSession(
             // television: it played on quiet while the bar read 100% and off. The set is put back on
             // the link it had, at the second it is at, the same way back the failed switch takes.
             if (liveGain != null || servedCopy != null) {
-                val position = pendingSeekMs ?: position()?.positionMs ?: 0L
+                val position = pendingSeekMs ?: position()?.positionMs ?: lastReportedMs
                 switching = true
                 val restored = try {
                     restoreOriginalLink(position)
@@ -536,7 +546,7 @@ class DlnaSession(
                     // The stream this phone was making was stopped on the way here, so the set is
                     // left on a playlist that no longer answers. It gets the link it had before,
                     // at the second it is at, while the copy below is being made.
-                    restoreOriginalLink(pendingSeekMs ?: position()?.positionMs ?: 0L)
+                    restoreOriginalLink(pendingSeekMs ?: position()?.positionMs ?: lastReportedMs)
                     val copy = copyFor(level)
                     if (copy != null) {
                         launchCopy { switchToCopy(copy) }
@@ -661,7 +671,7 @@ class DlnaSession(
         val relay = relay ?: return LiveSwitch.NOT_STARTED
         // Read before the stream it is playing is stopped: that stream numbers its own timeline from
         // the second it was started at, and position() is what puts that second back.
-        val position = atMs ?: pendingSeekMs ?: position()?.positionMs ?: 0L
+        val position = atMs ?: pendingSeekMs ?: position()?.positionMs ?: lastReportedMs
         stopLiveGain()
         val live = LiveCastGain.start(context, Uri.parse(video.videoUrl), level, position)
             ?: return LiveSwitch.NOT_STARTED
@@ -815,7 +825,7 @@ class DlnaSession(
         val link = relay?.publishFile(Uri.fromFile(copy), "video/mp4") ?: return
         // Where he is, taken before the set is touched: the copy carries the same timeline, so the
         // second he was at is the second to come back to.
-        val position = pendingSeekMs ?: position()?.positionMs ?: 0L
+        val position = pendingSeekMs ?: position()?.positionMs ?: lastReportedMs
         switching = true
         val playing = try {
             // A set that will not take the link is a set that has already stopped what it was
