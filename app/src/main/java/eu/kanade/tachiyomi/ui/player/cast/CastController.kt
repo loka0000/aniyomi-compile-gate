@@ -171,6 +171,8 @@ object CastController : SessionManagerListener<CastSession> {
         val queue: CastQueue?,
         val fromPlayer: Boolean,
         val positionMs: Long,
+        val durationMs: Long,
+        val playing: Boolean,
     )
 
     /** The DLNA TV that is connected right now; null when the cast is on Google Cast or nothing. */
@@ -475,7 +477,9 @@ object CastController : SessionManagerListener<CastSession> {
         if (session == null) {
             // No Google Cast session: a DLNA set that is already connected takes the episode.
             val dlna = dlnaSession ?: return false
-            val previous = item?.let { PreviousCast(it, queue, castFromPlayer, lastDlnaPosition) }
+            val previous = item?.let {
+                PreviousCast(it, queue, castFromPlayer, lastDlnaPosition, lastDlnaDuration, lastDlnaPlaying)
+            }
             rememberCast(newItem, castQueue, fromPlayer)
             scope.launch { sendToDlna(dlna, newItem, previous, fromPlayer) }
             return true
@@ -1182,13 +1186,19 @@ object CastController : SessionManagerListener<CastSession> {
     }
 
     /** Sends [newItem] to whatever TV is connected already, Google Cast or DLNA. */
-    suspend fun sendToConnected(newItem: CastItem, castQueue: CastQueue?): Result<Unit> {
+    suspend fun sendToConnected(
+        newItem: CastItem,
+        castQueue: CastQueue?,
+        fromPlayer: Boolean = false,
+    ): Result<Unit> {
         val dlna = dlnaSession
         if (dlna != null) {
             // The set keeps what it is playing until the new episode is taken, and it stops on its
             // way there: a refusal has to put that episode back, the same way the player's own path
             // does, or the television is left on nothing while the bar still shows the old episode.
-            val previous = item?.let { PreviousCast(it, queue, castFromPlayer, lastDlnaPosition) }
+            val previous = item?.let {
+                PreviousCast(it, queue, castFromPlayer, lastDlnaPosition, lastDlnaDuration, lastDlnaPlaying)
+            }
             resetCastLevel()
             val started = withContext(Dispatchers.IO) {
                 runCatching {
@@ -1201,7 +1211,7 @@ object CastController : SessionManagerListener<CastSession> {
                 restorePrevious(dlna, previous, newItem.positionMs)
                 return Result.failure(CastRefusedException(refusal))
             }
-            rememberCast(newItem, castQueue, fromPlayer = false)
+            rememberCast(newItem, castQueue, fromPlayer)
             startDlnaPolling()
             return Result.success(Unit)
         }
@@ -1209,7 +1219,7 @@ object CastController : SessionManagerListener<CastSession> {
         if (CastSender.currentSession(context)?.remoteMediaClient == null) {
             return Result.failure(IllegalStateException("No TV is connected"))
         }
-        if (!cast(newItem, castQueue)) {
+        if (!cast(newItem, castQueue, fromPlayer)) {
             return Result.failure(CastRefusedException(lastRefusal ?: CastRefusal(CastRefusal.Reason.RELAY_FAILED)))
         }
         // cast() only says the load was asked for. The screen that called this says the episode was
@@ -1279,7 +1289,13 @@ object CastController : SessionManagerListener<CastSession> {
             item = before.item
             queue = before.queue
             castFromPlayer = before.fromPlayer
+            // The length and the state go back too: the bar was left showing the refused episode's
+            // numbers, and the next poll's "stopped near the end" test read a length that belonged
+            // to nothing.
             lastDlnaPosition = before.positionMs
+            lastDlnaDuration = before.durationMs
+            lastDlnaPlaying = before.playing
+            missedDlnaReports = 0
             runCatching { Injekt.get<CastRecord>().save(castRecordOf(before.item)) }
             startDlnaPolling()
         } else {
