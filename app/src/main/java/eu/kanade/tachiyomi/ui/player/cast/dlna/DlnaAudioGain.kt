@@ -559,6 +559,32 @@ object DlnaAudioGain {
             var decoderDone = false
             var encoderDone = false
 
+            /**
+             * Takes whatever the encoder has finished, which is what frees an input buffer.
+             *
+             * Called from the loop and from the wait for an input buffer below: the wait used to
+             * give up after five seconds and drop the decoded block, and a dropped block is an
+             * audible gap at a segment boundary - while the other two implementations of this same
+             * job wait and drain instead.
+             */
+            fun drainEncoder() {
+                var encIndex = encoder.dequeueOutputBuffer(info, 0)
+                while (encIndex >= 0) {
+                    val buffer = encoder.getOutputBuffer(encIndex)!!
+                    if (info.size > 0) {
+                        buffer.position(info.offset)
+                        buffer.limit(info.offset + info.size)
+                        val data = ByteArray(info.size)
+                        buffer.get(data)
+                        frames.add(data)
+                    }
+                    val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                    encoder.releaseOutputBuffer(encIndex, false)
+                    if (eos) encoderDone = true
+                    encIndex = encoder.dequeueOutputBuffer(info, 0)
+                }
+            }
+
             val deadline = System.currentTimeMillis() + REBUILD_TIMEOUT_MS
             while (!encoderDone) {
                 if (System.currentTimeMillis() > deadline) {
@@ -613,7 +639,11 @@ object DlnaAudioGain {
                                 pcm.put(buffer)
                                 pcm.flip()
                             }
-                            val encIndex = encoder.dequeueInputBuffer(5_000)
+                            var encIndex = encoder.dequeueInputBuffer(5_000)
+                            while (encIndex < 0 && System.currentTimeMillis() < deadline) {
+                                drainEncoder()
+                                encIndex = encoder.dequeueInputBuffer(5_000)
+                            }
                             if (encIndex >= 0) {
                                 val encBuffer = encoder.getInputBuffer(encIndex)!!
                                 encBuffer.clear()
@@ -644,20 +674,7 @@ object DlnaAudioGain {
                         }
                     }
                 }
-                val encIndex = encoder.dequeueOutputBuffer(info, 0)
-                if (encIndex >= 0) {
-                    val buffer = encoder.getOutputBuffer(encIndex)!!
-                    if (info.size > 0) {
-                        buffer.position(info.offset)
-                        buffer.limit(info.offset + info.size)
-                        val data = ByteArray(info.size)
-                        buffer.get(data)
-                        frames.add(data)
-                    }
-                    val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-                    encoder.releaseOutputBuffer(encIndex, false)
-                    if (eos) encoderDone = true
-                }
+                drainEncoder()
                 if (frames.size > 8000) break
             }
             if (frames.isEmpty()) {
