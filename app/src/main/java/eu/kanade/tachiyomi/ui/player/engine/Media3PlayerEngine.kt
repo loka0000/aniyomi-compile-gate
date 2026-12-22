@@ -333,6 +333,11 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
      */
     @Volatile
     private var partialBytes = -1L
+
+    // Written from the IO coroutine that reads the partial file's progress and read from the tick,
+    // so it is volatile: a stale read left the flag true for ever and the stall check stopped
+    // running on a partial stream.
+    @Volatile
     private var partialStatRunning = false
 
     /**
