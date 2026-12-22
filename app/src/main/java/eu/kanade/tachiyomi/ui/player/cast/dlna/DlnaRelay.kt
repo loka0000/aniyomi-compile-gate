@@ -1,0 +1,447 @@
+package eu.kanade.tachiyomi.ui.player.cast.dlna
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.Uri
+import fi.iki.elonen.NanoHTTPD
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Headers
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FilterInputStream
+import java.io.InputStream
+import java.net.Inet4Address
+import java.net.URL
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import okhttp3.Response as OkResponse
+
+/**
+ * Serves one stream to the TV from the phone.
+ *
+ * A TV fetches a link itself, so it can only play what the link gives anyone who asks. The servers
+ * that refuse a request without their own referer or cookie would answer the TV with an error, and
+ * the set would sit on a black screen. This relay asks for the stream the way the player does, with
+ * those headers, and hands the bytes to the TV from the phone's own address on the network.
+ *
+ * It also rewrites a playlist's own links, so a stream split into segments keeps going through the
+ * phone instead of sending the TV back to the server for each piece.
+ *
+ * It answers on every address this phone has and serves only what this cast published under a random
+ * token, so the set finds it whichever network the phone is on, and no other path here reaches the
+ * phone. A published link is fetched from the internet with the app's own headers; a published FILE
+ * is a download on this phone, served so the TV plays the download instead of asking the source for
+ * the episode again.
+ */
+class DlnaRelay(
+    private val context: Context,
+    private val client: OkHttpClient,
+) : NanoHTTPD(0) {
+
+    private data class Target(val url: String, val headers: Headers?, val mimeType: String? = null)
+
+    init {
+        DlnaAudioGain.cacheDir = context.cacheDir
+    }
+
+    private val targets = ConcurrentHashMap<String, Target>()
+
+    /** Streams this phone is still making: the file grows while the set reads it. */
+    private val lives = ConcurrentHashMap<String, LiveCastGain.Live>()
+
+    /** What a set is told a playlist is: the type Apple named, which is what players ask for. */
+    private val hlsMime = "application/vnd.apple.mpegurl"
+
+    /** One path per link, so a playlist that repeats its own segments does not grow the map. */
+    private val tokens = ConcurrentHashMap<String, String>()
+
+    /** The address the TV can reach this phone on, or null when the phone is not on a network. */
+    fun lanAddress(): String? = lanAddressOf(context)
+
+    fun ensureStarted(): Boolean {
+        if (isAlive) return true
+        return runCatching { start(SOCKET_READ_TIMEOUT, false) }.isSuccess
+    }
+
+    /** How far the sound is taken down on its way to the set; 100 leaves the stream untouched. */
+    fun setGain(percent: Int) = DlnaAudioGain.setPercent(percent)
+
+    /** Tells the gain stage what kind of stream it is about to serve. */
+    fun noteStream(isSegmented: Boolean) = DlnaAudioGain.noteStream(isSegmented)
+
+    fun gainMode(): DlnaAudioGain.Mode = DlnaAudioGain.mode
+
+    /** A path the TV can open for [url], fetched with [headers]. Null when the relay cannot serve it. */
+    fun publish(url: String, headers: Headers?): String? {
+        // Only what a TV could fetch from the internet, and never this phone's own services: a
+        // playlist from a hostile source must not turn the relay into a way to read localhost.
+        if (!isRelayable(url)) return null
+        val host = lanAddress() ?: return null
+        if (!ensureStarted()) return null
+        val token = tokens[url] ?: UUID.randomUUID().toString().replace("-", "").also { tokens[url] = it }
+        targets[token] = Target(url, headers)
+        return "http://$host:$listeningPort/s/$token.${CastStreams.extensionOf(CastStreams.mimeOf(url))}"
+    }
+
+    /**
+     * Serves a file that is already on this phone. A downloaded episode is played from the download
+     * on the TV too, so the source is never asked for it a second time.
+     */
+    fun publishFile(uri: Uri, mimeType: String): String? {
+        val host = lanAddress() ?: return null
+        if (!ensureStarted()) return null
+        val key = uri.toString()
+        val token = tokens[key] ?: UUID.randomUUID().toString().replace("-", "").also { tokens[key] = it }
+        targets[token] = Target(key, null, mimeType)
+        // The path ends in the file's own extension: a set picks its decoder from the link it is
+        // given, and a link with no extension is one many sets will not take at all.
+        return "http://$host:$listeningPort/s/$token.${CastStreams.extensionOf(mimeType)}"
+    }
+
+    /**
+     * Publishes a stream that is being made as it is played. The set is given a playlist: each
+     * segment it names is a closed MP4 with an index of its own, so the set plays what exists while
+     * the rest is still being made.
+     */
+    fun publishLive(live: LiveCastGain.Live): String? {
+        val host = lanAddress() ?: return null
+        if (!ensureStarted()) return null
+        val token = UUID.randomUUID().toString().replace("-", "")
+        lives[token] = live
+        return "http://$host:$listeningPort/l/$token/${live.playlist.name}"
+    }
+
+    /** Stops every stream this relay was serving, so none of them keeps encoding in the background. */
+    fun stopLive() {
+        lives.values.forEach { it.stop() }
+        lives.clear()
+    }
+
+    /**
+     * Asks this phone for the first byte of a link it published, so a file that cannot be served is
+     * found here instead of reaching the screen as a TV that refused the stream.
+     */
+    suspend fun probe(url: String): Boolean = withContext(Dispatchers.IO) {
+        val host = lanAddress()
+        val local = if (host == null) url else url.replaceFirst("//$host", "//127.0.0.1")
+        val request = Request.Builder().url(local).header("Range", "bytes=0-0").build()
+        runCatching {
+            client.newCall(request).execute().use { it.code == 200 || it.code == 206 }
+        }.getOrDefault(false)
+    }
+
+    fun clear() {
+        targets.clear()
+        tokens.clear()
+    }
+
+    private fun serveLive(session: IHTTPSession): Response {
+        val rest = session.uri.substringBefore('?').removePrefix("/l/")
+        val token = rest.substringBefore('/')
+        val name = rest.substringAfter('/', "")
+        val live = lives[token]
+            ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "not found")
+        if (name.isEmpty() || name == live.playlist.name) {
+            val playlist = live.playlist
+            if (!playlist.exists()) {
+                return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "not ready")
+            }
+            val text = runCatching { playlist.readText() }.getOrDefault("")
+            return newFixedLengthResponse(Response.Status.OK, hlsMime, text)
+        }
+        // A segment is only named in the playlist once it is closed, so a file that exists is whole.
+        val segment = File(live.dir, name)
+        if (!name.startsWith("seg") || !name.endsWith(".mp4") || !segment.exists()) {
+            return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "not found")
+        }
+        return newFixedLengthResponse(
+            Response.Status.OK,
+            "video/mp4",
+            FileInputStream(segment),
+            segment.length(),
+        )
+    }
+
+    override fun serve(session: IHTTPSession): Response {
+        if (session.uri.substringBefore('?').startsWith("/l/")) {
+            return serveLive(session)
+        }
+        // The path is /s/<token>.<extension>; the token is what names the stream.
+        val token = session.uri.substringAfterLast('/').substringBefore('.')
+        val target = targets[token]
+            ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "not found")
+        if (CastStreams.isLocal(target.url)) {
+            return serveFile(session, target)
+        }
+
+        val request = Request.Builder()
+            .url(target.url)
+            .header("Accept-Encoding", "identity")
+            .apply {
+                target.headers?.let { headers(it) }
+                session.headers["range"]?.let { header("Range", it) }
+            }
+            .apply { if (session.method == Method.HEAD) head() else get() }
+            .build()
+
+        val response = try {
+            client.newCall(request).execute()
+        } catch (e: Exception) {
+            return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", "upstream failed")
+        }
+
+        val contentType = response.header("Content-Type") ?: "video/mp4"
+        val status = when (response.code) {
+            206 -> Response.Status.PARTIAL_CONTENT
+            200 -> Response.Status.OK
+            else -> {
+                response.close()
+                return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", "upstream ${response.code}")
+            }
+        }
+
+        if (isPlaylist(target.url, contentType)) {
+            val text = runCatching { response.peekBody(PLAYLIST_BYTES).string() }.getOrNull()
+            response.close()
+            if (text.isNullOrEmpty()) {
+                return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", "playlist failed")
+            }
+            val rewritten = rewrite(text, target.url, target.headers)
+            if (session.method == Method.HEAD) {
+                // A playlist asked for with HEAD is a length and a type, not a body, exactly like a
+                // file asked for with HEAD.
+                return newFixedLengthResponse(
+                    status,
+                    "application/vnd.apple.mpegurl",
+                    ByteArrayInputStream(ByteArray(0)),
+                    rewritten.toByteArray().size.toLong(),
+                )
+            }
+            return newFixedLengthResponse(status, "application/vnd.apple.mpegurl", rewritten)
+        }
+
+        // A set that is still too loud at its own lowest step is turned down here instead: the
+        // segment's audio is re-encoded quieter before it is handed over, and the video, the PIDs
+        // and the timeline stay the source's own. Only whole segments are touched - a Range request
+        // is a seek and goes through as it is - and a segment that cannot be rebuilt is served
+        // exactly as it arrived.
+        val segment = session.method == Method.GET &&
+            session.headers["range"] == null &&
+            (
+                session.uri.substringBefore('?').endsWith(".ts", ignoreCase = true) ||
+                    target.url.substringBefore('?').endsWith(".ts", ignoreCase = true)
+                )
+        if (segment && DlnaAudioGain.active()) {
+            val original = runCatching { response.body?.bytes() }.getOrNull()
+            response.close()
+            if (original != null && original.isNotEmpty()) {
+                val rebuilt = DlnaAudioGain.rebuild(original)
+                val body = rebuilt ?: original
+                return newFixedLengthResponse(
+                    Response.Status.OK,
+                    if (rebuilt != null) "video/mp2t" else contentType,
+                    ByteArrayInputStream(body),
+                    body.size.toLong(),
+                )
+            }
+            return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", "empty")
+        }
+
+        val length = response.header("Content-Length")?.toLongOrNull() ?: -1L
+        if (session.method == Method.HEAD) {
+            // A HEAD is answered from the headers alone: the length the source gave, and no stream
+            // kept open behind it. Handing the server the upstream's empty body with that length on
+            // it left the set waiting for bytes that were never coming.
+            val contentRange = response.header("Content-Range")
+            response.close()
+            val head = if (length >= 0L) {
+                newFixedLengthResponse(status, contentType, ByteArrayInputStream(ByteArray(0)), length)
+            } else {
+                newChunkedResponse(status, contentType, ByteArrayInputStream(ByteArray(0)))
+            }
+            contentRange?.let { head.addHeader("Content-Range", it) }
+            head.addHeader("Accept-Ranges", "bytes")
+            return head
+        }
+        val stream = response.body?.byteStream()
+            ?: run {
+                response.close()
+                return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", "empty")
+            }
+        val body = ClosingStream(response, stream)
+        val answer = if (length >= 0L) {
+            newFixedLengthResponse(status, contentType, body, length)
+        } else {
+            newChunkedResponse(status, contentType, body)
+        }
+        response.header("Content-Range")?.let { answer.addHeader("Content-Range", it) }
+        answer.addHeader("Accept-Ranges", "bytes")
+        return answer
+    }
+
+    /** Serves a file from the phone, honouring the byte ranges a player asks for when it seeks. */
+    private fun serveFile(session: IHTTPSession, target: Target): Response {
+        val uri = Uri.parse(target.url)
+        val mimeType = target.mimeType ?: "video/mp4"
+        val size = runCatching {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }?.takeIf { it > 0L }
+                ?: context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }?.takeIf { it > 0L }
+        }.getOrNull() ?: -1L
+
+        var start = 0L
+        var end = if (size > 0L) size - 1L else -1L
+        val range = session.headers["range"]
+        if (range != null && size > 0L) {
+            val spec = range.substringAfter("bytes=", "").substringBefore(',')
+            val first = spec.substringBefore('-').trim()
+            val last = spec.substringAfter('-', "").trim()
+            if (first.isEmpty() && last.isNotEmpty()) {
+                // "bytes=-500" asks for the last 500 bytes, not for the first 500: it used to be read
+                // as a range from zero, so a set asking for the tail was handed the head of the file.
+                val tail = last.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+                if (tail > 0L) {
+                    start = (size - tail).coerceAtLeast(0L)
+                    end = size - 1L
+                }
+            } else {
+                start = first.toLongOrNull() ?: 0L
+                last.toLongOrNull()?.let { end = it.coerceAtMost(size - 1L) }
+            }
+            // A range that cannot be met is answered as such. Handing over the whole file instead
+            // told the set it had been given the bytes it asked for, and it played from the wrong
+            // place or gave up without a reason.
+            if (start > end || start >= size) {
+                val refused = newFixedLengthResponse(
+                    Response.Status.RANGE_NOT_SATISFIABLE,
+                    mimeType,
+                    ByteArrayInputStream(ByteArray(0)),
+                    0L,
+                )
+                refused.addHeader("Content-Range", "bytes */$size")
+                refused.addHeader("Accept-Ranges", "bytes")
+                return refused
+            }
+        }
+        val partial = range != null && size > 0L
+        val status = if (partial) Response.Status.PARTIAL_CONTENT else Response.Status.OK
+        val length = if (size > 0L) end - start + 1L else -1L
+
+        if (session.method == Method.HEAD) {
+            // A set asks how big the stream is before it takes it. Answering zero for a file whose
+            // size could not be read says the file is empty, which is a refusal in itself; with no
+            // size to give, the answer says nothing about the length instead of something untrue.
+            val answer = if (length >= 0L) {
+                newFixedLengthResponse(status, mimeType, ByteArrayInputStream(ByteArray(0)), length)
+            } else {
+                newChunkedResponse(status, mimeType, ByteArrayInputStream(ByteArray(0)))
+            }
+            if (partial) answer.addHeader("Content-Range", "bytes $start-$end/$size")
+            answer.addHeader("Accept-Ranges", "bytes")
+            return answer
+        }
+
+        val stream = runCatching { context.contentResolver.openInputStream(uri) }.getOrNull()
+            ?: return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", "missing file")
+        var skipped = 0L
+        while (skipped < start) {
+            val step = runCatching { stream.skip(start - skipped) }.getOrDefault(0L)
+            if (step <= 0L) break
+            skipped += step
+        }
+        // The range actually served, not the one asked for. skip() is allowed to stop early, and the
+        // header used to claim the requested range anyway, so the set was told it had received bytes
+        // that this stream does not start at, and played from the wrong place.
+        val servedStart = if (skipped < start) skipped else start
+        val servedLength = if (size > 0L) (end - servedStart + 1L).coerceAtLeast(0L) else -1L
+        val answer = if (servedLength >= 0L) {
+            newFixedLengthResponse(status, mimeType, stream, servedLength)
+        } else {
+            newChunkedResponse(status, mimeType, stream)
+        }
+        if (partial) answer.addHeader("Content-Range", "bytes $servedStart-$end/$size")
+        answer.addHeader("Accept-Ranges", "bytes")
+        return answer
+    }
+
+    private fun isPlaylist(url: String, contentType: String): Boolean =
+        contentType.contains("mpegurl", ignoreCase = true) ||
+            url.substringBefore('?').lowercase().endsWith(".m3u8")
+
+    /** Points every link inside a playlist back at the relay, so segments keep the same headers. */
+    private fun rewrite(text: String, baseUrl: String, headers: Headers?): String = text
+        .lineSequence()
+        .joinToString("\n") { line ->
+            val trimmed = line.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                line
+            } else {
+                val absolute = runCatching { URL(URL(baseUrl), trimmed).toString() }.getOrNull()
+                absolute?.let { publish(it, headers) } ?: line
+            }
+        }
+
+    /** Closes the upstream answer when the TV is done with the stream. */
+    private class ClosingStream(private val response: OkResponse, stream: InputStream) : FilterInputStream(stream) {
+        override fun close() {
+            runCatching { super.close() }
+            runCatching { response.close() }
+        }
+    }
+
+    private companion object {
+        const val PLAYLIST_BYTES = 2L * 1024L * 1024L
+    }
+}
+
+/**
+ * The phone's own address on the local network, or null when it is not on one.
+ *
+ * Shared with the cast screens, so a phone with no address is said before a TV is picked rather
+ * than after the TV was chosen and nothing arrived on it.
+ */
+internal fun lanAddressOf(context: Context): String? {
+    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
+    // The TV is on the Wi-Fi network, so the Wi-Fi address is the one to publish. The phone's
+    // default network is not always that one: with mobile data preferred, or a VPN up, the address
+    // published on it is an address the set can never fetch from.
+    val wifi = manager.allNetworks.firstOrNull { network ->
+        val capabilities = manager.getNetworkCapabilities(network) ?: return@firstOrNull false
+        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+            !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+    }
+    return addressOf(manager, wifi)
+        ?: manager.allNetworks
+            .filterNot { network ->
+                manager.getNetworkCapabilities(network)
+                    ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+            }
+            .firstNotNullOfOrNull { addressOf(manager, it) }
+}
+
+private fun addressOf(manager: ConnectivityManager, network: Network?): String? {
+    val properties = network?.let { manager.getLinkProperties(it) } ?: return null
+    return properties.linkAddresses
+        .map { it.address }
+        .firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
+        ?.hostAddress
+}
+
+/** True for a link a TV could fetch from the internet, false for this phone's own addresses. */
+private fun isRelayable(url: String): Boolean = runCatching {
+    val parsed = URL(url)
+    val scheme = parsed.protocol.lowercase()
+    val host = parsed.host.orEmpty().lowercase()
+    (scheme == "http" || scheme == "https") &&
+        host.isNotEmpty() &&
+        host != "localhost" &&
+        host != "::1" &&
+        host != "[::1]" &&
+        host != "0.0.0.0" &&
+        !host.startsWith("127.")
+}.getOrDefault(false)

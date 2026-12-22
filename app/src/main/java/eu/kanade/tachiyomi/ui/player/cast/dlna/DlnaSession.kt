@@ -1,0 +1,613 @@
+package eu.kanade.tachiyomi.ui.player.cast.dlna
+
+import android.content.Context
+import android.net.Uri
+import eu.kanade.tachiyomi.animesource.model.Video
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import logcat.LogPriority
+import okhttp3.Headers
+import okhttp3.OkHttpClient
+import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.feature.service.FeaturePreferences
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.log10
+
+/**
+ * A set's volume under its own volume steps: the floor it states for its volume, and the range of
+ * the dB volume that sits under it, both in the set's own units (the dB one in 1/256 dB).
+ */
+data class DlnaVolumeSupport(val floor: Int, val dbMin: Int, val dbMax: Int)
+
+/**
+ * One episode on one DLNA TV: the stream handed to the set, and everything the bar asks it.
+ *
+ * A link the set can fetch itself is sent as it is. A link that needs the app's own headers goes
+ * through [DlnaRelay], so the TV never receives a link it would fail on.
+ */
+class DlnaSession(
+    private val context: Context,
+    val device: DlnaDevice,
+    private val client: OkHttpClient,
+) {
+
+    private val renderer = DlnaRenderer(device, client)
+    private var relay: DlnaRelay? = null
+    private var lastVolume: Float? = null
+    private var lastMuted: Boolean? = null
+
+    /** Where a copy of a single-file stream is worked on, and which copy the set is playing. */
+    private val copyScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var copyJob: Job? = null
+    private var servedCopy: File? = null
+
+    /** Set once the session is closed: nothing new is started on the copy scope after that. */
+    private var closed = false
+
+    /** The stream this phone is making for the set right now, if any. */
+    private var liveGain: LiveCastGain.Live? = null
+    private var requestedLevel: Int = 100
+    private var pendingSeekMs: Long? = null
+
+    /**
+     * True while the set is being moved onto a copy. Its answers in that moment are about a link
+     * that is not playing yet - a zero position, a length read before the file is open - so the
+     * bar keeps the numbers it has until the copy is playing.
+     */
+    @Volatile
+    var switching: Boolean = false
+        private set
+    private var currentTitle: String = ""
+    private var currentVideo: Video? = null
+
+    /** What the set said about the volume under its own floor; asked once per cast, then kept. */
+    private var support: DlnaVolumeSupport? = null
+    private var supportAsked = false
+
+    val deviceName: String get() = device.friendlyName
+
+    /** Why the last start failed, in the set's own words where it gave any. Null when it went out. */
+    var lastFailure: String? = null
+        private set
+
+    /** True when the last failure was this phone's, false when it was the set refusing. */
+    var lastFailureIsLocal: Boolean = false
+        private set
+
+    /** Hands [video] to the TV and starts it. False when the set refused the stream. */
+    suspend fun start(video: Video, title: String, startMs: Long): Boolean {
+        lastFailure = null
+        lastFailureIsLocal = false
+        val file = if (CastStreams.isLocal(video.videoUrl)) {
+            CastStreams.fileInfo(context, video.videoUrl)
+        } else {
+            null
+        }
+        val url = streamUrl(video, file) ?: run {
+            lastFailureIsLocal = true
+            return false
+        }
+        // A downloaded file is served from this phone, so it is read here first: a file the relay
+        // cannot hand out must not reach the screen as a TV that refused the stream.
+        if (file != null && relay?.probe(url) != true) {
+            lastFailureIsLocal = true
+            return false
+        }
+        currentTitle = title
+        currentVideo = video
+        // A new episode is a new file: whatever copy the last one was playing is not this one.
+        servedCopy = null
+        pendingSeekMs = null
+        copyJob?.cancel()
+        copyJob = null
+        val mimeType = file?.mimeType ?: CastStreams.mimeOf(video.videoUrl)
+        // A level he set before casting is in the stream from its first link, so nothing is swapped
+        // under the set while it plays. A single file cannot be turned down as it is served, so the
+        // set is given the stream this phone makes at that level from the start; a set that will not
+        // take it keeps the plain link, and the level then comes from its own volume.
+        val startLevel = DlnaAudioGain.percent
+        if (startLevel < 100) {
+            relay?.setGain(startLevel)
+            if (mimeType != HLS_MIME && startLiveGain(video, startLevel, startMs)) {
+                logcat(LogPriority.INFO) { "cast gain: the cast starts at $startLevel%" }
+                return true
+            }
+        }
+        if (!renderer.setStream(url, mimeType, title, file?.sizeBytes)) {
+            // Only the set's own words are carried; with none, the screen says it refused without a reason.
+            lastFailure = renderer.lastError
+            return false
+        }
+        // A set takes the link and then loads it, and while it loads it refuses both the seek and
+        // the play: the episode started at the beginning, or sat still until play was pressed on the
+        // phone. It is given the time to finish loading before it is asked for either.
+        awaitReady()
+        if (startMs > 0L) {
+            renderer.seekTo(startMs)
+            // A seek that was still dropped leaves the set at the beginning, so the position it
+            // reports is read and the seek asked for once more.
+            if (!reached(startMs)) renderer.seekTo(startMs)
+        }
+        if (!renderer.play()) {
+            lastFailure = renderer.lastError
+            return false
+        }
+        // The same for the play: a set that was still loading takes it later, so a set that is not
+        // playing a moment later is asked again.
+        if (!playing()) renderer.play()
+        // A set takes a link and nothing else, so a subtitle can only reach it burned into the
+        // picture. That is a copy of its own, made while the episode plays, and the set is moved onto
+        // it when it is ready; a burn that fails leaves the cast exactly as it is and says so.
+        if (Injekt.get<FeaturePreferences>().castSubtitles().get()) {
+            CastSubtitleSource.current
+                ?.takeIf { it.videoUrl == video.videoUrl && it.hasSomething }
+                ?.let { prepareBurnedCopy(it, video.headers) }
+        }
+        // A single file cannot be turned down as it goes, so a copy with the sound already lower in
+        // it is made here. It starts now, while the episode plays, at the level the volume button
+        // opens with: the wait is spent watching, not waiting on a press.
+        return true
+    }
+
+    /** Waits for the set to stop loading the link it was handed. */
+    private suspend fun awaitReady() {
+        val deadline = System.currentTimeMillis() + READY_TIMEOUT_MS
+        while (System.currentTimeMillis() < deadline) {
+            val state = renderer.transportState()
+            if (state != TRANSITIONING) return
+            delay(POLL_MS)
+        }
+    }
+
+    /** Whether the set reports the position it was asked to start at. */
+    private suspend fun reached(startMs: Long): Boolean {
+        repeat(SEEK_CHECKS) {
+            val position = renderer.position()?.positionMs
+            if (position != null && abs(position - startMs) <= SEEK_TOLERANCE_MS) return true
+            delay(POLL_MS)
+        }
+        return false
+    }
+
+    /** Whether the set is playing by now. */
+    private suspend fun playing(): Boolean {
+        repeat(PLAY_CHECKS) {
+            if (renderer.transportState() == PLAYING) return true
+            delay(POLL_MS)
+        }
+        return false
+    }
+
+    private fun streamUrl(video: Video, file: CastFile?): String? {
+        val url = video.videoUrl
+        // A downloaded episode is served from the phone, so the TV plays the file, not the stream.
+        if (file != null) {
+            val server = relay ?: DlnaRelay(context.applicationContext, client).also { relay = it }
+            // A file on this phone is handed over whole and asked for in ranges, so nothing of it is
+            // rebuilt here either.
+            server.noteStream(false)
+            return server.publishFile(Uri.parse(url), file.mimeType)
+        }
+        // Every stream is served from the phone, not only the ones that need the extension's
+        // headers: the bytes passing through here are what lets the sound be taken down under the
+        // set's own lowest step. A link the relay cannot serve is handed to the set as it is.
+        val server = relay ?: DlnaRelay(context.applicationContext, client).also { relay = it }
+        val published = server.publish(url, video.headers) ?: return url
+        // Only a playlist comes as segments the phone can rebuild. One file is asked for in ranges,
+        // and a range goes through untouched, so the level is not looked for there.
+        server.noteStream(CastStreams.mimeOf(url) == HLS_MIME)
+        return published
+    }
+
+    suspend fun play(): Boolean = renderer.play()
+
+    suspend fun pause(): Boolean = renderer.pause()
+
+    suspend fun stop() {
+        runCatching { renderer.stop() }
+    }
+
+    suspend fun seekTo(positionMs: Long): Boolean {
+        // A stream being made has no index to seek in: it is stopped and made again from the new
+        // position, which is what a transport stream's own seek would have to do anyway.
+        if (liveGain != null) {
+            val video = currentVideo ?: return false
+            val level = requestedLevel
+            stopLiveGain()
+            if (startLiveGain(video, level, positionMs)) return true
+        }
+        if (switching) {
+            // A set drops a seek while it loads a new link, so the press is kept and asked for once
+            // the copy is playing instead of being lost against a stream that is not open yet.
+            pendingSeekMs = positionMs
+            return true
+        }
+        return renderer.seekTo(positionMs)
+    }
+
+    suspend fun transportState(): String? = renderer.transportState()
+
+    suspend fun position(): DlnaPosition? = renderer.position()
+
+    suspend fun volume(): Float? = renderer.volume()?.also { lastVolume = it }
+
+    fun cachedVolume(): Float? = lastVolume
+
+    suspend fun muted(): Boolean? = renderer.muted()?.also { lastMuted = it }
+
+    fun cachedMuted(): Boolean? = lastMuted
+
+    /**
+     * Mutes the set and reads back what it took, so the bar shows the set's own state.
+     *
+     * A set that takes the mute but does not answer the question about it is taken at its word, and
+     * the answer is kept, so the next poll cannot flip the button back to a state the set accepted.
+     */
+    suspend fun setMuted(muted: Boolean): Boolean? {
+        // Where the set was before we touch it, so a television he had already muted comes back
+        // muted instead of at full volume.
+        if (muted && mutedBeforeQuiet == null) mutedBeforeQuiet = renderer.muted()
+        if (!renderer.setMuted(muted)) return null
+        lastMuted = muted() ?: muted
+        return lastMuted
+    }
+
+    /**
+     * Asks the set once whether it has a volume under its own steps. The answer is kept either way,
+     * so a set that says no is never asked again during this cast.
+     */
+    suspend fun volumeSupport(): DlnaVolumeSupport? {
+        // A failure is not an answer. It used to be kept as one, so a set whose description fetch
+        // failed once lost the dB buttons for the whole cast; now only a real answer is kept and a
+        // failure is asked again the next time the sheet opens.
+        if (support != null) return support
+        support = runCatching { renderer.volumeSupport() }.getOrNull()
+        supportAsked = true
+        return support
+    }
+
+    /** The set's dB volume right now, or null when it has none. */
+    suspend fun volumeDb(): Int? = renderer.volumeDb()
+
+    /** How the sound under the set's own lowest step is being taken off, once it is known. */
+    enum class Quiet {
+        /** Nothing is taken off. */
+        OFF,
+
+        /** The set's own dB volume, under its whole steps. */
+        DB,
+
+        /** The set takes a volume under its lowest step. */
+        FLOOR,
+
+        /** The set has neither, so the phone re-encodes the segment's audio quieter. */
+        PHONE,
+    }
+
+    private var quiet: Quiet? = null
+
+    /**
+     * The set's own level, kept the first time this session turns it down, so 100% can put it back.
+     *
+     * Without it a level of 100% cleared the phone-side gain and left the set quiet: the bar read
+     * 100% while the television was still turned down.
+     */
+    private var volumeBeforeQuiet: Float? = null
+
+    /** Whether the set was already muted before this session silenced it. */
+    private var mutedBeforeQuiet: Boolean? = null
+    private var volumeDbBeforeQuiet: Int? = null
+
+    /** What the set turned out to accept, or null before anything was asked of it. */
+    fun quietMode(): Quiet? = quiet
+
+    /** The feature's own switch, read where the copy is started: off means no copy is ever made. */
+    private fun castGainProgressive(): Boolean = runCatching {
+        Injekt.get<tachiyomi.domain.feature.service.FeaturePreferences>().castGainProgressive().get()
+    }.getOrDefault(false)
+
+    /**
+     * Takes [percent] of the sound off before the set plays it.
+     *
+     * The bytes pass through this phone, so the level is taken off here first: on a playlist segment
+     * by segment, and on a single file by serving a copy with the level already in it. The set's own
+     * volume is left where he put it, because a set can report a volume change it never actually
+     * makes. Only a stream this phone cannot take the level off at all falls back to the set.
+     */
+    suspend fun setQuiet(percent: Int): Quiet {
+        val level = percent.coerceIn(1, 100)
+        if (level >= 100) {
+            relay?.setGain(100)
+            restoreSetVolume()
+            quiet = null
+            return Quiet.OFF
+        }
+        // The bytes pass through this phone, so the level is taken off here first: it is the one
+        // place it is certain to be heard, and the set's own volume is left exactly where he put it.
+        // The other way round - asking the set and trusting the number it reports back - was what
+        // left the sound untouched: a set can report a volume it never actually applies.
+        relay?.setGain(level)
+        val gainMode = DlnaAudioGain.mode
+        if (gainMode != DlnaAudioGain.Mode.UNSUPPORTED && gainMode != DlnaAudioGain.Mode.FAILED) {
+            return Quiet.PHONE
+        }
+        // A single file cannot be turned down as it is served, so the level goes into a copy of it
+        // made here. A copy already made is played at once; one that is not is made now, and the
+        // set is moved onto it the second it is ready. The bar shows how far that has got.
+        val video = currentVideo
+        if (video != null && CastStreams.mimeOf(video.videoUrl) != HLS_MIME && castGainProgressive()) {
+            requestedLevel = level
+            // A stream this phone makes as it plays: no preparation at all, the level is in the
+            // sound from the first second. The copy below is only for what cannot be streamed.
+            if (startLiveGain(video, level)) return Quiet.PHONE
+            val copy = copyFor(level)
+            if (copy != null) {
+                launchCopy { switchToCopy(copy) }
+            } else {
+                prepareCopy(level)
+            }
+            return Quiet.PHONE
+        }
+        // This stream cannot be rebuilt here, so this stage steps out of the way and the set is
+        // asked for the level instead: the level is taken off once, not twice.
+        relay?.setGain(100)
+        val mode = quiet ?: probeQuiet().also { quiet = it }
+        when (mode) {
+            Quiet.DB -> {
+                if (volumeDbBeforeQuiet == null) volumeDbBeforeQuiet = renderer.volumeDb()
+                renderer.setVolumeDb(dbFor(level))
+            }
+            Quiet.FLOOR -> {
+                if (volumeBeforeQuiet == null) volumeBeforeQuiet = renderer.volume()
+                renderer.setVolume(0f)
+            }
+            else -> Unit
+        }
+        return mode
+    }
+
+    /**
+     * Asks the set by result which of the three it accepts.
+     *
+     * Nothing is changed unless the level it is at now can be read first. The old probe changed the
+     * level and then restored it only when the set reported what it had before, so a set that
+     * reports nothing was left at the probe's own level, or at zero, at a volume he never chose.
+     * Probing by turning it down and hoping is worse than not probing: a set that will not say where
+     * it is keeps its volume and the level comes from somewhere else.
+     */
+    private suspend fun probeQuiet(): Quiet {
+        val dbBefore = renderer.volumeDb()
+        if (dbBefore != null && renderer.setVolumeDb(dbFor(80))) {
+            val dbAfter = renderer.volumeDb()
+            if (dbAfter != null && dbAfter < dbBefore) return Quiet.DB
+            // The set took the command and stayed where it was: the level it had is put back, so a
+            // set that cannot do it is not left quieter than he set it.
+            renderer.setVolumeDb(dbBefore)
+        }
+        val floorBefore = renderer.volume()
+        if (floorBefore != null && renderer.setVolume(0f)) {
+            val floorAfter = renderer.volume()
+            if (floorAfter != null && floorAfter < floorBefore) return Quiet.FLOOR
+            renderer.setVolume(floorBefore)
+        }
+        return Quiet.PHONE
+    }
+
+    /**
+     * Puts the set back where it was before this session turned it down.
+     *
+     * A set that never reported a level is not touched: there is nothing to put back, and a guess at
+     * what it was is exactly what leaves it somewhere he did not put it.
+     */
+    private suspend fun restoreSetVolume() {
+        volumeDbBeforeQuiet?.let { db ->
+            volumeDbBeforeQuiet = null
+            renderer.setVolumeDb(db)
+        }
+        volumeBeforeQuiet?.let { volume ->
+            volumeBeforeQuiet = null
+            renderer.setVolume(volume)
+        }
+        mutedBeforeQuiet?.let { wasMuted ->
+            mutedBeforeQuiet = null
+            renderer.setMuted(wasMuted)
+        }
+    }
+
+    /** A percentage of the set's own level as the dB volume that means the same thing. */
+    private fun dbFor(percent: Int): Int =
+        (20.0 * log10(percent.coerceIn(1, 100) / 100.0) * 256.0).toInt()
+
+    /**
+     * One press on the dB buttons: the volume under the set's own floor, stepped inside the range
+     * the set stated. Null when there is no such volume or the set did not take the change.
+     */
+    suspend fun stepVolumeDb(direction: Int): Int? {
+        val known = support ?: return null
+        val current = renderer.volumeDb() ?: return null
+        val span = known.dbMax - known.dbMin
+        val step = (span / DB_STEPS_ACROSS_RANGE).coerceAtLeast(1)
+        val target = (current + direction * step).coerceIn(known.dbMin, known.dbMax)
+        if (target == current) return current
+        if (!renderer.setVolumeDb(target)) return null
+        return renderer.volumeDb() ?: target
+    }
+
+    /** Sets the set's own volume and reads back what it actually took, so the bar shows its number. */
+    suspend fun setVolume(volume: Float): Float? {
+        if (!renderer.setVolume(volume)) return null
+        return volume()
+    }
+
+    // A copy is made only when he asks for a level the set cannot give: preparing one at the level
+    // the button opens with meant twenty minutes of encoding in the background for a cast that may
+    // never need it, with the bar reporting work nobody asked for.
+
+    /**
+     * Points the set at a stream this phone makes as it plays, with the level already in its sound.
+     * False when the stream cannot be made, and the caller then falls back to a copy.
+     */
+    private suspend fun startLiveGain(video: Video, level: Int, atMs: Long? = null): Boolean {
+        val relay = relay ?: return false
+        stopLiveGain()
+        val position = atMs ?: pendingSeekMs ?: renderer.position()?.positionMs ?: 0L
+        val live = LiveCastGain.start(context, Uri.parse(video.videoUrl), level, position) ?: return false
+        val url = relay.publishLive(live) ?: run {
+            live.stop()
+            return false
+        }
+        liveGain = live
+        // The set is given a playlist, not a file: it plays each closed segment while the next is
+        // still being made, and a length would be a promise this phone cannot keep.
+        val accepted = renderer.setStream(url, "application/vnd.apple.mpegurl", currentTitle, null)
+        if (!accepted) {
+            logcat(LogPriority.INFO) { "cast gain: the set refused hls, falling back to a copy" }
+            stopLiveGain()
+            return false
+        }
+        logcat(LogPriority.INFO) { "cast gain: hls accepted by the set" }
+        switching = true
+        try {
+            renderer.play()
+            pendingSeekMs = null
+        } finally {
+            switching = false
+        }
+        return true
+    }
+
+    /** Stops the stream being made, if there is one: nothing keeps encoding for nobody. */
+    private fun stopLiveGain() {
+        liveGain?.stop()
+        liveGain = null
+        relay?.stopLive()
+    }
+
+    /**
+     * Burns the subtitle into a copy, then moves the set onto it.
+     *
+     * The headers are the ones the player sends this video: the burn reads the same link the set is
+     * playing, and a source that asks for a Referer or a cookie asks it of ffmpeg too.
+     */
+    private fun prepareBurnedCopy(subtitle: CastSubtitle, headers: Headers?) {
+        copyJob?.cancel()
+        copyJob = copyScope.launch {
+            val copy = SubtitleBurn.await(context, subtitle, headers)
+            // A burn that fails leaves the cast exactly as it is. There was a note kept here for a
+            // bar that never read it, in English; the cast already reports a failed start through
+            // lastFailure, and a burn is not that, so nothing is claimed rather than claimed wrongly.
+            if (copy == null) return@launch
+            if (currentVideo?.videoUrl != subtitle.videoUrl) return@launch
+            switchToCopy(copy)
+        }
+    }
+
+    /** Whether a copy for [level] is already there, or is being made right now. */
+    private fun copyFor(level: Int): File? {
+        val video = currentVideo ?: return null
+        return ProgressiveAudioGain.cachedFile(context, video.videoUrl, level)
+    }
+
+    /**
+     * Starts work on the copy scope and keeps the job, so close() can end it.
+     *
+     * The job of a switch onto a copy that was already made was dropped: the scope was never
+     * cancelled, so the switch went on running after the session closed, and the only thing that
+     * kept it away from the set was the relay it looked up being null by then. Nothing is started
+     * here after close either.
+     */
+    private fun launchCopy(block: suspend () -> Unit) {
+        if (closed) return
+        copyJob = copyScope.launch { block() }
+    }
+
+    /** Asks for the copy at [level], and points the set at it the moment it is ready. */
+    private fun prepareCopy(level: Int) {
+        val video = currentVideo ?: return
+        if (copyJob?.isActive == true) return
+        val headers = video.headers
+        copyJob = copyScope.launch {
+            val copy = ProgressiveAudioGain.await(context, video.videoUrl, headers, level) ?: return@launch
+            // A level he has already moved on from is not the one the set is put on.
+            if (requestedLevel != level) return@launch
+            if (servedCopy?.path == copy.path) return@launch
+            switchToCopy(copy)
+        }
+    }
+
+    /**
+     * Moves the set onto the copy, at the second it was at.
+     *
+     * The copy carries the same timeline as the source, so the position it was watching is the same
+     * position in it. The set is given the new link, waited for, put back where it was, and started:
+     * a set that drops a seek while it loads is asked for it once more.
+     */
+    private suspend fun switchToCopy(copy: File) {
+        val link = relay?.publishFile(Uri.fromFile(copy), "video/mp4") ?: return
+        // Where he is, taken before the set is touched: the copy carries the same timeline, so the
+        // second he was at is the second to come back to.
+        val position = pendingSeekMs ?: renderer.position()?.positionMs ?: 0L
+        switching = true
+        try {
+            if (!renderer.setStream(link, "video/mp4", currentTitle, copy.length())) return
+            servedCopy = copy
+            awaitReady()
+            renderer.seekTo(position)
+            if (!reached(position)) renderer.seekTo(position)
+            if (!playing()) renderer.play()
+        } finally {
+            switching = false
+            pendingSeekMs = null
+        }
+    }
+
+    fun close() {
+        closed = true
+        stopLiveGain()
+        copyJob?.cancel()
+        copyJob = null
+        // The scope itself, not only the job it last held: a switch started a moment before this
+        // call was never in that field, and it outlived the session.
+        copyScope.cancel()
+        servedCopy = null
+        ProgressiveAudioGain.clear(context)
+        relay?.stop()
+        relay?.clear()
+        relay = null
+    }
+}
+
+/** The type a link has to have to arrive as segments this phone can rebuild. */
+private const val HLS_MIME = "application/vnd.apple.mpegurl"
+
+/** Where the level starts when it is turned on: the same step the volume row's button opens with. */
+/** How long the set is given to fill its own buffer before a copy of the file is pulled as well. */
+
+/** How many presses the dB range is worth, so a narrow range still moves in visible steps. */
+private const val DB_STEPS_ACROSS_RANGE = 20
+
+/** How long a set is given to load the link it was handed. */
+private const val READY_TIMEOUT_MS = 10_000L
+
+/** How often the set is asked what it is doing while it settles. */
+private const val POLL_MS = 300L
+
+/** How many times the position is read back before the seek counts as dropped. */
+private const val SEEK_CHECKS = 4
+
+/** A position within this of the one asked for counts as the set having taken it. */
+private const val SEEK_TOLERANCE_MS = 1_500L
+
+/** How many times the set is asked what it is doing before play is pressed again. */
+private const val PLAY_CHECKS = 6
+
+private const val TRANSITIONING = "TRANSITIONING"
+private const val PLAYING = "PLAYING"

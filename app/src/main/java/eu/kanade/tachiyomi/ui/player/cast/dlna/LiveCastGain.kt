@@ -1,0 +1,521 @@
+package eu.kanade.tachiyomi.ui.player.cast.dlna
+
+import android.content.Context
+import android.media.AudioFormat
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.net.Uri
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * The sound of a cast file, taken down as it is played instead of before.
+ *
+ * A set that is loud at its own lowest step leaves nothing to ask it for, and a file served whole
+ * cannot be turned down byte by byte. The old answer was to re-encode the whole file first, which
+ * costs sixteen minutes on a two hour episode and is spent before the first picture appears. The
+ * same work costs nothing at the speed it is watched: this pipeline reads the file from where he is,
+ * copies the picture untouched, decodes the sound, multiplies it by the level and encodes it again,
+ * and writes both into short MP4 segments, each closed and named in a playlist the moment it is
+ * full - so a set plays what exists while the rest is still being made.
+ *
+ * One instance is one stream from one position. A seek stops it and starts another.
+ */
+object LiveCastGain {
+
+    /** A segment's length: short enough that the set starts soon, long enough to keep it fed. */
+    private const val SEGMENT_US = 3_000_000L
+    private const val SEGMENT_SECONDS = 3
+
+    private const val PLAYLIST = "index.m3u8"
+
+    /** How far ahead of the picture the sound is written, in microseconds. */
+    private const val AUDIO_LEAD_US = 500_000L
+
+    /** The longest a codec is given to answer, in microseconds. */
+    private const val CODEC_TIMEOUT_US = 10_000L
+
+    /** The sound is re-encoded for a television's speakers, not for a shelf. */
+    private const val MAX_BITRATE = 160_000
+    private const val DEFAULT_BITRATE = 128_000
+
+    private const val VIDEO_BUFFER_SIZE = 2 * 1024 * 1024
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** One live stream: the folder of segments that grows as it is played, and the job filling it. */
+    class Live internal constructor(val dir: File) {
+        /** True once every sample of the file has been written; a reader may then finish. */
+        val finished = AtomicBoolean(false)
+
+        /** What went wrong, when the stream stopped before the end of the file. */
+        @Volatile
+        var failed: String? = null
+
+        /** The playlist the set reads: it names the segments that are closed and ready. */
+        val playlist: File get() = File(dir, PLAYLIST)
+
+        /** How many segments are finished and named in the playlist. */
+        @Volatile
+        var ready: Int = 0
+
+        /** How long each finished segment actually is, in seconds, in the order it was written. */
+        val durations = ArrayList<Double>()
+
+        internal var job: Job? = null
+
+        fun stop() {
+            job?.cancel()
+        }
+
+        fun segment(index: Int): File = File(dir, "seg$index.mp4")
+    }
+
+    private var counter = 0
+
+    /**
+     * Starts the stream of [uri] at [startMs], with the sound at [level] per cent of the original.
+     * Null when this file cannot be streamed this way - no picture, a picture a television will not
+     * take, or a codec that would not start - and the caller then uses a copy.
+     */
+    fun start(context: Context, uri: Uri, level: Int, startMs: Long): Live? {
+        val root = File(context.cacheDir, "cast-live").apply { mkdirs() }
+        // One stream at a time: the segments of the last one are not a stream any more.
+        root.listFiles()?.forEach { it.deleteRecursively() }
+        val dir = File(root, "live-${counter++}").apply { mkdirs() }
+        val live = Live(dir)
+        live.job = scope.launch {
+            try {
+                run(context, uri, level, startMs, live)
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                live.failed = e.message.orEmpty()
+                logcat(LogPriority.WARN, e) { "cast live: the stream stopped" }
+            } finally {
+                // The playlist says the stream is over, so a set that is still reading ends by itself.
+                runCatching { writePlaylist(live, live.ready, finished = true) }
+                live.finished.set(true)
+            }
+        }
+        return live
+    }
+
+    /**
+     * Cuts the file into segments as it is played.
+     *
+     * A single MP4 that is still being written is no use to a set: an MP4 carries its index at the
+     * end, so nothing plays until the file is closed. Each segment here is closed the moment it is
+     * full, which gives it an index of its own, and the playlist names it at that moment - so the
+     * set plays segment by segment while the rest is still being made.
+     */
+    private fun run(context: Context, uri: Uri, level: Int, startMs: Long, live: Live) {
+        val startUs = startMs * 1000L
+        val video = MediaExtractor().apply { setDataSource(context, uri, null) }
+        val audio = MediaExtractor().apply { setDataSource(context, uri, null) }
+
+        val videoTrack = (0 until video.trackCount).firstOrNull { index ->
+            video.getTrackFormat(index).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/")
+        } ?: error("no picture track")
+        val audioTrack = (0 until audio.trackCount).firstOrNull { index ->
+            audio.getTrackFormat(index).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/")
+        } ?: error("no sound track")
+
+        val videoFormat = video.getTrackFormat(videoTrack)
+        val audioFormat = audio.getTrackFormat(audioTrack)
+        val videoMime = videoFormat.getString(MediaFormat.KEY_MIME).orEmpty()
+        if (videoMime != MediaFormat.MIMETYPE_VIDEO_AVC) error("picture is $videoMime, not avc")
+
+        video.selectTrack(videoTrack)
+        video.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        audio.selectTrack(audioTrack)
+        audio.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+
+        val baseUs = video.sampleTime.takeIf { it >= 0L } ?: startUs
+
+        val sound = Sound(audioFormat, level)
+        val encoderFormat = sound.start(audio)
+
+        val info = MediaCodec.BufferInfo()
+        val buffer = java.nio.ByteBuffer.allocateDirect(VIDEO_BUFFER_SIZE)
+        var pictureDone = false
+        var soundDone = false
+
+        var lastSoundUs = -1L
+        var index = 0
+        var segmentStartUs = 0L
+        // Where the sound and the picture of the open segment have reached. The length of a segment
+        // is not the constant the playlist used to claim: a segment is cut at the first keyframe at
+        // or after three seconds, so a file whose keyframes are five seconds apart has five-second
+        // segments, and a playlist that says three puts the set's whole timeline out by that much.
+        var segmentLastUs = 0L
+        var samplesInSegment = 0
+        var muxer: MediaMuxer? = null
+        var videoOut = -1
+        var audioOut = -1
+
+        fun openSegment() {
+            val target = MediaMuxer(live.segment(index).absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            videoOut = target.addTrack(videoFormat)
+            audioOut = target.addTrack(encoderFormat)
+            target.start()
+            muxer = target
+            samplesInSegment = 0
+            segmentLastUs = segmentStartUs
+        }
+
+        fun closeSegment() {
+            val target = muxer ?: return
+            muxer = null
+            // Closing is what writes the index: until this line the segment is not playable at all.
+            runCatching { target.stop() }
+            runCatching { target.release() }
+            if (samplesInSegment == 0) {
+                live.segment(index).delete()
+                return
+            }
+            live.durations += ((segmentLastUs - segmentStartUs) / 1_000_000.0).coerceAtLeast(0.001)
+            index += 1
+            live.ready = index
+            writePlaylist(live, index, finished = false)
+        }
+
+        try {
+            while (!pictureDone || !soundDone) {
+                // The picture is written whenever it is not more than a lead ahead of the sound, so
+                // the two stay interleaved and the set keeps them in step.
+                val pictureFirst =
+                    !pictureDone && (soundDone || video.sampleTime - baseUs <= lastSoundUs + AUDIO_LEAD_US)
+                if (pictureFirst) {
+                    val size = video.readSampleData(buffer, 0)
+                    if (size < 0) {
+                        pictureDone = true
+                        continue
+                    }
+                    val pts = video.sampleTime - baseUs
+                    val key = video.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0
+                    // A segment starts on a key frame: a picture with no key frame before it is a
+                    // segment a set will not draw.
+                    if (muxer == null) openSegment()
+                    if (key && samplesInSegment > 0 && pts - segmentStartUs >= SEGMENT_US) {
+                        closeSegment()
+                        segmentStartUs = pts
+                        openSegment()
+                    }
+                    info.set(
+                        0,
+                        size,
+                        pts - segmentStartUs,
+                        if (key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0,
+                    )
+                    buffer.position(0)
+                    buffer.limit(size)
+                    muxer?.writeSampleData(videoOut, buffer, info)
+                    samplesInSegment += 1
+                    if (pts > segmentLastUs) segmentLastUs = pts
+                    video.advance()
+                } else {
+                    soundDone = !sound.pump(baseUs) { sample, sampleInfo ->
+                        lastSoundUs = sampleInfo.presentationTimeUs
+                        if (muxer == null) openSegment()
+                        sampleInfo.presentationTimeUs =
+                            (sampleInfo.presentationTimeUs - segmentStartUs).coerceAtLeast(0L)
+                        muxer?.writeSampleData(audioOut, java.nio.ByteBuffer.wrap(sample), sampleInfo)
+                        samplesInSegment += 1
+                        if (lastSoundUs > segmentLastUs) segmentLastUs = lastSoundUs
+                    }
+                }
+            }
+            closeSegment()
+        } finally {
+            runCatching { muxer?.stop() }
+            runCatching { muxer?.release() }
+            runCatching { sound.release() }
+            runCatching { video.release() }
+            runCatching { audio.release() }
+        }
+        logcat(LogPriority.INFO) {
+            "cast live: hls with ${live.ready} segments at level $level% from ${startMs}ms"
+        }
+    }
+
+    /**
+     * Writes the playlist the set reads. It is written beside the real one and moved over it, so a
+     * set that asks while it is being written gets the last whole playlist instead of half of one.
+     */
+    private fun writePlaylist(live: Live, segments: Int, finished: Boolean) {
+        // The playlist now describes the segments that were written rather than the three seconds
+        // they were aimed at. TARGETDURATION is the longest of them rounded up, because a set uses
+        // it to size its buffer and a number smaller than a segment it is handed makes it fetch the
+        // next one before it is there.
+        val durations = live.durations
+        val target = durations.maxOrNull()
+            ?.let { Math.ceil(it).toInt() }
+            ?.coerceAtLeast(1)
+            ?: SEGMENT_SECONDS
+        val text = buildString {
+            append("#EXTM3U\n")
+            append("#EXT-X-VERSION:3\n")
+            append("#EXT-X-TARGETDURATION:").append(target).append('\n')
+            append("#EXT-X-MEDIA-SEQUENCE:0\n")
+            append("#EXT-X-PLAYLIST-TYPE:EVENT\n")
+            for (i in 0 until segments) {
+                val duration = durations.getOrNull(i) ?: SEGMENT_SECONDS.toDouble()
+                append("#EXTINF:")
+                append(String.format(java.util.Locale.US, "%.3f", duration))
+                append(",\n")
+                append("seg").append(i).append(".mp4\n")
+            }
+            if (finished) append("#EXT-X-ENDLIST\n")
+        }
+        runCatching {
+            val temp = File(live.dir, "$PLAYLIST.tmp")
+            temp.writeText(text)
+            if (!temp.renameTo(live.playlist)) {
+                live.playlist.writeText(text)
+                temp.delete()
+            }
+        }
+    }
+
+    /**
+     * The sound of one file: decoded, multiplied by the level and encoded again, a block at a time.
+     * [pump] moves as much of it forward as it can and hands every finished sample to the muxer; it
+     * answers false once the file's sound is done.
+     */
+    private class Sound(
+        private val format: MediaFormat,
+        level: Int,
+    ) {
+        private val gain = level.coerceIn(1, 100) / 100f
+        private var decoder: MediaCodec? = null
+        private var encoder: MediaCodec? = null
+        private val info = MediaCodec.BufferInfo()
+        private var inputDone = false
+        private var outputDone = false
+        private var lastWrittenUs = -1L
+        private var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
+
+        /** Runs the encoder until it names its format, which the muxer has to be told before it starts. */
+        fun start(extractor: MediaExtractor): MediaFormat {
+            source = extractor
+            val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+            val decode = MediaCodec.createDecoderByType(mime)
+            decoder = decode
+            // The gain is arithmetic on 16-bit samples, so the decoder is told to answer in 16-bit
+            // rather than being left to choose: a decoder returning float samples would be read as
+            // integers and the television would get noise on time instead of sound.
+            format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+            decode.configure(format, null, null, 0)
+            decode.start()
+
+            val sampleRate = format.getIntOrZero(MediaFormat.KEY_SAMPLE_RATE).takeIf { it > 0 } ?: 44_100
+            val channels = format.getIntOrZero(MediaFormat.KEY_CHANNEL_COUNT).takeIf { it > 0 } ?: 2
+            val bitrate = (format.getIntOrZero(MediaFormat.KEY_BIT_RATE).takeIf { it > 0 } ?: DEFAULT_BITRATE)
+                .coerceAtMost(MAX_BITRATE)
+            val encode = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            encoder = encode
+            encode.configure(
+                MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channels).apply {
+                    setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                    setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024)
+                    setInteger(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE.toInt())
+                    setInteger(MediaFormat.KEY_PRIORITY, 0)
+                },
+                null,
+                null,
+                MediaCodec.CONFIGURE_FLAG_ENCODE,
+            )
+            encode.start()
+
+            // A few frames of sound are run through before the muxer starts, so its own format is
+            // known: it is the encoder that decides the sample rate and the profile of the output.
+            while (true) {
+                pumpDecoder(extractor)
+                val index = encode.dequeueOutputBuffer(info, CODEC_TIMEOUT_US)
+                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    return encode.outputFormat
+                }
+                if (index >= 0) encode.releaseOutputBuffer(index, false)
+            }
+        }
+
+        /** Feeds the decoder from the file and hands its output to the encoder. */
+        private fun pumpDecoder(extractor: MediaExtractor) {
+            val decode = decoder ?: return
+            val encode = encoder ?: return
+            if (!inputDone) {
+                val input = decode.dequeueInputBuffer(CODEC_TIMEOUT_US)
+                if (input >= 0) {
+                    val target = decode.getInputBuffer(input)
+                    val size = if (target == null) -1 else extractor.readSampleData(target, 0)
+                    if (size < 0) {
+                        decode.queueInputBuffer(input, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        inputDone = true
+                    } else {
+                        decode.queueInputBuffer(input, 0, size, extractor.sampleTime, 0)
+                        extractor.advance()
+                    }
+                }
+            }
+            var index = decode.dequeueOutputBuffer(info, CODEC_TIMEOUT_US)
+            while (index != MediaCodec.INFO_TRY_AGAIN_LATER) {
+                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    // The decoder's own answer, not the request: a decoder that ignores the request
+                    // for 16 bit answers in float, and float bytes read as shorts are noise at the
+                    // right time. Float is converted below; anything else stops the stream rather
+                    // than being sent to the set.
+                    pcmEncoding = pcmEncodingOf(decode.outputFormat)
+                    if (pcmEncoding != AudioFormat.ENCODING_PCM_16BIT &&
+                        pcmEncoding != AudioFormat.ENCODING_PCM_FLOAT
+                    ) {
+                        throw IllegalStateException("the decoder answered in PCM encoding $pcmEncoding")
+                    }
+                    index = decode.dequeueOutputBuffer(info, 0)
+                    continue
+                }
+                if (index < 0) {
+                    index = decode.dequeueOutputBuffer(info, 0)
+                    continue
+                }
+                val pcm = decode.getOutputBuffer(index)
+                if (pcm != null && info.size > 0) {
+                    pcm.position(info.offset)
+                    pcm.limit(info.offset + info.size)
+                    val raw = ByteArray(info.size)
+                    pcm.get(raw)
+                    val samples = if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
+                        floatsToSixteenBit(raw)
+                    } else {
+                        raw
+                    }
+                    multiply(samples)
+                    feed(samples, info.presentationTimeUs)
+                }
+                decode.releaseOutputBuffer(index, false)
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                index = decode.dequeueOutputBuffer(info, 0)
+            }
+        }
+
+        /** Moves the sound forward and hands finished samples over. False when there is no more. */
+        fun pump(baseUs: Long, write: (ByteArray, MediaCodec.BufferInfo) -> Unit): Boolean {
+            val extractor = source ?: return false
+            pumpDecoder(extractor)
+            val encode = encoder ?: return false
+            var index = encode.dequeueOutputBuffer(info, CODEC_TIMEOUT_US)
+            while (index >= 0) {
+                val buffer = encode.getOutputBuffer(index)
+                if (buffer != null && info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                    val sample = ByteArray(info.size)
+                    buffer.position(info.offset)
+                    buffer.limit(info.offset + info.size)
+                    buffer.get(sample)
+                    val pts = (info.presentationTimeUs - baseUs).coerceAtLeast(lastWrittenUs + 1)
+                    lastWrittenUs = pts
+                    write(
+                        sample,
+                        MediaCodec.BufferInfo().apply {
+                            set(
+                                0,
+                                sample.size,
+                                pts,
+                                if (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0) {
+                                    MediaCodec.BUFFER_FLAG_KEY_FRAME
+                                } else {
+                                    0
+                                },
+                            )
+                        },
+                    )
+                }
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+                encode.releaseOutputBuffer(index, false)
+                index = encode.dequeueOutputBuffer(info, 0)
+            }
+            return !(inputDone && outputDone)
+        }
+
+        /** The file the sound is read from, handed over by [start]. */
+        var source: MediaExtractor? = null
+
+        /**
+         * The decoder's float samples as 16 bit bytes. Float is what a decoder sends when it ignores
+         * the request for 16 bit, and reading those bytes as shorts is what puts noise on the set.
+         */
+        private fun floatsToSixteenBit(source: ByteArray): ByteArray {
+            val floats = ByteBuffer.wrap(source).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            val out = ByteBuffer.allocate(floats.limit() * 2).order(ByteOrder.nativeOrder())
+            val shorts = out.asShortBuffer()
+            for (i in 0 until floats.limit()) {
+                shorts.put(i, (floats.get(i) * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+            }
+            return out.array()
+        }
+
+        /** The level, applied to 16 bit samples with clipping instead of wrapping. */
+        private fun multiply(samples: ByteArray) {
+            if (gain >= 1f) return
+            var i = 0
+            while (i + 1 < samples.size) {
+                val value = ((samples[i + 1].toInt() shl 8) or (samples[i].toInt() and 0xFF)).toShort().toInt()
+                val scaled = (value * gain).toInt().coerceIn(-32768, 32767)
+                samples[i] = (scaled and 0xFF).toByte()
+                samples[i + 1] = ((scaled shr 8) and 0xFF).toByte()
+                i += 2
+            }
+        }
+
+        /** Hands PCM to the encoder, waiting for a buffer when the codec is busy. */
+        private fun feed(samples: ByteArray, presentationTimeUs: Long) {
+            val encode = encoder ?: return
+            var offset = 0
+            while (offset < samples.size) {
+                val input = encode.dequeueInputBuffer(CODEC_TIMEOUT_US)
+                if (input < 0) continue
+                val buffer = encode.getInputBuffer(input) ?: return
+                buffer.clear()
+                val size = minOf(buffer.remaining(), samples.size - offset)
+                buffer.put(samples, offset, size)
+                encode.queueInputBuffer(input, 0, size, presentationTimeUs, 0)
+                offset += size
+            }
+        }
+
+        fun release() {
+            runCatching { decoder?.stop() }
+            runCatching { decoder?.release() }
+            runCatching { encoder?.stop() }
+            runCatching { encoder?.release() }
+        }
+    }
+
+    private fun MediaFormat.getIntOrZero(key: String): Int =
+        if (containsKey(key)) getInteger(key) else 0
+}
+
+/**
+ * The PCM encoding a decoder actually reports, or 16 bit when it says nothing.
+ *
+ * Asking for 16 bit in the configure format is a request, not a guarantee: a decoder is free to
+ * answer in float, and float bytes read as shorts are noise at the right time.
+ */
+private fun pcmEncodingOf(format: MediaFormat?): Int {
+    if (format == null || !format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+        return AudioFormat.ENCODING_PCM_16BIT
+    }
+    return runCatching { format.getInteger(MediaFormat.KEY_PCM_ENCODING) }
+        .getOrDefault(AudioFormat.ENCODING_PCM_16BIT)
+}

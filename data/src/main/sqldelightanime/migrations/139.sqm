@@ -1,0 +1,10 @@
+-- The player and the cast have written these two columns in milliseconds since 1.9.10, while the
+-- column itself held seconds before that, so one install may carry either unit and the schema
+-- cannot say which. The episode's own length is what tells them apart: four hours is 14,400 in
+-- seconds and 14,400,000 in milliseconds, and no episode is four hours long, so a length at or
+-- below 14,400 can only be seconds and anything above it can only be milliseconds. Rows already in
+-- milliseconds are therefore left exactly as they are, and this is not a bare UPDATE on purpose.
+UPDATE episodes
+SET last_second_seen = last_second_seen * 1000,
+    total_seconds    = total_seconds * 1000
+WHERE total_seconds > 0 AND total_seconds <= 14400;

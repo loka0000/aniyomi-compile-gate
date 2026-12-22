@@ -1,0 +1,177 @@
+package eu.kanade.tachiyomi.data.track
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import tachiyomi.core.common.preference.Preference
+import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.domain.track.anime.model.AnimeTrack
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
+/**
+ * The extra entries he linked for one series on a service that is already linked once.
+ *
+ * The tracking table holds one row per service and series, and it stays that way: this keeps the
+ * second, third and further entries beside it, on this device only, in the same shape a TMDB link is
+ * kept. Each one is its own entry on the service, with its own remote id, its own total and its own
+ * progress, so a season linked as a second AniList entry counts on its own and is updated on its own.
+ *
+ * One line per entry: "trackerId|remoteId|totalEpisodes|lastEpisodeSeen|title". Nothing here is
+ * matched for him; an entry exists only because he picked it.
+ */
+object ExtraTrackLink {
+
+    /** One extra entry: which service, which entry on it, and what it counts. */
+    data class Entry(
+        val trackerId: Long,
+        val remoteId: Long,
+        val totalEpisodes: Long,
+        val lastEpisodeSeen: Double,
+        val title: String,
+    ) {
+        /**
+         * The season this entry names in the service's own title, when it names one: «Show Season 2»
+         * and «Show S2» both answer 2. Null when the title says nothing about a season.
+         */
+        val season: Int? get() = seasonInTitle(title)
+
+        /** The line this entry is stored as. A title is one line, so a break in it becomes a space. */
+        val encoded: String
+            get() = "$trackerId|$remoteId|$totalEpisodes|$lastEpisodeSeen|${title.replace('\n', ' ')}"
+    }
+
+    private val revisionFlow = MutableStateFlow(0)
+
+    /** Changes whenever an entry does, so a page that is already open picks the change up. */
+    val revision: StateFlow<Int> = revisionFlow.asStateFlow()
+
+    private fun preference(animeId: Long): Preference<String> =
+        Injekt.get<PreferenceStore>().getString(Preference.appStateKey("extra_tracks_$animeId"), "")
+
+    /** Every extra entry of this series, oldest first. */
+    fun get(animeId: Long): List<Entry> = decode(preference(animeId).get())
+
+    /** The extra entries of one service only. */
+    fun get(animeId: Long, trackerId: Long): List<Entry> = get(animeId).filter { it.trackerId == trackerId }
+
+    /**
+     * Adds one entry, or replaces the one already held for the same entry on the same service. The
+     * other entries of that service stay exactly as they are.
+     */
+    fun add(animeId: Long, entry: Entry) {
+        val kept = get(animeId).filterNot { it.trackerId == entry.trackerId && it.remoteId == entry.remoteId }
+        save(animeId, kept + entry)
+    }
+
+    /** Drops one entry and leaves every other entry of that service alone. */
+    fun remove(animeId: Long, entry: Entry) {
+        val kept = get(animeId).filterNot { it.trackerId == entry.trackerId && it.remoteId == entry.remoteId }
+        save(animeId, kept)
+    }
+
+    /** Records how far this one entry has been watched, so the next episode moves it forward. */
+    fun setProgress(animeId: Long, entry: Entry, lastEpisodeSeen: Double) {
+        save(
+            animeId,
+            get(animeId).map {
+                if (it.trackerId == entry.trackerId && it.remoteId == entry.remoteId) {
+                    it.copy(lastEpisodeSeen = lastEpisodeSeen)
+                } else {
+                    it
+                }
+            },
+        )
+    }
+
+    /** Records the total the service states for this one entry, when it states one. */
+    fun setTotal(animeId: Long, entry: Entry, totalEpisodes: Long) {
+        if (totalEpisodes <= 0L) return
+        save(
+            animeId,
+            get(animeId).map {
+                if (it.trackerId == entry.trackerId && it.remoteId == entry.remoteId) {
+                    it.copy(totalEpisodes = totalEpisodes)
+                } else {
+                    it
+                }
+            },
+        )
+    }
+
+    fun clear(animeId: Long) {
+        preference(animeId).delete()
+        revisionFlow.value++
+    }
+
+    private fun save(animeId: Long, entries: List<Entry>) {
+        preference(animeId).set(entries.joinToString("\n") { it.encoded })
+        revisionFlow.value++
+    }
+
+    private fun decode(raw: String): List<Entry> {
+        if (raw.isBlank()) return emptyList()
+        return raw.split('\n').mapNotNull { line ->
+            val parts = line.split('|', limit = 5)
+            if (parts.size < 5) return@mapNotNull null
+            val trackerId = parts[0].toLongOrNull() ?: return@mapNotNull null
+            val remoteId = parts[1].toLongOrNull() ?: return@mapNotNull null
+            if (remoteId <= 0L) return@mapNotNull null
+            Entry(
+                trackerId = trackerId,
+                remoteId = remoteId,
+                totalEpisodes = parts[2].toLongOrNull() ?: 0L,
+                lastEpisodeSeen = parts[3].toDoubleOrNull() ?: 0.0,
+                title = parts[4],
+            )
+        }
+    }
+}
+
+/**
+ * The entry as a track the rest of the app can read: its own remote id, its own total and its own
+ * progress. The id is negative and built from the service and the entry, so it never meets a row the
+ * tracking table holds.
+ */
+fun ExtraTrackLink.Entry.toTrack(animeId: Long): AnimeTrack = AnimeTrack(
+    id = -(trackerId * 1_000_000_000L + remoteId),
+    animeId = animeId,
+    trackerId = trackerId,
+    remoteId = remoteId,
+    libraryId = null,
+    title = title,
+    lastEpisodeSeen = lastEpisodeSeen,
+    totalEpisodes = totalEpisodes,
+    status = 0,
+    score = 0.0,
+    remoteUrl = "",
+    startDate = 0,
+    finishDate = 0,
+    private = false,
+)
+
+/** The season a service's own title names, such as «Show Season 2», «Show S2» or «الموسم ٢». */
+fun seasonInTitle(title: String): Int? {
+    // Arabic and Persian digits are read as the numbers they are, so «الموسم ٢» is season two.
+    val text = buildString(title.length) {
+        title.lowercase().forEach { ch ->
+            append(
+                when (ch) {
+                    in '\u0660'..'\u0669' -> '0' + (ch - '\u0660')
+                    in '\u06F0'..'\u06F9' -> '0' + (ch - '\u06F0')
+                    else -> ch
+                },
+            )
+        }
+    }
+    val patterns = listOf(
+        Regex("\\b(?:season|s)\\s*0*(\\d{1,2})\\b"),
+        Regex("\\b0*(\\d{1,2})(?:st|nd|rd|th)\\s+season"),
+        Regex("الموسم\\s*0*(\\d{1,2})"),
+    )
+    for (pattern in patterns) {
+        val value = pattern.find(text)?.groupValues?.get(1)?.toIntOrNull()
+        if (value != null && value in 1..99) return value
+    }
+    return null
+}

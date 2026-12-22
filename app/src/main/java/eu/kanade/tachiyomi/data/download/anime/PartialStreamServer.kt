@@ -1,0 +1,342 @@
+package eu.kanade.tachiyomi.data.download.anime
+
+import android.content.Context
+import fi.iki.elonen.NanoHTTPD
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.feature.service.FeaturePreferences
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.io.File
+import java.io.InputStream
+import java.io.RandomAccessFile
+
+/**
+ * The episode being downloaded, played from what is already on this phone.
+ *
+ * A download writes the file where it belongs in the file itself: the bytes of a chunk go to their
+ * own offset, so the part already fetched is a real file that can be read from the first byte. This
+ * serves that file over the loopback address, with `Range` and a body that waits at the edge of what
+ * has arrived instead of ending there, so the player follows the download as it grows.
+ *
+ * It is only ever used when it is safe: the feature's switch on, the whole length known, the first
+ * megabyte here, and the file's index already at the start - a file written for streaming carries
+ * it there, and one that keeps it at the end is left to the stream until that end arrives. Anything
+ * else falls back to the stream, so a normal episode, an unsupported download or a failure here
+ * changes nothing about playback.
+ */
+object PartialStreamServer {
+
+    /**
+     * Whether the file's index is already in the part that is here.
+     *
+     * An MP4 keeps its index in a `moov` box, and a file written for streaming puts that box before
+     * the picture. Reading the first megabytes for those four bytes is enough to know which kind of
+     * file this is, and it costs one read instead of a player left buffering at nothing.
+     */
+    private fun indexInHead(file: File, available: Long): Boolean = runCatching {
+        val limit = minOf(available, MOOV_SCAN_BYTES).toInt()
+        if (limit < 8) return@runCatching false
+        file.inputStream().use { input ->
+            val bytes = ByteArray(limit)
+            var read = 0
+            while (read < limit) {
+                val step = input.read(bytes, read, limit - read)
+                if (step <= 0) break
+                read += step
+            }
+            var i = 0
+            while (i + 3 < read) {
+                if (bytes[i] == 'm'.code.toByte() &&
+                    bytes[i + 1] == 'o'.code.toByte() &&
+                    bytes[i + 2] == 'o'.code.toByte() &&
+                    bytes[i + 3] == 'v'.code.toByte()
+                ) {
+                    return@runCatching true
+                }
+                i += 1
+            }
+            false
+        }
+    }.getOrDefault(false)
+
+    /** How much of the start is searched for the index: every file that streams has it in here. */
+    private const val MOOV_SCAN_BYTES = 2L * 1024 * 1024
+
+    /** How much of the start of the file has to be there before it is worth serving. */
+    private const val HEAD_BYTES = 1L * 1024 * 1024
+
+    /** How long a read waits at the edge of the download before it gives up. */
+    private const val WAIT_MS = 60_000L
+
+    private var server: Server? = null
+
+    /** The stream each episode would be played from if it were not being downloaded. */
+    private val online = java.util.concurrent.ConcurrentHashMap<Long, String>()
+
+    @Volatile
+    private var port = 0
+
+    /**
+     * The address to play [episodeId] from, or null when it is not being downloaded, not enough of it
+     * is on the phone, or the switch is off - in which case the caller plays the stream as always.
+     */
+    fun urlFor(context: Context, episodeId: Long, onlineUrl: String): String? {
+        return runCatching {
+            if (!Injekt.get<FeaturePreferences>().downloadWhileWatching().get()) {
+                logcat(LogPriority.INFO) { "partial stream: the switch is off" }
+                return null
+            }
+            val store = PartialDownloadStore(context)
+            val key = episodeId.toString()
+            val state = store.load(key)
+            if (state == null) {
+                logcat(LogPriority.INFO) { "partial stream: nothing downloaded yet for $episodeId" }
+                return null
+            }
+            val total = state.totalBytes
+            val have = state.coversFrom(0L)
+            if (total <= 0L || !store.dataFile(key).exists()) {
+                logcat(LogPriority.INFO) { "partial stream: no file on disk for $episodeId" }
+                return null
+            }
+            // Only the start matters. The end used to be required as well, on the reasoning that an
+            // MP4 whose index sits at its end cannot be opened without it - but that is true of the
+            // whole file and it is exactly what made this useless while a download is still running:
+            // the last bytes are the last thing to arrive. The item is offered as soon as there is
+            // something to play, and if it cannot be opened the player falls back to the stream.
+            if (have < minOf(total, HEAD_BYTES)) {
+                logcat(LogPriority.INFO) { "partial stream: only $have of $total for $episodeId, not yet" }
+                return null
+            }
+            // The file is only worth serving if the player can open it: an MP4 whose index sits at
+            // the end cannot be read until that end arrives, and serving it anyway is a player that
+            // buffers for nothing and then falls back to the stream. A file written for streaming
+            // carries its index at the start, and that is the one this reads for.
+            if (!indexInHead(store.dataFile(key), have)) {
+                logcat(LogPriority.INFO) { "partial stream: the index is not at the start yet for $episodeId" }
+                return null
+            }
+            val started = ensureStarted(context) ?: run {
+                logcat(LogPriority.INFO) { "partial stream: the server did not start" }
+                return null
+            }
+            registerOnline(episodeId, onlineUrl)
+            logcat(LogPriority.INFO) { "partial stream: playing $episodeId from the phone, $have of $total" }
+            "http://127.0.0.1:$started/p/$episodeId"
+        }.onFailure {
+            logcat(LogPriority.WARN, it) { "partial stream: could not be offered" }
+        }.getOrNull()
+    }
+
+    /** How much of [episodeId] is on the phone right now, so a slow download is not called a stall. */
+    fun downloadedBytes(context: Context, episodeId: Long): Long =
+        runCatching { PartialDownloadStore(context).dataFile(episodeId.toString()).length() }.getOrDefault(0L)
+
+    /** The stream to fall back to for [episodeId]: a partial file and a playlist both use this. */
+    fun registerOnline(episodeId: Long, onlineUrl: String) {
+        online[episodeId] = onlineUrl
+    }
+
+    /** Whether [url] is one of this server's addresses, so a failure on it is ours to handle. */
+    fun isServing(url: String?): Boolean = url != null && url.startsWith("http://127.0.0.1:")
+
+    /**
+     * The stream to fall back to when a partial one fails, so a failure here costs a restart of the
+     * item and not the episode: null when this address is not ours or nothing is known about it.
+     */
+    fun onlineFor(url: String?): String? {
+        val name = url?.substringAfterLast('/')?.substringBefore('?') ?: return null
+        // A partial file is /p/<id>, a playlist is /h/<id>.m3u8: both answer with the episode.
+        val id = name.substringBefore('.').toLongOrNull() ?: return null
+        return online[id]
+    }
+
+    fun stop() {
+        runCatching { server?.stop() }
+        server = null
+        port = 0
+    }
+
+    /** The port the server is on, started if need be, for the HLS playlist to point at. */
+    fun portFor(context: Context): Int? = ensureStarted(context)
+
+    @Synchronized
+    private fun ensureStarted(context: Context): Int? {
+        server?.let { if (port > 0) return port }
+        return runCatching {
+            val created = Server(context)
+            created.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
+            server = created
+            port = created.listeningPort
+            port.takeIf { it > 0 }
+        }.onFailure {
+            logcat(LogPriority.WARN, it) { "partial stream: the server did not start" }
+        }.getOrNull()
+    }
+
+    private class Server(private val context: Context) : NanoHTTPD("127.0.0.1", 0) {
+
+        override fun serve(session: IHTTPSession): Response {
+            val path = session.uri.substringBefore('?')
+            if (path.startsWith("/h/")) return servePlaylist(session)
+            if (path.startsWith("/s/")) return serveSegment(session)
+            val id = session.uri.substringAfterLast('/').substringBefore('?').toLongOrNull()
+                ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "no")
+            val store = PartialDownloadStore(context)
+            val key = id.toString()
+            val state = store.load(key) ?: return newFixedLengthResponse(
+                Response.Status.NOT_FOUND,
+                MIME_PLAINTEXT,
+                "no",
+            )
+            val total = state.totalBytes
+            val file = store.dataFile(key)
+            if (total <= 0L || !file.exists()) {
+                return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "no")
+            }
+            val range = session.headers["range"]
+            val start = range?.substringAfter("bytes=")?.substringBefore('-')?.toLongOrNull() ?: 0L
+            val from = start.coerceIn(0L, total - 1)
+            val response = newFixedLengthResponse(
+                if (range != null) Response.Status.PARTIAL_CONTENT else Response.Status.OK,
+                "video/mp4",
+                PartialInputStream(store, key, file, from, total),
+                total - from,
+            )
+            if (range != null) response.addHeader("Content-Range", "bytes $from-${total - 1}/$total")
+            response.addHeader("Accept-Ranges", "bytes")
+            return response
+        }
+
+        /** The playlist as it stands at this moment, so each segment that lands is picked up. */
+        private fun servePlaylist(session: IHTTPSession): Response {
+            val id = session.uri.substringAfter("/h/").substringBefore('.').toLongOrNull()
+                ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "no")
+            val store = PartialDownloadStore(context)
+            val key = id.toString()
+            // No state means the download finished and its segments were joined into the file that
+            // is now in the downloads folder: the playlist is then the source's own, so the player
+            // carries on from where it is instead of stopping on the last local segment.
+            val state = store.load(key) ?: PartialDownloadState()
+            val body = HybridHls.buildPlaylist(id, store.dir(key), state, listeningPort)
+                ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "no")
+            return newFixedLengthResponse(
+                Response.Status.OK,
+                "application/vnd.apple.mpegurl",
+                body,
+            )
+        }
+
+        /** One segment of an HLS download, as the file it already is on this phone. */
+        private fun serveSegment(session: IHTTPSession): Response {
+            val parts = session.uri.substringBefore('?').removePrefix("/s/").split('/')
+            val id = parts.getOrNull(0)?.toLongOrNull()
+                ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "no")
+            val name = parts.getOrNull(1)
+                ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "no")
+            if (name.contains("..") || name.contains('/')) {
+                return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "no")
+            }
+            val file = java.io.File(PartialDownloadStore(context).dir(id.toString()), name)
+            if (!file.exists()) {
+                // The download finished and its segments were joined into the file that is now in
+                // the downloads folder, so the rest of the episode is played from the source: the
+                // player follows this redirect and carries on from where it is.
+                val remote = HybridHls.remoteSegment(id, name)
+                    ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "no")
+                return newFixedLengthResponse(Response.Status.REDIRECT, MIME_PLAINTEXT, "").apply {
+                    addHeader("Location", remote)
+                }
+            }
+            // An init segment is the header of the stream, not a piece of it.
+            val type = if (name == "init") "video/mp4" else "video/mp2t"
+            return newFixedLengthResponse(Response.Status.OK, type, file.inputStream(), file.length())
+        }
+    }
+
+    /**
+     * The bytes from [from] on, and a wait instead of an end when it reaches the edge of what has
+     * been fetched. The wait is over when more arrives, or when the download has stood still for
+     * long enough that waiting is no longer honest.
+     */
+    private class PartialInputStream(
+        private val store: PartialDownloadStore,
+        private val key: String,
+        private val file: File,
+        private var position: Long,
+        private val total: Long,
+    ) : InputStream() {
+
+        private val access = RandomAccessFile(file, "r")
+        private var buffer = ByteArray(0)
+        private var bufferStart = 0
+        private var bufferEnd = 0
+        private var lastFrontier = -1L
+        private var idleSince = System.currentTimeMillis()
+
+        override fun read(): Int {
+            val one = ByteArray(1)
+            val read = read(one, 0, 1)
+            return if (read <= 0) -1 else one[0].toInt() and 0xFF
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (len <= 0) return 0
+            if (position >= total) return -1
+            var available = frontier()
+            if (available <= position) {
+                available = awaitFrontier()
+                if (available <= position) return -1
+            }
+            val want = minOf(len.toLong(), available - position).toInt()
+            fillBuffer(want)
+            if (bufferEnd <= bufferStart) return -1
+            val take = minOf(len, bufferEnd - bufferStart)
+            System.arraycopy(buffer, bufferStart, b, off, take)
+            bufferStart += take
+            position += take
+            return take
+        }
+
+        /** How far the file is fetched without a gap from [position]. */
+        private fun frontier(): Long {
+            val state = store.load(key) ?: return position
+            return state.coversFrom(position)
+        }
+
+        /** Waits for the download to move, and gives up when it has not moved for a long time. */
+        private fun awaitFrontier(): Long {
+            while (true) {
+                val now = frontier()
+                if (now > position) {
+                    lastFrontier = now
+                    idleSince = System.currentTimeMillis()
+                    return now
+                }
+                if (now != lastFrontier) {
+                    lastFrontier = now
+                    idleSince = System.currentTimeMillis()
+                }
+                if (System.currentTimeMillis() - idleSince > WAIT_MS) return now
+                runBlocking { delay(200L) }
+            }
+        }
+
+        private fun fillBuffer(size: Int) {
+            if (buffer.size < size) buffer = ByteArray(maxOf(size, 64 * 1024))
+            bufferStart = 0
+            bufferEnd = runCatching {
+                access.seek(position)
+                access.read(buffer, 0, size)
+            }.getOrDefault(0)
+        }
+
+        override fun close() {
+            runCatching { access.close() }
+            super.close()
+        }
+    }
+}

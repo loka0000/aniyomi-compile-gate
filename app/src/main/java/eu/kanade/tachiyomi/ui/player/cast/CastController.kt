@@ -1,0 +1,1261 @@
+package eu.kanade.tachiyomi.ui.player.cast
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import android.widget.Toast
+import androidx.core.net.toUri
+import com.google.android.gms.cast.MediaInfo
+import com.google.android.gms.cast.MediaLoadOptions
+import com.google.android.gms.cast.MediaMetadata
+import com.google.android.gms.cast.MediaStatus
+import com.google.android.gms.cast.framework.CastContext
+import com.google.android.gms.cast.framework.CastSession
+import com.google.android.gms.cast.framework.SessionManagerListener
+import com.google.android.gms.cast.framework.media.RemoteMediaClient
+import com.google.android.gms.common.images.WebImage
+import eu.kanade.domain.base.BasePreferences
+import eu.kanade.domain.items.episode.interactor.SetSeenStatus
+import eu.kanade.presentation.util.formatEpisodeNumber
+import eu.kanade.tachiyomi.animesource.AnimeSource
+import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.ui.player.cast.dlna.DlnaAudioGain
+import eu.kanade.tachiyomi.ui.player.cast.dlna.DlnaDevice
+import eu.kanade.tachiyomi.ui.player.cast.dlna.DlnaDiscovery
+import eu.kanade.tachiyomi.ui.player.cast.dlna.DlnaRelay
+import eu.kanade.tachiyomi.ui.player.cast.dlna.DlnaSession
+import eu.kanade.tachiyomi.ui.player.cast.dlna.DlnaVolumeSupport
+import eu.kanade.tachiyomi.ui.player.cast.dlna.ProgressiveAudioGain
+import eu.kanade.tachiyomi.ui.player.cast.dlna.lanAddressOf
+import eu.kanade.tachiyomi.ui.player.controls.CastStatus
+import eu.kanade.tachiyomi.ui.player.controls.CastStatusHolder
+import eu.kanade.tachiyomi.ui.player.loader.EpisodeLoader
+import eu.kanade.tachiyomi.ui.player.loader.HosterLoader
+import eu.kanade.tachiyomi.ui.player.settings.OrderNetwork
+import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
+import eu.kanade.tachiyomi.ui.player.settings.Visibility
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import logcat.LogPriority
+import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.entries.anime.model.Anime
+import tachiyomi.domain.feature.service.FeaturePreferences
+import tachiyomi.domain.history.anime.interactor.UpsertAnimeHistory
+import tachiyomi.domain.history.anime.model.AnimeHistoryUpdate
+import tachiyomi.domain.items.episode.interactor.UpdateEpisode
+import tachiyomi.domain.items.episode.model.Episode
+import tachiyomi.domain.items.episode.model.EpisodeUpdate
+import tachiyomi.i18n.aniyomi.AYMR
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.util.Date
+import kotlin.math.abs
+
+/** One episode on the TV: what the cast bar shows, and the stream that is playing it. */
+data class CastItem(
+    val animeId: Long,
+    val animeTitle: String,
+    val posterUrl: String?,
+    val seasonNumber: Double?,
+    val episodeId: Long,
+    val episodeName: String,
+    val episodeNumber: Double,
+    val video: Video,
+    val positionMs: Long,
+)
+
+/**
+ * What the place that started a cast can still do for it: the episode after this one, and the
+ * watched mark. The player and the series page each hand in their own.
+ */
+interface CastQueue {
+    suspend fun next(current: CastItem): CastItem?
+
+    /** The episode before this one, for the bar's back button; null when the queue has none. */
+    suspend fun previous(current: CastItem): CastItem? = null
+
+    suspend fun markWatched(current: CastItem)
+}
+
+/** The player's side of a cast: what it is playing, and how to stop and resume it locally. */
+interface CastPlayerBridge {
+    fun currentItem(): CastItem?
+
+    /**
+     * The episode on the TV reached its end, so the player can do what it does at its own end.
+     *
+     * The id travels with the call: the player may have moved on to another episode by the time the
+     * TV finishes this one, and the end of the old episode must not be applied to the new one.
+     */
+    fun episodeFinished(episodeId: Long) {}
+
+    fun pauseLocal()
+
+    fun resumeLocalAt(positionMs: Long)
+
+    /**
+     * A TV connected but the player had nothing it could send. The player says why when it knows:
+     * a downloaded file is not castable, and saying nothing would look like the TV ignored him.
+     */
+    fun onNothingToCast() {}
+}
+
+/**
+ * The one place a cast lives. It owns the cast session for the whole app, so the bar, the TV's
+ * progress, the watched mark and the next episode keep working whether the player is open or he is
+ * on the series page or in the library. The player only hands it a [CastPlayerBridge] and a
+ * [CastQueue]; nothing else in the app keeps cast state of its own.
+ */
+object CastController : SessionManagerListener<CastSession> {
+
+    /**
+     * One failure in one cast step is logged and the cast carries on.
+     *
+     * Without a handler an exception that escapes a launch reaches the default one, which takes the
+     * whole app down: the cast, the queue and everything else with it. A cast is a long-lived thing
+     * to lose over one bad answer from a set.
+     */
+    private val scope = CoroutineScope(
+        SupervisorJob() +
+            Dispatchers.Main.immediate +
+            CoroutineExceptionHandler { _, error ->
+                logcat(LogPriority.ERROR, error) { "cast: a step failed" }
+            },
+    )
+
+    private var appContext: Context? = null
+    private var castContext: CastContext? = null
+
+    /** The episode on the TV right now, or null when nothing is casting. */
+    private var item: CastItem? = null
+    private var queue: CastQueue? = null
+
+    private var bridge: CastPlayerBridge? = null
+    private var playerQueue: CastQueue? = null
+
+    private var advancing = false
+
+    /** The episode the TV has already run past, so its end is acted on once, not on every report. */
+    private var advancedEpisodeId: Long? = null
+    private var positionOnEnd = 0L
+    private var castFromPlayer = false
+
+    /** The DLNA TV that is connected right now; null when the cast is on Google Cast or nothing. */
+    private var dlnaSession: DlnaSession? = null
+    private var dlnaJob: Job? = null
+
+    /** The last position and length the set really reported, kept while it answers nothing usable. */
+    private var lastDlnaPosition = 0L
+    private var lastDlnaDuration = 0L
+    private var lastDlnaPlaying = false
+
+    /** How many polls in a row came back with nothing usable from a set that is still answering. */
+    private var missedDlnaReports = 0
+    private var lastProgressSavedAt = 0L
+
+    private val playerPreferences: PlayerPreferences by lazy { Injekt.get<PlayerPreferences>() }
+    private val basePreferences: BasePreferences by lazy { Injekt.get<BasePreferences>() }
+    private val updateEpisode: UpdateEpisode by lazy { Injekt.get<UpdateEpisode>() }
+    private val upsertHistory: UpsertAnimeHistory by lazy { Injekt.get<UpsertAnimeHistory>() }
+
+    private val mediaListener = object : RemoteMediaClient.Listener {
+        override fun onStatusUpdated() {
+            publishStatus()
+        }
+
+        override fun onMetadataUpdated() {}
+
+        override fun onQueueStatusUpdated() {}
+
+        override fun onPreloadStatusUpdated() {}
+
+        override fun onSendingRemoteMediaRequest() {}
+
+        override fun onAdBreakStatusUpdated() {}
+    }
+
+    /** True while a TV is connected, wherever the app is, whichever way it is being cast to. */
+    val isConnected: Boolean
+        get() = dlnaSession != null ||
+            runCatching {
+                castContext?.sessionManager?.currentCastSession?.isConnected == true
+            }.getOrDefault(false)
+
+    /** Whether the switch has already been watched, so it is watched once. */
+    private var watchingCastSwitch = false
+
+    /**
+     * Stops the cast when the features switch is turned off.
+     *
+     * The switch used to hide the buttons and nothing more: a session already running kept playing
+     * on the TV with every control on the phone gone.
+     */
+    private fun watchCastSwitch() {
+        if (watchingCastSwitch) return
+        watchingCastSwitch = true
+        scope.launch {
+            Injekt.get<FeaturePreferences>().cast().changes().collect { enabled ->
+                if (enabled) return@collect
+                // A pick that is still connecting has no session yet, and a DLNA connect that has not
+                // answered yet has none either: both are stopped, not only a session already playing.
+                val connecting = CastStatusHolder.connecting.value != null || dlnaJob != null
+                if (isConnected || connecting) {
+                    logcat(LogPriority.INFO) { "cast: the switch is off, stopping the session" }
+                    stop()
+                    // Nothing was connected to end, so the "picking a TV" line is cleared here too.
+                    CastStatusHolder.connecting.value = null
+                }
+            }
+        }
+    }
+
+    /**
+     * Called from the application itself (App.onCreate, unconditionally, before any screen) and again
+     * from the player screen, so the session outlives every screen. The switch watcher below is
+     * installed on the first of those calls, which is the application's.
+     */
+    fun init(context: Context) {
+        appContext = context.applicationContext
+        // The features switch turns casting off everywhere, and that includes the TV that is playing
+        // right now: turning it off stops the session instead of leaving a picture nobody here can
+        // control any more.
+        watchCastSwitch()
+        if (castContext != null) return
+        val ctx = appContext ?: return
+        castContext = runCatching { CastContext.getSharedInstance(ctx) }.getOrNull() ?: return
+        castContext?.sessionManager?.addSessionManagerListener(this, CastSession::class.java)
+        castContext?.sessionManager?.currentCastSession?.let { attach(it) }
+    }
+
+    fun attachPlayer(playerBridge: CastPlayerBridge, playerCastQueue: CastQueue) {
+        bridge = playerBridge
+        playerQueue = playerCastQueue
+    }
+
+    /** The episode on the TV right now, for the screens that draw its progress. */
+    fun castingItem(): CastItem? = item
+
+    /** The next episode of whatever is casting, sent to the same TV. */
+    fun nextEpisode() {
+        switchEpisode(forward = true)
+    }
+
+    /** The episode before the one on the TV, sent to the same TV. */
+    fun previousEpisode() {
+        switchEpisode(forward = false)
+    }
+
+    private fun switchEpisode(forward: Boolean) {
+        val current = item ?: return
+        val castQueue = queue ?: return
+        scope.launch {
+            val target = runCatching {
+                if (forward) castQueue.next(current) else castQueue.previous(current)
+            }.getOrNull() ?: return@launch
+            // Skipping away from an episode does not mark it watched: only reaching its end does.
+            cast(target, castQueue, fromPlayer = castFromPlayer)
+        }
+    }
+
+    /** What the player is playing right now, for the picker to send to a TV. */
+    fun playerItem(): CastItem? = bridge?.currentItem()
+
+    /** The episode the TV is on right now, or null when nothing is casting. */
+    fun itemOnTv(): CastItem? = item
+
+    /** The player's own queue, so a cast started from the player still marks and advances episodes. */
+    fun currentPlayerQueue(): CastQueue? = playerQueue
+
+    fun detachPlayer(playerBridge: CastPlayerBridge) {
+        if (bridge === playerBridge) {
+            // The queue in use can be the player's own object, which reaches into an activity that is
+            // being destroyed. It is dropped with the bridge, so the end of an episode after the
+            // player was closed no longer calls into a dead screen: the mark is still written by
+            // advance(), and only the move to the next episode needs a player that is still there.
+            val wasPlayerQueue = queue != null && queue === playerQueue
+            bridge = null
+            playerQueue = null
+            if (wasPlayerQueue) queue = null
+        }
+    }
+
+    /** A TV is being picked or connected: the bars say so instead of disappearing. */
+    fun markConnecting(deviceName: String? = null) {
+        if (isConnected) return
+        CastStatusHolder.connecting.value = deviceName.orEmpty()
+    }
+
+    fun clearConnecting() {
+        CastStatusHolder.connecting.value = null
+    }
+
+    /** Why a cast was not sent, so a screen can say what to do instead of one generic failure. */
+    data class CastRefusal(val reason: Reason, val format: String? = null) {
+        enum class Reason {
+            /** The file is in a container the TV cannot decode. */
+            UNSUPPORTED_CONTAINER,
+
+            /** The phone has no address on the network the TV is on. */
+            NO_NETWORK,
+
+            /** The phone could not start serving the file to the TV. */
+            RELAY_FAILED,
+
+            /** The TV itself refused the stream, and its own words are carried in [format]. */
+            SET_REFUSED,
+        }
+    }
+
+    /** A cast that was not sent, carrying why, so the caller can say it in its own words. */
+    class CastRefusedException(val refusal: CastRefusal) :
+        IllegalStateException("Cast refused: ${refusal.reason}")
+
+    /** Why the last cast was refused. Null when it went out. */
+    var lastRefusal: CastRefusal? = null
+        private set
+
+    /** Why the relay could not publish a file, set while [cast] is running. */
+    private var relayRefusal: CastRefusal? = null
+
+    /**
+     * What stops this phone serving [video] to any TV at all, whatever set is picked. A file is only
+     * playable on a TV that can fetch it, and a TV fetches it from this phone's address on the
+     * network, so a phone with no such address cannot cast a local file to anything. Null when
+     * nothing stands in the way.
+     */
+    fun fileRefusalFor(video: Video?): CastRefusal? {
+        if (video == null) return null
+        if (video.videoUrl.startsWith("http")) return null
+        val context = appContext ?: return null
+        if (lanAddressOf(context) == null) return CastRefusal(CastRefusal.Reason.NO_NETWORK)
+        return null
+    }
+
+    /**
+     * What stops a Chromecast taking [video]. A Cast receiver decodes a fixed set of containers, and
+     * this is the one route where the container decides it: a DLNA set is asked to play whatever it
+     * is given. Null when the receiver can take it.
+     *
+     * For a file on this phone the container is read from the file's own bytes, because a download is
+     * always named ".mkv" whatever the source served.
+     */
+    fun googleCastRefusalFor(video: Video?): CastRefusal? {
+        if (video == null) return null
+        val context = appContext ?: return null
+        return googleCastRefusalFor(video.videoUrl, VideoContainer.of(context, video.videoUrl))
+    }
+
+    private fun googleCastRefusalFor(url: String, kind: VideoContainer.Kind?): CastRefusal? {
+        if (CastSender.contentTypeOf(url, kind) != null) return null
+        return CastRefusal(
+            CastRefusal.Reason.UNSUPPORTED_CONTAINER,
+            VideoContainer.label(kind) ?: VideoContainer.extensionOf(url),
+        )
+    }
+
+    /** What to say about a refused cast, for every screen that has to show it. */
+    fun refusalText(context: Context, refusal: CastRefusal): String = when (refusal.reason) {
+        CastRefusal.Reason.UNSUPPORTED_CONTAINER ->
+            refusal.format
+                ?.let { context.stringResource(AYMR.strings.cast_refused_container, it) }
+                ?: context.stringResource(AYMR.strings.cast_unsupported_format)
+
+        CastRefusal.Reason.NO_NETWORK -> context.stringResource(AYMR.strings.cast_refused_no_network)
+        CastRefusal.Reason.RELAY_FAILED -> context.stringResource(AYMR.strings.cast_refused_relay)
+
+        CastRefusal.Reason.SET_REFUSED ->
+            refusal.format
+                ?.let { context.stringResource(AYMR.strings.cast_refused_by_tv, it) }
+                ?: context.stringResource(AYMR.strings.cast_refused_by_tv_unknown)
+    }
+
+    /** Why a DLNA set took nothing, said the way the screens report it. */
+    private fun dlnaRefusal(session: DlnaSession): CastRefusal =
+        if (session.lastFailureIsLocal) {
+            CastRefusal(CastRefusal.Reason.RELAY_FAILED)
+        } else {
+            CastRefusal(CastRefusal.Reason.SET_REFUSED, session.lastFailure)
+        }
+
+    private fun refuse(refusal: CastRefusal): Boolean {
+        lastRefusal = refusal
+        return false
+    }
+
+    /** Says why a cast did not go out, when the player asked and no other screen shows it. */
+    private fun showRefusal(refusal: CastRefusal) {
+        val context = appContext ?: return
+        Toast.makeText(context, refusalText(context, refusal), Toast.LENGTH_LONG).show()
+    }
+
+    /**
+     * Sends [newItem] to the connected TV. Returns false when no TV is connected or the receiver
+     * cannot play the stream, and nothing is remembered in that case.
+     */
+    fun cast(newItem: CastItem, castQueue: CastQueue? = null, fromPlayer: Boolean = false): Boolean {
+        lastRefusal = null
+        val context = appContext ?: return false
+        val session = CastSender.currentSession(context)
+        if (session == null) {
+            // No Google Cast session: a DLNA set that is already connected takes the episode.
+            val dlna = dlnaSession ?: return false
+            rememberCast(newItem, castQueue, fromPlayer)
+            scope.launch { sendToDlna(dlna, newItem) }
+            return true
+        }
+        val client = session.remoteMediaClient ?: return false
+        // The format is asked about first: a set cannot decode every container, and a refusal that
+        // names the one it cannot is more use than the same message for every cause.
+        val kind = VideoContainer.of(context, newItem.video.videoUrl)
+        googleCastRefusalFor(newItem.video.videoUrl, kind)?.let { return refuse(it) }
+        val contentType = CastSender.contentTypeOf(newItem.video.videoUrl, kind) ?: return false
+        // A downloaded episode plays from the download on the TV too: the file is served to the
+        // receiver from the phone instead of being fetched from the source again.
+        val url = if (newItem.video.videoUrl.startsWith("http")) {
+            newItem.video.videoUrl
+        } else {
+            // The relay tells the TV what the file is, so it is told what the file really is rather
+            // than what it is called.
+            relayedFileUrl(context, newItem.video.videoUrl, contentType)
+                ?: return refuse(relayRefusal ?: CastRefusal(CastRefusal.Reason.RELAY_FAILED))
+        }
+
+        val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
+            putString(MediaMetadata.KEY_TITLE, newItem.animeTitle)
+            val subtitle = subtitleOf(context, newItem)
+            if (subtitle.isNotEmpty()) putString(MediaMetadata.KEY_SUBTITLE, subtitle)
+            newItem.posterUrl?.takeIf { it.isNotBlank() }?.let { addImage(WebImage(it.toUri())) }
+        }
+        val mediaInfo = MediaInfo.Builder(url)
+            .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
+            .setContentType(contentType)
+            .setMetadata(metadata)
+            .build()
+
+        client.load(
+            mediaInfo,
+            MediaLoadOptions.Builder()
+                // The set starts on its own at the position the phone is at, instead of waiting for
+                // the play button and then starting the episode over.
+                .setAutoplay(true)
+                .setPlayPosition(newItem.positionMs.coerceAtLeast(0L))
+                .build(),
+        )
+        rememberCast(newItem, castQueue, fromPlayer)
+        return true
+    }
+
+    /** What every cast remembers, whichever way it went out. */
+    private fun rememberCast(newItem: CastItem, castQueue: CastQueue?, fromPlayer: Boolean) {
+        item = newItem
+        // What is on the TV now, written where a restarted app can still find it: the cast itself
+        // cannot survive the process, but the fact that one was running can.
+        runCatching {
+            Injekt.get<CastRecord>().save(
+                CastRecord.Last(
+                    animeId = newItem.animeId,
+                    episodeId = newItem.episodeId,
+                    animeTitle = newItem.animeTitle,
+                    episodeName = newItem.episodeName,
+                    position = newItem.positionMs,
+                    at = System.currentTimeMillis(),
+                ),
+            )
+        }
+        queue = castQueue
+        castFromPlayer = fromPlayer
+        // A new episode on the TV may run past its own end; the previous one already did.
+        advancedEpisodeId = null
+        CastStatusHolder.connecting.value = null
+        // A new episode starts with nothing known about it: the previous episode's position and
+        // length must not be shown as if they belonged to this one.
+        lastDlnaPosition = 0L
+        lastDlnaDuration = 0L
+        lastDlnaPlaying = false
+        missedDlnaReports = 0
+        lastProgressSavedAt = 0L
+        // The level taken off belongs to the cast that set it: the next one starts as it came.
+        DlnaAudioGain.setPercent(100)
+        CastStatusHolder.state.value = CastStatusHolder.state.value?.copy(
+            gainPercent = 100,
+            gainMode = "OFF",
+            gainUnsupported = false,
+        )
+        // A mute belongs to the cast that set it, not to the next one.
+        googleMuted = false
+        googleVolumeBeforeMute = null
+        // The cast now has something to show in the shade, and the phone has to stay alive to keep
+        // serving the TV while the app is in the background.
+        appContext?.let { CastNotificationService.start(it) }
+        if (fromPlayer) bridge?.pauseLocal()
+    }
+
+    fun pause() {
+        val dlna = dlnaSession
+        if (dlna != null) {
+            scope.launch { runCatching { dlna.pause() } }
+            return
+        }
+        runCatching { currentClient()?.pause() }
+    }
+
+    fun resume() {
+        val dlna = dlnaSession
+        if (dlna != null) {
+            scope.launch { runCatching { dlna.play() } }
+            return
+        }
+        runCatching { currentClient()?.play() }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val dlna = dlnaSession
+        if (dlna != null) {
+            lastDlnaPosition = positionMs.coerceAtLeast(0L)
+            scope.launch { runCatching { dlna.seekTo(positionMs) } }
+            return
+        }
+        runCatching { currentClient()?.seek(positionMs.coerceAtLeast(0L)) }
+    }
+
+    /** True when what is on the TV is the player's own episode, not one cast from a series page. */
+    fun isCastingFromPlayer(): Boolean = castFromPlayer && item != null
+
+    /** The friendly name of the TV that is connected, or an empty string when none is. */
+    fun deviceName(): String {
+        dlnaSession?.let { return it.deviceName }
+        return runCatching {
+            currentSession()?.castDevice?.friendlyName.orEmpty()
+        }.getOrDefault("")
+    }
+
+    /** The TV's own volume as it reports it right now, or null when nothing is connected. */
+    fun currentVolume(): Float? {
+        dlnaSession?.let { return it.cachedVolume() }
+        return runCatching { currentSession()?.volume?.toFloat() }.getOrNull()
+    }
+
+    /**
+     * Mutes or unmutes the TV.
+     *
+     * A DLNA set is muted with its own RenderingControl mute, because its volume cannot reach zero:
+     * it clamps back to its own minimum. A Chromecast has no mute of its own, so it is its volume at
+     * zero, and the volume it had is put back when it is unmuted.
+     */
+    fun setMuted(muted: Boolean) {
+        val dlna = dlnaSession
+        if (dlna != null) {
+            scope.launch {
+                val reported = runCatching { dlna.setMuted(muted) }.getOrNull()
+                val current = CastStatusHolder.state.value
+                if (reported != null && current != null) {
+                    CastStatusHolder.state.value = current.copy(muted = reported)
+                }
+            }
+            return
+        }
+        val session = currentSession() ?: return
+        if (muted) {
+            googleVolumeBeforeMute = session.volume.toFloat().takeIf { it > 0f } ?: googleVolumeBeforeMute
+            runCatching { session.setVolume(0.0) }
+            googleMuted = true
+        } else {
+            runCatching { session.setVolume((googleVolumeBeforeMute ?: DEFAULT_CAST_VOLUME).toDouble()) }
+            googleMuted = false
+        }
+        publishStatus()
+    }
+
+    /**
+     * One press on the bar's dB buttons: the set's volume under its own steps.
+     *
+     * Nothing else changes: a set without that volume never shows the buttons, and a set that stops
+     * answering drops them, so this can only ever move a volume the set has already said it has.
+     */
+    fun stepVolumeDb(direction: Int) {
+        val dlna = dlnaSession ?: return
+        scope.launch {
+            val reported = runCatching { dlna.stepVolumeDb(direction) }.getOrNull()
+            val current = CastStatusHolder.state.value ?: return@launch
+            if (reported != null) {
+                CastStatusHolder.state.value = current.copy(volumeDb = reported)
+            }
+        }
+    }
+
+    /**
+     * How far the sound is taken down before it reaches the set: 100 leaves the stream as it came.
+     *
+     * The level is taken off on this phone first, on the bytes the relay already serves: that is the
+     * one place it is certain to be heard, and it leaves the set's own volume where he put it. Only
+     * a stream this phone cannot rebuild - one file asked for in ranges, or a segment that is not
+     * MPEG-TS with AAC - falls back to the set's own dB volume or its lowest step.
+     */
+    fun setGain(percent: Int) {
+        val level = percent.coerceIn(1, 100)
+        val dlna = dlnaSession
+        if (dlna == null) {
+            // A Chromecast is handed the link itself, so there is nothing here to re-encode.
+            DlnaAudioGain.setPercent(level)
+            return
+        }
+        scope.launch {
+            val mode = runCatching { dlna.setQuiet(level) }.getOrNull() ?: DlnaSession.Quiet.PHONE
+            CastStatusHolder.state.value = CastStatusHolder.state.value?.let {
+                it.copy(gainPercent = level, gainMode = mode.name)
+            }
+        }
+    }
+
+    fun setVolume(volume: Float) {
+        val dlna = dlnaSession
+        if (dlna != null) {
+            scope.launch {
+                // The set's own number comes back at once, so the bar shows what it took instead of
+                // waiting for the next poll, and the next press counts from there.
+                val reported = runCatching { dlna.setVolume(volume) }.getOrNull()
+                val current = CastStatusHolder.state.value
+                if (reported != null && current != null) {
+                    CastStatusHolder.state.value = current.copy(volume = reported)
+                }
+            }
+            return
+        }
+        val session = currentSession() ?: return
+        runCatching { session.setVolume(volume.coerceIn(0f, 1f).toDouble()) }
+    }
+
+    fun stop() {
+        // A cast he ended himself is not a cast that stopped without him: nothing is left to offer.
+        runCatching { Injekt.get<CastRecord>().clear() }
+        val dlna = dlnaSession
+        if (dlna != null) {
+            settleCastProgress()
+            dlnaSession = null
+            dlnaJob?.cancel()
+            dlnaJob = null
+            scope.launch {
+                runCatching { dlna.stop() }
+                dlna.close()
+            }
+            CastStatusHolder.state.value = null
+            CastStatusHolder.connecting.value = null
+            // The card in the shade goes with the cast, from wherever it was unlinked: a card left
+            // behind is a cast that looks alive after it ended.
+            appContext?.let { CastNotificationService.stop(it) }
+            val resumeOnPhone = castFromPlayer
+            val position = lastDlnaPosition
+            lastDlnaPosition = 0L
+            lastDlnaDuration = 0L
+            item = null
+            queue = null
+            castFromPlayer = false
+            if (resumeOnPhone) bridge?.resumeLocalAt(position)
+            googleMuted = false
+            googleVolumeBeforeMute = null
+            return
+        }
+        val context = appContext ?: return
+        runCatching { CastContext.getSharedInstance(context).sessionManager.endCurrentSession(true) }
+        // A cast that was still connecting leaves the same line behind as a playing one.
+        CastStatusHolder.connecting.value = null
+        googleMuted = false
+        googleVolumeBeforeMute = null
+        stopGoogleRelay()
+        CastNotificationService.stop(context)
+    }
+
+    override fun onSessionStarted(session: CastSession, sessionId: String) {
+        attach(session)
+    }
+
+    override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) {
+        attach(session)
+    }
+
+    override fun onSessionStarting(session: CastSession) {}
+
+    override fun onSessionStartFailed(session: CastSession, error: Int) {
+        CastStatusHolder.connecting.value = null
+    }
+
+    override fun onSessionEnding(session: CastSession) {
+        positionOnEnd = runCatching { session.remoteMediaClient?.approximateStreamPosition ?: 0L }
+            .getOrDefault(0L)
+    }
+
+    override fun onSessionEnded(session: CastSession, error: Int) {
+        runCatching { session.remoteMediaClient?.removeListener(mediaListener) }
+        stopGoogleRelay()
+        val position = positionOnEnd
+        positionOnEnd = 0L
+        // Settle the last position the receiver reported, so an episode watched on a Chromecast is
+        // saved the same way one watched on a DLNA set is.
+        val duration = CastStatusHolder.state.value?.durationMs ?: 0L
+        item?.let { current ->
+            if (position > 0L) scope.launch { saveCastProgress(current, position, duration) }
+        }
+        CastStatusHolder.state.value = null
+        CastStatusHolder.connecting.value = null
+        val resumeOnPhone = castFromPlayer && position > 0L
+        item = null
+        queue = null
+        castFromPlayer = false
+        if (resumeOnPhone) bridge?.resumeLocalAt(position)
+    }
+
+    override fun onSessionResuming(session: CastSession, sessionId: String) {}
+
+    override fun onSessionResumeFailed(session: CastSession, error: Int) {}
+
+    override fun onSessionSuspended(session: CastSession, reason: Int) {}
+
+    private fun attach(session: CastSession) {
+        runCatching { session.remoteMediaClient?.addListener(mediaListener) }
+        CastStatusHolder.connecting.value = null
+        // A cast that is already running keeps what it is playing; a fresh session takes the
+        // player's episode when the player is the one that asked for it.
+        if (item != null) {
+            publishStatus()
+            return
+        }
+        val playerBridge = bridge
+        val fromPlayer = playerBridge?.currentItem()
+        if (fromPlayer == null) {
+            playerBridge?.onNothingToCast()
+            return
+        }
+        if (!cast(fromPlayer, playerQueue, fromPlayer = true)) {
+            // A cast started from the player has no other screen to report on, so it is said here.
+            lastRefusal?.let { showRefusal(it) }
+        }
+    }
+
+    private fun currentSession(): CastSession? = runCatching {
+        castContext?.sessionManager?.currentCastSession
+    }.getOrNull()
+
+    private fun currentClient(): RemoteMediaClient? = currentSession()?.remoteMediaClient
+
+    private fun publishStatus() {
+        val context = appContext ?: return
+        val session = currentSession() ?: return
+        val client = session.remoteMediaClient ?: return
+        val status = client.mediaStatus ?: return
+        val current = item ?: return
+        val duration = status.mediaInfo?.streamDuration ?: 0L
+
+        CastStatusHolder.state.value = CastStatus(
+            deviceName = session.castDevice?.friendlyName.orEmpty(),
+            title = current.animeTitle,
+            subtitle = subtitleOf(context, current),
+            positionMs = client.approximateStreamPosition,
+            durationMs = duration,
+            playing = status.playerState == MediaStatus.PLAYER_STATE_PLAYING,
+            volume = session.volume.toFloat(),
+            muted = googleMuted,
+            posterUrl = current.posterUrl,
+            // The sound is only ever taken down on the way through this phone's relay, and a
+            // Chromecast is handed the link itself.
+            gainUnsupported = true,
+        )
+
+        val finished = status.playerState == MediaStatus.PLAYER_STATE_IDLE &&
+            status.idleReason == MediaStatus.IDLE_REASON_FINISHED
+        // A Chromecast episode is saved the same way a DLNA one is, so history and the rows see it.
+        saveProgressIfDue(current, client.approximateStreamPosition, duration)
+        checkEnd(client.approximateStreamPosition, duration, finished)
+    }
+
+    /** The end of an episode, however it is being cast: it is acted on once, not on every report. */
+    private fun checkEnd(positionMs: Long, durationMs: Long, finished: Boolean) {
+        if (durationMs <= 0L) return
+        // The watched threshold is where an episode counts as watched, not where it ends. Using it
+        // here handed the TV the next episode with the last stretch of this one never watched; on
+        // the phone the same number only sets the flag. The cast's own end decides, and the flag is
+        // still written at his threshold by saveCastProgress.
+        val atTheEnd = positionMs >= durationMs - END_TOLERANCE_MS
+        if (finished || atTheEnd) advance()
+    }
+
+    /** The TV reached the end: mark it watched and send the next episode, from any screen. */
+    private fun advance() {
+        if (advancing) return
+        // The end of an episode is never acted on while the set is being moved onto a copy: the
+        // numbers that arrive in that moment are about a file that has not started yet.
+        if (dlnaSession?.switching == true) return
+        val current = item ?: return
+        // The end of one episode arrives on every status report until something else is sent. Acting
+        // once keeps the watched mark from being written again and again, and keeps a last episode
+        // from asking for a next one it does not have on every report.
+        if (advancedEpisodeId == current.episodeId) return
+        // The queue belongs to the player that started the cast and may be gone: the player can be
+        // closed while the TV keeps playing. The episode on the TV ended either way, so the mark is
+        // written without it; only moving on to the next episode needs the player.
+        val castQueue = queue
+        advancedEpisodeId = current.episodeId
+        advancing = true
+        scope.launch {
+            try {
+                if (castQueue != null) {
+                    runCatching { castQueue.markWatched(current) }
+                        .onFailure { logcat(LogPriority.ERROR, it) { "Cast could not mark the episode watched" } }
+                } else {
+                    runCatching { updateEpisode.await(EpisodeUpdate(id = current.episodeId, seen = true)) }
+                        .onFailure { logcat(LogPriority.ERROR, it) { "Cast could not mark the episode watched" } }
+                }
+                // The rest of the end-of-episode work - the trackers, the deletion after watching -
+                // is the player's, and it runs from the same place the phone's own end does.
+                runCatching { bridge?.episodeFinished(current.episodeId) }
+                val next = castQueue?.let { runCatching { it.next(current) }.getOrNull() }
+                if (next != null) {
+                    cast(next, castQueue, fromPlayer = castFromPlayer)
+                }
+            } finally {
+                advancing = false
+            }
+        }
+    }
+
+    // ====== DLNA ======
+
+    /** A Chromecast has no mute of its own: its silence is its volume at zero. */
+    private var googleMuted = false
+
+    /** The volume a Chromecast had before it was muted, put back when it is unmuted. */
+    private var googleVolumeBeforeMute: Float? = null
+
+    /** One relay for the casts that go out over Google Cast; a DLNA session keeps its own. */
+    private var googleRelay: DlnaRelay? = null
+
+    /** Serves a downloaded file to a TV from the phone, and hands back the address it can fetch. */
+    private fun relayedFileUrl(context: Context, url: String, mimeType: String): String? {
+        // The TV fetches the file from this phone's own address on the network, so with no address
+        // there is nothing to publish and the reason is kept for the screen that asked.
+        if (lanAddressOf(context) == null) {
+            relayRefusal = CastRefusal(CastRefusal.Reason.NO_NETWORK)
+            return null
+        }
+        val relay = googleRelay
+            ?: DlnaRelay(context.applicationContext, Injekt.get<NetworkHelper>().client).also { googleRelay = it }
+        val published = relay.publishFile(Uri.parse(url), mimeType)
+        relayRefusal = if (published == null) CastRefusal(CastRefusal.Reason.RELAY_FAILED) else null
+        return published
+    }
+
+    /** Stops the file server a Google Cast used, so the phone serves nothing once the cast ends. */
+    private fun stopGoogleRelay() {
+        val relay = googleRelay ?: return
+        googleRelay = null
+        runCatching { relay.stop() }
+        relay.clear()
+    }
+
+    /** The TVs on this network that can be cast to. Empty when none answered. */
+    suspend fun discoverDlna(): List<DlnaDevice> =
+        runCatching { DlnaDiscovery.discover(Injekt.get<NetworkHelper>().client) }.getOrDefault(emptyList())
+
+    /**
+     * Connects to a DLNA set and sends it [newItem]. The failure is what the picker shows: the set
+     * was not reachable, or it refused the stream.
+     */
+    suspend fun connectDlna(
+        device: DlnaDevice,
+        newItem: CastItem,
+        castQueue: CastQueue?,
+        fromPlayer: Boolean = false,
+    ): Result<Unit> {
+        val context = appContext ?: return Result.failure(IllegalStateException("Cast is not ready yet"))
+        dlnaJob?.cancel()
+        dlnaJob = null
+        dlnaSession?.close()
+        dlnaSession = null
+
+        val session = DlnaSession(context, device, Injekt.get<NetworkHelper>().client)
+        CastStatusHolder.connecting.value = device.friendlyName
+        val started = withContext(Dispatchers.IO) {
+            runCatching {
+                session.start(newItem.video, newItem.animeTitle, newItem.positionMs)
+            }.getOrDefault(false)
+        }
+        CastStatusHolder.connecting.value = null
+        if (!started) {
+            // The set's own refusal is what says whether it could not read the file, could not
+            // decode it, or would not take the link at all.
+            val refusal = dlnaRefusal(session)
+            session.close()
+            return Result.failure(CastRefusedException(refusal))
+        }
+        dlnaSession = session
+        rememberCast(newItem, castQueue, fromPlayer)
+        startDlnaPolling()
+        return Result.success(Unit)
+    }
+
+    /** Sends [newItem] to whatever TV is connected already, Google Cast or DLNA. */
+    suspend fun sendToConnected(newItem: CastItem, castQueue: CastQueue?): Result<Unit> {
+        val dlna = dlnaSession
+        if (dlna != null) {
+            val started = withContext(Dispatchers.IO) {
+                runCatching {
+                    dlna.start(newItem.video, newItem.animeTitle, newItem.positionMs)
+                }.getOrDefault(false)
+            }
+            if (!started) {
+                return Result.failure(CastRefusedException(dlnaRefusal(dlna)))
+            }
+            rememberCast(newItem, castQueue, fromPlayer = false)
+            startDlnaPolling()
+            return Result.success(Unit)
+        }
+        val context = appContext ?: return Result.failure(IllegalStateException("Cast is not ready yet"))
+        if (CastSender.currentSession(context)?.remoteMediaClient == null) {
+            return Result.failure(IllegalStateException("No TV is connected"))
+        }
+        return if (cast(newItem, castQueue)) {
+            Result.success(Unit)
+        } else {
+            Result.failure(CastRefusedException(lastRefusal ?: CastRefusal(CastRefusal.Reason.RELAY_FAILED)))
+        }
+    }
+
+    private suspend fun sendToDlna(session: DlnaSession, newItem: CastItem) {
+        CastStatusHolder.connecting.value = session.deviceName
+        val started = withContext(Dispatchers.IO) {
+            runCatching {
+                session.start(newItem.video, newItem.animeTitle, newItem.positionMs)
+            }.getOrDefault(false)
+        }
+        CastStatusHolder.connecting.value = null
+        if (started) {
+            startDlnaPolling()
+        } else {
+            CastStatusHolder.state.value = null
+        }
+    }
+
+    /** Reads where the TV is and what it is doing, so the bar shows the set and not a guess. */
+    private fun startDlnaPolling() {
+        dlnaJob?.cancel()
+        dlnaJob = scope.launch {
+            var tick = 0
+            var unanswered = 0
+            while (isActive) {
+                val session = dlnaSession ?: break
+                val current = item ?: break
+                val state = runCatching { session.transportState() }.getOrNull()
+                val position = runCatching { session.position() }.getOrNull()
+                // A set that has been switched off or left the network stops answering. The cast ends
+                // there, the way it would on Google Cast, instead of polling a TV that is gone.
+                unanswered = if (state == null && position == null) unanswered + 1 else 0
+                if (unanswered >= DLNA_UNANSWERED_LIMIT) {
+                    endDlnaBecauseGone(session)
+                    break
+                }
+                // While the set is being moved onto a copy of the file its answers are about a link
+                // that is not playing yet: a zero position, or a length read before the file is open.
+                // Taking them dragged the bar back to the start, and a length that was still being
+                // read put the position past the end - which is what marked an episode finished.
+                val switching = session.switching
+                val reportedPosition = position?.positionMs?.takeIf { it > 0L && !switching }
+                val reportedDuration = position?.durationMs?.takeIf { it > 0L && !switching }
+                if (reportedPosition != null) lastDlnaPosition = reportedPosition
+                if (reportedDuration != null) {
+                    // A length that disagrees with the one this episode has been reporting is a set
+                    // still reading a file, not a shorter episode.
+                    val known = lastDlnaDuration
+                    if (known <= 0L || abs(reportedDuration - known) <= known / 20) {
+                        lastDlnaDuration = reportedDuration
+                    }
+                }
+                if (state != null) lastDlnaPlaying = state == "PLAYING"
+
+                // A set that is still answering can still answer with nothing usable: a zero position
+                // while it rebuffers, or a "not implemented". Writing those into the bar blanked it
+                // mid-episode, so what was last known good is kept and only a run of unusable answers
+                // counts as having lost touch with the set.
+                val answered = !switching && (reportedPosition != null || reportedDuration != null)
+                missedDlnaReports = if (answered) 0 else missedDlnaReports + 1
+                val lost = missedDlnaReports * DLNA_POLL_MS >= DLNA_LOST_AFTER_MS
+
+                val volume = if (tick % DLNA_VOLUME_EVERY == 0) {
+                    runCatching { session.volume() }.getOrNull()
+                } else {
+                    null
+                }
+                val muted = if (tick % DLNA_VOLUME_EVERY == 0) {
+                    runCatching { session.muted() }.getOrNull()
+                } else {
+                    null
+                }
+                // Asked once per cast: a set that has a volume under its own steps says so, and one
+                // that does not is never asked again. The answer only decides whether the two extra
+                // buttons exist, so nothing about the cast waits on it.
+                val volumeSupport = if (tick % DLNA_VOLUME_EVERY == 0) {
+                    runCatching { session.volumeSupport() }.getOrNull()
+                } else {
+                    null
+                }
+                val volumeDb = if (volumeSupport != null) {
+                    runCatching { session.volumeDb() }.getOrNull()
+                } else {
+                    null
+                }
+                publishDlnaStatus(
+                    session = session,
+                    current = current,
+                    positionMs = lastDlnaPosition,
+                    durationMs = lastDlnaDuration,
+                    playing = lastDlnaPlaying,
+                    volume = volume,
+                    muted = muted,
+                    volumeDb = volumeDb,
+                    volumeSupport = volumeSupport,
+                    lost = lost,
+                )
+                if (answered) {
+                    saveProgressIfDue(current, lastDlnaPosition, lastDlnaDuration)
+                    checkEnd(lastDlnaPosition, lastDlnaDuration, finished = false)
+                }
+                tick++
+                delay(DLNA_POLL_MS)
+            }
+        }
+    }
+
+    private fun publishDlnaStatus(
+        session: DlnaSession,
+        current: CastItem,
+        positionMs: Long,
+        durationMs: Long,
+        playing: Boolean,
+        volume: Float?,
+        muted: Boolean?,
+        volumeDb: Int?,
+        volumeSupport: DlnaVolumeSupport?,
+        lost: Boolean,
+    ) {
+        val context = appContext ?: return
+        // The dB values are asked for less often than the position, so what is already known is kept
+        // between those ticks instead of being blanked and put back.
+        val known = CastStatusHolder.state.value?.takeIf { it.deviceName == session.deviceName }
+        CastStatusHolder.state.value = CastStatus(
+            deviceName = session.deviceName,
+            title = current.animeTitle,
+            subtitle = subtitleOf(context, current),
+            positionMs = positionMs,
+            durationMs = durationMs,
+            playing = playing,
+            volume = volume ?: session.cachedVolume() ?: 0f,
+            muted = muted ?: session.cachedMuted() ?: false,
+            volumeDb = volumeDb ?: known?.volumeDb,
+            volumeDbMin = volumeSupport?.dbMin ?: known?.volumeDbMin,
+            volumeDbMax = volumeSupport?.dbMax ?: known?.volumeDbMax,
+            posterUrl = current.posterUrl,
+            lost = lost,
+            gainPercent = known?.gainPercent ?: 100,
+            gainMode = session.quietMode()?.name ?: "OFF",
+            gainUnsupported = DlnaAudioGain.mode == DlnaAudioGain.Mode.UNSUPPORTED ||
+                DlnaAudioGain.Mode.FAILED == DlnaAudioGain.mode,
+            // Only the stream being cast reports its own progress: a copy made for a link he has
+            // already moved on from is not this bar's business.
+            gainPreparing = ProgressiveAudioGain.preparingPercent
+                .takeIf { ProgressiveAudioGain.preparingUrl == current.video.videoUrl },
+        )
+    }
+
+    /** Ends a DLNA cast whose set stopped answering, and puts the phone back where the TV was. */
+    private fun endDlnaBecauseGone(session: DlnaSession) {
+        if (dlnaSession !== session) return
+        settleCastProgress()
+        dlnaSession = null
+        dlnaJob = null
+        CastStatusHolder.state.value = null
+        CastStatusHolder.connecting.value = null
+        val resumeOnPhone = castFromPlayer
+        val position = lastDlnaPosition
+        lastDlnaPosition = 0L
+        lastDlnaDuration = 0L
+        item = null
+        queue = null
+        castFromPlayer = false
+        if (resumeOnPhone) bridge?.resumeLocalAt(position)
+        scope.launch {
+            runCatching { session.stop() }
+            session.close()
+        }
+    }
+
+    /**
+     * Writes the position to the episode while it plays, the same fields the player writes, so the
+     * history, the episode's own progress line and the continue card all see what the TV reached.
+     */
+    private fun saveProgressIfDue(current: CastItem, positionMs: Long, durationMs: Long) {
+        if (positionMs <= 0L) return
+        val now = System.currentTimeMillis()
+        if (now - lastProgressSavedAt < CAST_PROGRESS_SAVE_MS) return
+        lastProgressSavedAt = now
+        scope.launch { saveCastProgress(current, positionMs, durationMs) }
+    }
+
+    /** The last position of a cast that is ending, written once more so nothing is lost at the end. */
+    private fun settleCastProgress() {
+        val current = item ?: return
+        val position = lastDlnaPosition
+        val duration = lastDlnaDuration
+        if (position <= 0L) return
+        scope.launch { saveCastProgress(current, position, duration) }
+    }
+
+    private suspend fun saveCastProgress(current: CastItem, positionMs: Long, durationMs: Long) {
+        if (positionMs <= 0L) return
+        // Incognito keeps nothing, exactly like the player.
+        if (basePreferences.incognitoMode().get()) return
+        val threshold = playerPreferences.progressPreference().get()
+        // The player's own rule: past the threshold the episode counts as watched. Nothing is
+        // written when the TV never reported a length, and a flag that is already set is left alone.
+        val watched = durationMs > 0L && positionMs >= (durationMs * threshold).toLong()
+        runCatching {
+            updateEpisode.await(
+                EpisodeUpdate(
+                    id = current.episodeId,
+                    seen = if (watched) true else null,
+                    // The player stores both of these in milliseconds, and the stats screen, the
+                    // progress line and the resume all read them that way: a cast writes the same
+                    // unit, not a thousandth of it.
+                    lastSecondSeen = positionMs,
+                    totalSeconds = durationMs.takeIf { it > 0L },
+                ),
+            )
+        }.onFailure { logcat(LogPriority.ERROR, it) { "Cast could not save the episode position" } }
+        runCatching { upsertHistory.await(AnimeHistoryUpdate(current.episodeId, Date())) }
+    }
+
+    /** How many seconds in a row the set may stay silent before the cast is treated as over. */
+
+    /** How close to the reported end counts as the end, when a set never reports that it finished. */
+    private const val END_TOLERANCE_MS = 2_000L
+
+    private const val DLNA_UNANSWERED_LIMIT = 10
+
+    /** How many seconds of unusable answers before the bar says it has lost touch with the set. */
+    private const val DLNA_LOST_AFTER_MS = 10_000L
+
+    /** How often the position is written to the episode while it plays on the TV. */
+    private const val CAST_PROGRESS_SAVE_MS = 5_000L
+
+    /** How often the TV is asked where it is. */
+    private const val DLNA_POLL_MS = 1_000L
+
+    /** The volume is asked for less often: it changes when he touches the remote, not per second. */
+    private const val DLNA_VOLUME_EVERY = 4
+
+    /** Where a muted Chromecast goes back to when nothing was known before the mute. */
+    private const val DEFAULT_CAST_VOLUME = 0.5f
+
+    /** «Season 2 · Episode 15 · name», the same line the player's bar shows. */
+    private fun subtitleOf(context: Context, current: CastItem): String = listOfNotNull(
+        current.seasonNumber
+            ?.takeIf { it > 0 }
+            ?.let { context.stringResource(AYMR.strings.continue_watching_season, formatEpisodeNumber(it)) },
+        current.episodeNumber
+            .takeIf { it >= 0 }
+            ?.let { context.stringResource(AYMR.strings.continue_watching_episode, formatEpisodeNumber(it)) },
+        current.episodeName.takeIf { it.isNotBlank() },
+    ).joinToString(" · ")
+}
+
+/**
+ * The queue behind a cast that started on the series page: the episodes in the order they are
+ * meant to be watched, each resolved to its first server and quality, and the watched mark.
+ */
+class EpisodeCastQueue(
+    private val anime: Anime,
+    private val source: AnimeSource,
+    episodes: List<Episode>,
+) : CastQueue {
+
+    private val ordered = episodes.sortedBy { it.episodeNumber }
+
+    private val seenStatus: SetSeenStatus by lazy { Injekt.get<SetSeenStatus>() }
+
+    /**
+     * The video of [episode] in the order he arranged, with every server and quality he hid skipped.
+     *
+     * The queue used to take the first server the source listed and the first quality inside it, so a
+     * server or a quality he had hidden in the sheet could still be the one sent to the TV. It now
+     * asks the same place the sheet and the player ask, so auto-advance chooses from what he sees.
+     */
+    private suspend fun videoOf(episode: Episode): Video? {
+        val hosters = EpisodeLoader.getHosters(episode, anime, source)
+        if (hosters.isEmpty()) return null
+        val preferences = Injekt.get<PlayerPreferences>()
+        val network = OrderNetwork.key(Injekt.get<Application>(), preferences)
+        val rules = preferences.visibilityRules().get()
+        return HosterLoader.getBestVideo(
+            source = source,
+            hosterList = hosters,
+            preferredFirst = false,
+            qualityOrder = preferences.qualityOrder(network).get(),
+            serverOrder = preferences.serverOrder(network).get(),
+            hiddenServers = Visibility.hiddenNames(rules, Visibility.SERVERS, anime.id, source.id),
+            hiddenQualities = Visibility.hiddenNames(rules, Visibility.QUALITIES, anime.id, source.id),
+        )
+    }
+    override suspend fun next(current: CastItem): CastItem? = withContext(Dispatchers.IO) {
+        // Nothing when the episode on the TV is not in this list. indexOfFirst answers -1 for that,
+        // and -1 + 1 used to be the first episode: an episode change he never asked for, back to
+        // the start of the series.
+        val index = ordered.indexOfFirst { it.id == current.episodeId }
+        if (index < 0) return@withContext null
+        val next = ordered.getOrNull(index + 1) ?: return@withContext null
+        val video = videoOf(next) ?: return@withContext null
+        return@withContext CastItem(
+            animeId = anime.id,
+            animeTitle = anime.title,
+            posterUrl = anime.thumbnailUrl,
+            seasonNumber = anime.seasonNumber,
+            episodeId = next.id,
+            episodeName = next.name,
+            episodeNumber = next.episodeNumber,
+            video = video,
+            // One position for the phone and the TV: an episode already started on either of them
+            // carries on from where it reached. The saved position is already in milliseconds.
+            positionMs = next.lastSecondSeen,
+        )
+    }
+    override suspend fun previous(current: CastItem): CastItem? = withContext(Dispatchers.IO) {
+        val index = ordered.indexOfFirst { it.id == current.episodeId }
+        // Not in the list, or the first of it: there is no episode before this one.
+        if (index <= 0) return@withContext null
+        val previous = ordered[index - 1]
+        val video = videoOf(previous) ?: return@withContext null
+        return@withContext CastItem(
+            animeId = anime.id,
+            animeTitle = anime.title,
+            posterUrl = anime.thumbnailUrl,
+            seasonNumber = anime.seasonNumber,
+            episodeId = previous.id,
+            episodeName = previous.name,
+            episodeNumber = previous.episodeNumber,
+            video = video,
+            positionMs = previous.lastSecondSeen,
+        )
+    }
+
+    override suspend fun markWatched(current: CastItem) {
+        withContext(Dispatchers.IO) {
+            val episode = ordered.firstOrNull { it.id == current.episodeId } ?: return@withContext
+            seenStatus.await(seen = true, episode)
+        }
+    }
+}

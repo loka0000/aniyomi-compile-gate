@@ -1,0 +1,279 @@
+package eu.kanade.tachiyomi.ui.player.cast.dlna
+
+import android.content.Context
+import android.net.Uri
+import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.FFmpegKitConfig
+import eu.kanade.tachiyomi.ui.player.engine.PlayerBufferCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import logcat.LogPriority
+import okhttp3.Headers
+import tachiyomi.core.common.util.system.logcat
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * The subtitle a cast is asked to carry.
+ *
+ * A set is handed a link and nothing else: DLNA has no sidecar subtitle it would read, so the only
+ * way a subtitle reaches the screen is inside the picture. [embeddedIndex] is the subtitle track of
+ * the file itself, [filePath] a subtitle file the player already opened, and both are null when the
+ * player has no subtitle selected at all.
+ */
+data class CastSubtitle(
+    val videoUrl: String,
+    val embeddedIndex: Int? = null,
+    val filePath: String? = null,
+    val fontSize: Int? = null,
+) {
+    val hasSomething: Boolean get() = embeddedIndex != null || filePath != null
+}
+
+/**
+ * Where the player says which subtitle it has selected, so a cast can carry it.
+ *
+ * The cast is started from places that only know the video, and the subtitle is chosen in the
+ * player, so the player writes it down here and the cast reads it when it starts. Nothing here
+ * outlives the selection it describes: a new video or a cleared selection replaces it.
+ */
+object CastSubtitleSource {
+    @Volatile
+    var current: CastSubtitle? = null
+}
+
+/**
+ * A copy of the episode with the subtitle burned into the picture.
+ *
+ * Burning is a re-encode of the picture, which is why it is a path of its own and not part of the
+ * live stream: a live stream is handed over byte by byte as it is made, and a burned picture cannot
+ * be made that way without re-encoding everything ahead of it. So this runs before the set is moved
+ * onto it, the set keeps playing what it has meanwhile, and the copy is cached like the sound-only
+ * copy is.
+ *
+ * The sound is re-encoded at the same ceiling the sound copy uses, so a burned cast is not louder
+ * than the source either. Everything fails softly: no ffmpeg, a subtitle that cannot be read, a
+ * process that fails - the cast stays on the original stream with no subtitle and says so.
+ */
+object SubtitleBurn {
+
+    private const val DIR = "cast-subs"
+
+    /** The most the burned copies may take between casts. */
+    private const val KEEP_BYTES = 2L * 1024 * 1024 * 1024
+
+    private const val KEEP_COPIES = 4
+
+    private const val KEEP_MS = 3 * 24 * 60 * 60 * 1000L
+
+    private const val AUDIO_BITRATE = 160_000
+
+    private val running = AtomicBoolean(false)
+
+    /** Where a burned copy lives between casts. */
+    private fun dir(context: Context): File = File(context.filesDir, DIR).apply { mkdirs() }
+
+    /**
+     * The name a copy is kept under.
+     *
+     * Not the link as it stands: a source that signs its links hands out a new one on every
+     * resolve, and a key that carried the token would never be found again, so the same episode
+     * would be re-encoded for every cast. The address is taken the way the player's own buffer
+     * takes it - without the query and without a segment that is only a signature - so both agree
+     * on what the same file is.
+     */
+    private fun key(subtitle: CastSubtitle): String {
+        val address = PlayerBufferCache.keyOf(subtitle.videoUrl)
+        val raw = "$address|${subtitle.embeddedIndex}|${subtitle.filePath}"
+        val digest = MessageDigest.getInstance("SHA-1").digest(raw.toByteArray())
+        return digest.joinToString("") { String.format(java.util.Locale.ROOT, "%02x", it) }.take(16)
+    }
+
+    /** The copy already made for this subtitle, or null. */
+    fun cachedFile(context: Context, subtitle: CastSubtitle): File? {
+        val file = File(dir(context), "${key(subtitle)}.mp4")
+        return file.takeIf { it.length() > 0L }?.also {
+            runCatching { it.setLastModified(System.currentTimeMillis()) }
+        }
+    }
+
+    /**
+     * Makes the burned copy, or returns null when it cannot be made.
+     *
+     * @param headers what the player sends this source, when the source asks for it: a link that
+     * only answers with its Referer or its cookie is not read by ffmpeg without them, and the burn
+     * used to fail there without saying so.
+     * @param onProgress how far the encode has got, from 0 to 1, when ffmpeg reports it.
+     */
+    suspend fun await(
+        context: Context,
+        subtitle: CastSubtitle,
+        headers: Headers? = null,
+        onProgress: (Float) -> Unit = {},
+    ): File? = withContext(Dispatchers.IO) {
+        if (!subtitle.hasSomething) return@withContext null
+        cachedFile(context, subtitle)?.let { return@withContext it }
+        // One burn at a time: a second one on a phone that is already encoding is what makes both
+        // of them useless.
+        if (!running.compareAndSet(false, true)) return@withContext null
+        val target = File(dir(context), "${key(subtitle)}.mp4")
+        val partial = File(dir(context), "${key(subtitle)}.part.mp4")
+        try {
+            // Where ffmpeg is told to read the video. A content:// address - a video in the
+            // downloads folder is one - is not something ffmpeg can open at all, so it is handed a
+            // token for a file this app has already opened instead.
+            val input = inputFor(context, subtitle.videoUrl) ?: return@withContext null
+            val filter = subtitleFilter(subtitle, input) ?: return@withContext null
+            val command = buildList {
+                add("-y")
+                // Only a link takes headers: they are an option of ffmpeg's own network reader, and
+                // asking for them on a file is a command ffmpeg refuses outright. A file on this
+                // phone needs none anyway.
+                if (input.startsWith("http")) {
+                    headerArgument(headers)?.let { addAll(listOf("-headers", it)) }
+                }
+                add("-i")
+                add(tokenOf(input))
+                add("-vf")
+                add(filter)
+                // The picture has to be re-encoded for the subtitle to be in it; veryfast keeps that
+                // affordable on a phone that is also serving the stream.
+                addAll(listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "23"))
+                addAll(listOf("-c:a", "aac", "-b:a", AUDIO_BITRATE.toString()))
+                addAll(listOf("-movflags", "+faststart"))
+                add(partial.absolutePath)
+            }
+            val session = FFmpegKit.executeAsync(command.joinToString(" ")) { session ->
+                val failed = session.returnCode?.isValueSuccess != true
+                if (!failed) {
+                    runCatching {
+                        if (target.exists()) target.delete()
+                        partial.renameTo(target)
+                    }
+                } else {
+                    // The code and nothing else: the command carries the link, and a link with a
+                    // token in it has no place in a log.
+                    logcat(LogPriority.WARN) { "cast subtitles: the burn failed (${session.returnCode?.value})" }
+                    runCatching { partial.delete() }
+                }
+                running.set(false)
+            }
+            var waited = 0L
+            while (running.get() && waited < BURN_TIMEOUT_MS) {
+                kotlinx.coroutines.delay(1_000)
+                waited += 1_000
+                if (!partial.exists()) continue
+                val done = partial.length().toFloat() / expectedBytes(subtitle)
+                if (done in 0f..1f) onProgress(done.coerceIn(0f, 0.99f))
+            }
+            if (running.get()) {
+                FFmpegKit.cancel(session.sessionId)
+                running.set(false)
+                runCatching { partial.delete() }
+                return@withContext null
+            }
+            target.takeIf { it.length() > 0L }?.also { prune(context) }
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "cast subtitles: the burn could not run" }
+            running.set(false)
+            runCatching { partial.delete() }
+            null
+        }
+    }
+
+    /**
+     * The address ffmpeg is given for the video.
+     *
+     * A content:// address cannot be opened by ffmpeg at all: it is a file this app is allowed to
+     * read through the resolver, not a path. ffmpeg-kit keeps a reader for exactly that case - the
+     * file is opened here and ffmpeg is handed a token for the open handle - which is what the
+     * downloader already uses for its own files. A file:// address is handed over as the path it
+     * holds, and a link is handed over as it is.
+     */
+    private fun inputFor(context: Context, url: String): String? {
+        val resolved = when {
+            url.startsWith("content://") -> runCatching {
+                FFmpegKitConfig.getSafParameter(context, Uri.parse(url), "r")
+            }.getOrNull()
+            url.startsWith("file://") -> Uri.parse(url).path
+            else -> url
+        }
+        if (resolved.isNullOrBlank()) {
+            // The scheme, never the address: the address of a download is a private path and the
+            // address of a link can carry a token.
+            logcat(LogPriority.WARN) { "cast subtitles: ffmpeg cannot open a ${url.substringBefore(':')} video" }
+            return null
+        }
+        return resolved
+    }
+
+    /**
+     * The headers as ffmpeg takes them, or null when there are none.
+     *
+     * ffmpeg reads them from one value with a line break between the headers, and the value has to
+     * survive the parser that splits the command: it is wrapped in single quotes for that, which is
+     * also why a quote inside a value is dropped rather than allowed to end the value early.
+     */
+    private fun headerArgument(headers: Headers?): String? {
+        if (headers == null || headers.size == 0) return null
+        val lines = (0 until headers.size).joinToString("\r\n") { index ->
+            "${headers.name(index)}: ${headers.value(index)}"
+        }
+        if (lines.isBlank()) return null
+        return "'${lines.replace("'", "")}\r\n'"
+    }
+
+    /** A value as one word of the command: quoted only when it holds a space. */
+    private fun tokenOf(value: String): String =
+        if (value.any { it == ' ' }) "'${value.replace("'", "")}'" else value
+
+    /** A rough size to measure the encode against, so the bar can move while it runs. */
+    private fun expectedBytes(subtitle: CastSubtitle): Float {
+        val source = File(subtitle.videoUrl.removePrefix("file://")).length()
+        return if (source > 0L) source.toFloat() else 1f
+    }
+
+    /**
+     * The ffmpeg filter that draws the subtitle into the picture.
+     *
+     * The style follows the bar the player already has: its size and its place on the screen, so a
+     * burned subtitle sits where he put the one he watches on the phone.
+     */
+    private fun subtitleFilter(subtitle: CastSubtitle, input: String): String? {
+        val source = when {
+            subtitle.filePath != null -> subtitle.filePath
+            // A track of the file itself is read from the same place the picture is read from.
+            subtitle.embeddedIndex != null -> input
+            else -> return null
+        }
+        val index = subtitle.embeddedIndex?.let { ":si=$it" } ?: ""
+        val size = subtitle.fontSize?.coerceIn(12, 64) ?: 22
+        // The path is escaped for ffmpeg's own filter syntax: a colon or a quote in a file name
+        // would otherwise end the filter early.
+        val escaped = source
+            .replace("\\", "\\\\")
+            .replace(":", "\\:")
+            .replace("'", "\\'")
+        return "subtitles='$escaped'$index:force_style='FontSize=$size,Outline=1,Shadow=0'"
+    }
+
+    /** Keeps the newest burned copies, and drops the rest so the cache has a bound. */
+    private fun prune(context: Context) {
+        runCatching {
+            val files = dir(context).listFiles()?.sortedByDescending { it.lastModified() } ?: return
+            val now = System.currentTimeMillis()
+            var kept = 0L
+            files.forEachIndexed { index, file ->
+                val old = now - file.lastModified() > KEEP_MS
+                if (old || index >= KEEP_COPIES || kept + file.length() > KEEP_BYTES) {
+                    file.delete()
+                } else {
+                    kept += file.length()
+                }
+            }
+        }
+    }
+
+    private const val BURN_TIMEOUT_MS = 45 * 60 * 1000L
+}

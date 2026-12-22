@@ -1,0 +1,585 @@
+package eu.kanade.presentation.cast
+
+import android.text.format.DateUtils
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.VolumeDown
+import androidx.compose.material.icons.filled.VolumeMute
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import eu.kanade.tachiyomi.ui.player.cast.CastController
+import eu.kanade.tachiyomi.ui.player.controls.CastStatus
+import eu.kanade.tachiyomi.ui.player.controls.CastStatusHolder
+import kotlinx.coroutines.delay
+import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.i18n.isolateLtr
+import tachiyomi.presentation.core.i18n.stringResource
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import kotlin.math.abs
+
+/**
+ * The cast bar: the episode on the TV with its artwork, the TV's own position and volume, and the
+ * controls for both. The player shows it above the video and the series page and the library show
+ * it at the bottom of the screen, all from the one [CastController], so it keeps working after the
+ * player is closed.
+ *
+ * Nothing is drawn when nothing is casting, and a connecting card is drawn while a TV is being
+ * picked, so the bar never claims a TV that is not there.
+ */
+@Composable
+fun CastBar(
+    modifier: Modifier = Modifier,
+    pinned: Boolean = false,
+) {
+    val status by CastStatusHolder.state.collectAsState()
+    val connecting by CastStatusHolder.connecting.collectAsState()
+
+    val info = status
+    when {
+        info != null -> CastBarContent(info, pinned, modifier)
+        connecting != null -> CastConnectingBar(connecting.orEmpty(), pinned, modifier)
+    }
+}
+
+@Composable
+private fun CastConnectingBar(deviceName: String, pinned: Boolean, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (pinned) Modifier else Modifier.padding(horizontal = 8.dp, vertical = 6.dp)),
+        shape = if (pinned) {
+            RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)
+        } else {
+            RoundedCornerShape(12.dp)
+        },
+        color = Color.Black.copy(alpha = if (pinned) 0.92f else 0.55f),
+        contentColor = Color.White,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = Color.White,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = if (deviceName.isBlank()) {
+                    stringResource(AYMR.strings.cast_bar_connecting_unknown)
+                } else {
+                    stringResource(AYMR.strings.cast_bar_connecting, deviceName)
+                },
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CastBarContent(
+    info: CastStatus,
+    pinned: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    // The bar opens where he left it and stays there: opening a series never opens it by itself.
+    val expandedPreference = remember {
+        Injekt.get<tachiyomi.domain.feature.service.FeaturePreferences>().castBarExpanded()
+    }
+    var expanded by remember { mutableStateOf(expandedPreference.get()) }
+    val toggle: () -> Unit = {
+        expanded = !expanded
+        expandedPreference.set(expanded)
+    }
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
+    var dragVolume by remember { mutableStateOf<Float?>(null) }
+    var pendingVolume by remember { mutableStateOf<Float?>(null) }
+    var lastReportedVolume by remember { mutableStateOf(info.volume) }
+    var volumeUnsupported by remember { mutableStateOf(false) }
+    // How far the sound is taken down on its way to the set. 100 is the stream as it came; every
+    // step below is re-encoded quieter on this phone, which is the only way under a set's own
+    // lowest step.
+    var gainPercent by remember(info.deviceName) { mutableStateOf(info.gainPercent) }
+    val gainActive = gainPercent < 100
+    LaunchedEffect(info.gainPercent) {
+        gainPercent = info.gainPercent
+    }
+
+    // The volume the buttons count from. It moves with every press, so two quick presses are two
+    // steps even though the set reports its volume back only once a second; the report resets it to
+    // the set's own number as soon as it arrives.
+    var commandedVolume by remember(info.deviceName) { mutableStateOf(info.volume) }
+    // The mute the buttons count from, for the same reason the volume is counted from the asked
+    // value: the set answers a moment later, and two quick taps are two taps.
+    var commandedMute by remember(info.deviceName) { mutableStateOf(info.muted) }
+    // How far one press moves the set. A set whose own steps are coarser than this one ignores the
+    // request, so a press that changed nothing doubles it, up to a ceiling.
+    var stepSize by remember(info.deviceName) { mutableStateOf(VOLUME_STEP) }
+
+    /** Asks the TV for a volume; the bar keeps showing only what the TV reports back. */
+    fun requestVolume(volume: Float) {
+        val target = volume.coerceIn(0f, 1f)
+        // Turning it up on a muted set means he wants to hear it again.
+        if (target > 0f && commandedMute) {
+            commandedMute = false
+            CastController.setMuted(false)
+        }
+        // A drag sends many values; the TV only gets one request per real step.
+        if (abs(target - commandedVolume) < VOLUME_EPSILON) return
+        commandedVolume = target
+        pendingVolume = target
+        CastController.setVolume(target)
+    }
+
+    /** One press: the set's own mute, because a set whose volume starts at one never goes quiet. */
+    fun toggleMute() {
+        val target = !commandedMute
+        commandedMute = target
+        CastController.setMuted(target)
+    }
+
+    /** Asks the phone for a level, so the button answers the press before the poll catches up. */
+    fun setGain(percent: Int) {
+        val level = percent.coerceIn(GAIN_MIN, 100)
+        gainPercent = level
+        CastController.setGain(level)
+    }
+
+    /** One press, one step, counted from the volume already asked for, not from a stale report. */
+    fun stepVolume(direction: Int) {
+        requestVolume(commandedVolume + direction * stepSize)
+    }
+
+    /** One press on the row under the volume: how much of the sound is taken off, in tens. */
+    fun stepGain(direction: Int) {
+        setGain(gainPercent + direction * GAIN_STEP)
+    }
+
+    LaunchedEffect(info.muted) {
+        commandedMute = info.muted
+    }
+    // The TV confirms a volume change by reporting it back; if it never does, the TV keeps its own.
+    LaunchedEffect(info.volume) {
+        if (abs(info.volume - lastReportedVolume) > VOLUME_EPSILON) {
+            lastReportedVolume = info.volume
+            commandedVolume = info.volume
+            volumeUnsupported = false
+            pendingVolume = null
+        }
+    }
+    // The TV's own volume can change without the media status changing, so the bar reads it back
+    // while it is open instead of trusting the last value it sent.
+    LaunchedEffect(expanded) {
+        if (!expanded) return@LaunchedEffect
+        while (true) {
+            val reported = CastController.currentVolume()
+            val current = CastStatusHolder.state.value
+            if (reported != null && current != null && abs(current.volume - reported) > VOLUME_EPSILON) {
+                CastStatusHolder.state.value = current.copy(volume = reported)
+            }
+            delay(VOLUME_REFRESH_MS)
+        }
+    }
+    LaunchedEffect(pendingVolume) {
+        val target = pendingVolume ?: return@LaunchedEffect
+        delay(VOLUME_CONFIRM_TIMEOUT_MS)
+        val reported = CastStatusHolder.state.value?.volume ?: return@LaunchedEffect
+        if (abs(reported - target) <= VOLUME_EPSILON) return@LaunchedEffect
+        if (abs(reported - lastReportedVolume) > VOLUME_EPSILON) return@LaunchedEffect
+        // The set did not move at all, so its own steps are bigger than the one just asked for: the
+        // next press asks for more. A press at the ceiling still does nothing, and that set keeps
+        // its own volume.
+        if (stepSize >= VOLUME_MAX_STEP) {
+            volumeUnsupported = true
+        } else {
+            stepSize = (stepSize * 2f).coerceAtMost(VOLUME_MAX_STEP)
+        }
+        commandedVolume = reported
+        pendingVolume = null
+    }
+
+    val lostText = stringResource(AYMR.strings.cast_lost_tv, info.deviceName)
+    val secondLine = when {
+        expanded -> info.subtitle
+        // Collapsed, the second line is the only place that can say the set went quiet.
+        info.lost -> listOf(info.subtitle, lostText).filter { it.isNotBlank() }.joinToString(" · ")
+        else -> listOf(info.subtitle, info.deviceName).filter { it.isNotBlank() }.joinToString(" · ")
+    }
+    val toggleLabel = stringResource(
+        if (expanded) AYMR.strings.cast_bar_collapse else AYMR.strings.cast_bar_expand,
+    )
+    // The pair is digits, a colon and a slash: one left-to-right run, isolated so it keeps its own
+    // order inside an Arabic line instead of having the two numbers swap around the slash.
+    val positionText = isolateLtr(
+        "${DateUtils.formatElapsedTime(info.positionMs / 1000)} / " +
+            DateUtils.formatElapsedTime(info.durationMs / 1000),
+    )
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (pinned) Modifier else Modifier.padding(horizontal = 8.dp, vertical = 6.dp)),
+        shape = if (pinned) {
+            RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)
+        } else {
+            RoundedCornerShape(12.dp)
+        },
+        color = Color.Black.copy(alpha = if (pinned) 0.92f else 0.55f),
+        contentColor = Color.White,
+    ) {
+        Column(
+            modifier = Modifier
+                .animateContentSize()
+                // Pinned to the bottom edge, the bar keeps its own content clear of the navigation
+                // bar while its background runs to the edge of the screen.
+                .then(if (pinned) Modifier.navigationBarsPadding() else Modifier)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClickLabel = toggleLabel) { toggle() },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (info.posterUrl != null) {
+                    AsyncImage(
+                        model = info.posterUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(width = 34.dp, height = 50.dp)
+                            .clip(RoundedCornerShape(4.dp)),
+                    )
+                } else {
+                    Icon(imageVector = Icons.Default.Cast, contentDescription = null)
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = info.title.ifBlank { info.deviceName },
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (secondLine.isNotBlank()) {
+                        Text(
+                            text = secondLine,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.7f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    // A bar pinned to the bottom edge opens upward, so its arrow points up while it
+                    // is closed; the player's bar opens downward and keeps the other arrow.
+                    imageVector = if (expanded == pinned) {
+                        Icons.Default.KeyboardArrowDown
+                    } else {
+                        Icons.Default.KeyboardArrowUp
+                    },
+                    contentDescription = toggleLabel,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (info.lost) lostText else info.deviceName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (info.lost) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                Color.White.copy(alpha = 0.55f)
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = positionText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.8f),
+                        )
+                    }
+                    // The seek bar and the rows under it are pinned left to right, the way the
+                    // player's own controls are: in an Arabic layout the transport row mirrored, so
+                    // rewind sat to the right of play and forward to its left, and the sliders
+                    // filled from the wrong end. Nothing that carries Arabic text is inside this:
+                    // the labels and the time pair above it keep the paragraph's own direction, and
+                    // the pair is isolated on its own.
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Slider(
+                            value = dragFraction ?: if (info.durationMs <= 0L) {
+                                0f
+                            } else {
+                                (info.positionMs.toFloat() / info.durationMs).coerceIn(0f, 1f)
+                            },
+                            onValueChange = { dragFraction = it },
+                            onValueChangeFinished = {
+                                val fraction = dragFraction
+                                if (fraction != null && info.durationMs > 0L) {
+                                    CastController.seekTo((fraction * info.durationMs).toLong())
+                                }
+                                dragFraction = null
+                            },
+                            enabled = info.durationMs > 0L,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            // Pinned left to right, not mirrored: back on the left, forward on the
+                            // right, the episode before and after at the ends, play in the middle, and
+                            // the X to end the cast altogether. This comment used to say the opposite
+                            // of what the row did.
+                            CastBarIcon(
+                                icon = Icons.Default.SkipPrevious,
+                                onClick = { CastController.previousEpisode() },
+                            )
+                            CastBarButton(text = "-1m") {
+                                CastController.seekTo(info.positionMs - 60_000L)
+                            }
+                            CastBarButton(text = "-10") {
+                                CastController.seekTo(info.positionMs - 10_000L)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            CastBarIcon(
+                                icon = if (info.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                onClick = { if (info.playing) CastController.pause() else CastController.resume() },
+                            )
+                            Spacer(Modifier.weight(1f))
+                            CastBarButton(text = "+10") {
+                                CastController.seekTo(info.positionMs + 10_000L)
+                            }
+                            CastBarButton(text = "+1m") {
+                                CastController.seekTo(info.positionMs + 60_000L)
+                            }
+                            CastBarIcon(
+                                icon = Icons.Default.SkipNext,
+                                onClick = { CastController.nextEpisode() },
+                            )
+                            CastBarIcon(icon = Icons.Default.Close, onClick = { CastController.stop() })
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            VolumeIcon(
+                                icon = if (commandedMute) Icons.Default.VolumeOff else Icons.Default.VolumeMute,
+                                enabled = true,
+                                onClick = { toggleMute() },
+                            )
+                            VolumeIcon(
+                                icon = Icons.Default.VolumeDown,
+                                enabled = true,
+                                onClick = { stepVolume(-1) },
+                            )
+                            Slider(
+                                value = (dragVolume ?: info.volume).coerceIn(0f, 1f),
+                                onValueChange = {
+                                    dragVolume = it
+                                    requestVolume(it)
+                                },
+                                onValueChangeFinished = { dragVolume = null },
+                                valueRange = 0f..1f,
+                                enabled = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            VolumeIcon(
+                                icon = Icons.Default.VolumeUp,
+                                enabled = true,
+                                onClick = { stepVolume(1) },
+                            )
+                        }
+                        // Closed before the rows that carry Arabic labels: those stay in the
+                        // paragraph's own direction.
+                    }
+                    // The row under the volume: how much of the sound is taken off before the set
+                    // plays it, for a set that is still loud at its own lowest step. Nothing here
+                    // asks the set what it can do - the first press finds out and the row shows
+                    // what came of it.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        CastBarButton(text = "\u2212") { stepGain(-1) }
+                        Text(
+                            text = "$gainPercent%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = if (gainActive) 1f else 0.7f),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f),
+                        )
+                        CastBarButton(text = "+") { stepGain(1) }
+                        CastBarButton(
+                            text = stringResource(AYMR.strings.cast_volume_below_floor),
+                            active = gainActive,
+                        ) {
+                            setGain(if (gainActive) 100 else GAIN_START)
+                        }
+                    }
+                    if (volumeUnsupported) {
+                        Text(
+                            text = stringResource(AYMR.strings.cast_volume_fixed),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.55f),
+                        )
+                    } else if (gainActive && info.gainUnsupported) {
+                        Text(
+                            text = stringResource(AYMR.strings.cast_volume_gain_unsupported),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.55f),
+                        )
+                    }
+                    // A single-file stream is turned down in a copy made on the phone, and the wait
+                    // for it is said here rather than left as a button that seems not to work.
+                    info.gainPreparing?.let { percent ->
+                        Text(
+                            text = stringResource(AYMR.strings.cast_volume_preparing, percent),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.7f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Where the reduction starts when he turns it on: a little quieter than the set on its own. */
+private const val GAIN_START = 80
+
+/** One press of the buttons while the reduction is on. */
+private const val GAIN_STEP = 10
+
+/** The quietest the sound is taken down to: a tenth of the level it came at. */
+private const val GAIN_MIN = 10
+
+/** One step of the TV's own volume: one of the hundred steps a DLNA set takes. */
+private const val VOLUME_STEP = 0.01f
+
+/** The furthest one press may ask for, for a set whose own steps are coarser than one. */
+private const val VOLUME_MAX_STEP = 0.05f
+
+/** How often the bar reads the TV's own volume back while it is open. */
+private const val VOLUME_REFRESH_MS = 1_500L
+
+/** How long the TV has to report a volume change back before its volume counts as not controllable. */
+private const val VOLUME_CONFIRM_TIMEOUT_MS = 5_000L
+
+/**
+ * Volumes closer than this count as the same value. It has to stay below one step, or a press that
+ * asks for exactly one unit looks like no change and is dropped.
+ */
+private const val VOLUME_EPSILON = 0.004f
+
+@Composable
+private fun CastBarButton(text: String, active: Boolean = false, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = if (active) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+        } else {
+            Color.White.copy(alpha = 0.12f)
+        },
+        modifier = Modifier.clickable(onClick = onClick),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun CastBarIcon(icon: ImageVector, onClick: () -> Unit) {
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = Color.White,
+        modifier = Modifier
+            .size(28.dp)
+            .clickable(onClick = onClick)
+            .padding(2.dp),
+    )
+}
+
+/**
+ * The speaker on the left and on the right of the TV volume slider.
+ *
+ * A set that ignores the step is not shown by a faded icon: the buttons stay as they are, and the
+ * line under the row says the set keeps its own volume. A button that looks half gone reads as a
+ * button that is not there at all.
+ */
+@Composable
+private fun VolumeIcon(icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = Color.White,
+        modifier = Modifier
+            .size(28.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(2.dp),
+    )
+}
