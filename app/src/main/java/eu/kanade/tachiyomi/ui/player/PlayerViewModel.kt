@@ -793,7 +793,11 @@ class PlayerViewModel @JvmOverloads constructor(
         trackLoadingJob?.cancel()
         trackLoadingJob = viewModelScope.launch {
             val possibleTrackTypes = listOf("audio", "sub")
-            val subTracks = mutableListOf<VideoTrack>()
+            // The subtitle sheet had no «Off» row at all, so an embedded subtitle could be picked
+            // and never turned off again on Media3. -1 is the same «Off» the audio sheet uses.
+            val subTracks = mutableListOf(
+                VideoTrack(-1, activity.stringResource(MR.strings.off), null),
+            )
             val audioTracks = mutableListOf(
                 VideoTrack(-1, activity.stringResource(MR.strings.off), null),
             )
@@ -846,7 +850,9 @@ class PlayerViewModel @JvmOverloads constructor(
     fun onFinishLoadingTracks() {
         val engine = media3Engine()
         val preferredSubtitle = trackSelect.getPreferredTrackIndex(subtitleTracks.value)
-        (preferredSubtitle ?: subtitleTracks.value.firstOrNull())?.let {
+        // Never the «Off» row as the default: it is the first entry of the list, and taking it here
+        // would turn every episode's subtitles off on load.
+        (preferredSubtitle ?: subtitleTracks.value.firstOrNull { it.id != -1 })?.let {
             if (engine != null) {
                 engine.selectSubtitleTrack(engineSubtitleTrackIds.getOrNull(it.id))
             } else {
@@ -1172,9 +1178,12 @@ class PlayerViewModel @JvmOverloads constructor(
         // never appear. On that engine a pick replaces what is on; the second subtitle is the
         // second line libmpv has always offered, and it stays there.
         if (isMedia3Engine) {
-            _selectedSubtitles.update { _ -> Pair(id, -1) }
+            // Tapping the track that is already on turns subtitles off, the way the mpv road below
+            // does, and the sheet's own «Off» row (-1) says the same thing plainly.
+            val next = if (id < 0 || id == _selectedSubtitles.value.first) -1 else id
+            _selectedSubtitles.update { _ -> Pair(next, -1) }
             publishCastSubtitle()
-            media3Engine()?.selectSubtitleTrack(engineSubtitleTrackIds.getOrNull(id))
+            media3Engine()?.selectSubtitleTrack(engineSubtitleTrackIds.getOrNull(next))
             return
         }
         val selectedSubs = selectedSubtitles.value
