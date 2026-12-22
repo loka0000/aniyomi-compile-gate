@@ -83,16 +83,18 @@ object SubtitleBurn {
      * takes it - without the query and without a segment that is only a signature - so both agree
      * on what the same file is.
      */
-    private fun key(subtitle: CastSubtitle): String {
+    private fun key(subtitle: CastSubtitle, levelPercent: Int): String {
         val address = PlayerBufferCache.keyOf(subtitle.videoUrl)
-        val raw = "$address|${subtitle.embeddedIndex}|${subtitle.filePath}"
+        // The level is part of the name: a copy made at 50% is not the copy for 100%, and reusing it
+        // would hand the set a file that is quiet at a level he has moved on from.
+        val raw = "$address|${subtitle.embeddedIndex}|${subtitle.filePath}|$levelPercent"
         val digest = MessageDigest.getInstance("SHA-1").digest(raw.toByteArray())
         return digest.joinToString("") { String.format(java.util.Locale.ROOT, "%02x", it) }.take(16)
     }
 
     /** The copy already made for this subtitle, or null. */
-    fun cachedFile(context: Context, subtitle: CastSubtitle): File? {
-        val file = File(dir(context), "${key(subtitle)}.mp4")
+    fun cachedFile(context: Context, subtitle: CastSubtitle, levelPercent: Int = 100): File? {
+        val file = File(dir(context), "${key(subtitle, levelPercent)}.mp4")
         return file.takeIf { it.length() > 0L }?.also {
             runCatching { it.setLastModified(System.currentTimeMillis()) }
         }
@@ -110,15 +112,17 @@ object SubtitleBurn {
         context: Context,
         subtitle: CastSubtitle,
         headers: Headers? = null,
+        levelPercent: Int = 100,
         onProgress: (Float) -> Unit = {},
     ): File? = withContext(Dispatchers.IO) {
         if (!subtitle.hasSomething) return@withContext null
-        cachedFile(context, subtitle)?.let { return@withContext it }
+        val level = levelPercent.coerceIn(1, 100)
+        cachedFile(context, subtitle, level)?.let { return@withContext it }
         // One burn at a time: a second one on a phone that is already encoding is what makes both
         // of them useless.
         if (!running.compareAndSet(false, true)) return@withContext null
-        val target = File(dir(context), "${key(subtitle)}.mp4")
-        val partial = File(dir(context), "${key(subtitle)}.part.mp4")
+        val target = File(dir(context), "${key(subtitle, level)}.mp4")
+        val partial = File(dir(context), "${key(subtitle, level)}.part.mp4")
         try {
             // Where ffmpeg is told to read the video. A content:// address - a video in the
             // downloads folder is one - is not something ffmpeg can open at all, so it is handed a
@@ -140,6 +144,10 @@ object SubtitleBurn {
                 // The picture has to be re-encoded for the subtitle to be in it; veryfast keeps that
                 // affordable on a phone that is also serving the stream.
                 addAll(listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "23"))
+                // The level he set is in the copy's own sound: the set is moved onto this file and
+                // off the stream this phone was making, so a copy without it would turn the sound
+                // back up under a bar that still says it is down.
+                if (level < 100) addAll(listOf("-af", "volume=${level / 100.0}"))
                 addAll(listOf("-c:a", "aac", "-b:a", AUDIO_BITRATE.toString()))
                 addAll(listOf("-movflags", "+faststart"))
                 add(partial.absolutePath)

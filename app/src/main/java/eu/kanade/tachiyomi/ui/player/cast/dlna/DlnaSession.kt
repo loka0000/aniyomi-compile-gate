@@ -147,6 +147,10 @@ class DlnaSession(
             relay?.setGain(startLevel)
             if (mimeType != HLS_MIME && startLiveGain(video, startLevel, startMs) == LiveSwitch.PLAYING) {
                 logcat(LogPriority.INFO) { "cast gain: the cast starts at $startLevel%" }
+                // The subtitle is asked for on this path too: a cast that starts at a level used to
+                // return here, before the burn below, so a subtitle he had picked was silently left
+                // out of a cast that otherwise worked.
+                carrySubtitle(video)
                 return true
             }
         }
@@ -175,15 +179,25 @@ class DlnaSession(
         // A set takes a link and nothing else, so a subtitle can only reach it burned into the
         // picture. That is a copy of its own, made while the episode plays, and the set is moved onto
         // it when it is ready; a burn that fails leaves the cast exactly as it is and says so.
-        if (Injekt.get<FeaturePreferences>().castSubtitles().get()) {
-            CastSubtitleSource.current
-                ?.takeIf { it.videoUrl == video.videoUrl && it.hasSomething }
-                ?.let { prepareBurnedCopy(it, video.headers) }
-        }
+        carrySubtitle(video)
         // A single file cannot be turned down as it goes, so a copy with the sound already lower in
         // it is made here. It starts now, while the episode plays, at the level the volume button
         // opens with: the wait is spent watching, not waiting on a press.
         return true
+    }
+
+    /**
+     * Asks for the copy the set needs to carry the subtitle it cannot read itself.
+     *
+     * A set takes a link and nothing else, so a subtitle reaches it burned into the picture. Nothing
+     * happens when the switch is off or nothing is selected, and a burn that fails leaves the cast
+     * exactly as it is.
+     */
+    private fun carrySubtitle(video: Video) {
+        if (!Injekt.get<FeaturePreferences>().castSubtitles().get()) return
+        CastSubtitleSource.current
+            ?.takeIf { it.videoUrl == video.videoUrl && it.hasSomething }
+            ?.let { prepareBurnedCopy(it, video.headers) }
     }
 
     /** Waits for the set to stop loading the link it was handed. */
@@ -666,7 +680,9 @@ class DlnaSession(
     private fun prepareBurnedCopy(subtitle: CastSubtitle, headers: Headers?) {
         copyJob?.cancel()
         copyJob = copyScope.launch {
-            val copy = SubtitleBurn.await(context, subtitle, headers)
+            // The level is handed to the burn, so the copy carries the sound he set as well as the
+            // subtitle: the set moves onto this file and off the stream this phone was making.
+            val copy = SubtitleBurn.await(context, subtitle, headers, DlnaAudioGain.percent)
             // A burn that fails leaves the cast exactly as it is. There was a note kept here for a
             // bar that never read it, in English; the cast already reports a failed start through
             // lastFailure, and a burn is not that, so nothing is claimed rather than claimed wrongly.
@@ -741,6 +757,10 @@ class DlnaSession(
             logcat(LogPriority.INFO) { "cast gain: the set did not play the copy, putting its link back" }
             restoreOriginalLink(position)
             gainFellBack = true
+        } else {
+            // The set is on the copy now, so a stream this phone was making for it is serving nobody:
+            // it was still encoding a segment every few seconds for a television that had moved on.
+            stopLiveGain()
         }
     }
 
