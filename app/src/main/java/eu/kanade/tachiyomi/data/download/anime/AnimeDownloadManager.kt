@@ -343,6 +343,8 @@ class AnimeDownloadManager(
     /** Tries a download the downloader gave up on again, from what is already on disk. */
     fun retryDownloads(downloads: List<AnimeDownload>) {
         downloader.retry(downloads)
+        // The rows are queued again by retry(); the worker is what actually runs them.
+        startDownloads()
     }
 
     /**

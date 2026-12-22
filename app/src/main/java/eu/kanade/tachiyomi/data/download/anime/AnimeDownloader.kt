@@ -280,7 +280,9 @@ class AnimeDownloader(
         failed.forEach { it.status = AnimeDownload.State.QUEUE }
         // Written down as queued, or the row comes back in ERROR the next time the app starts.
         store.update(failed)
-        if (isRunning) queueRevision.update { it + 1 } else start()
+        // Same rule as resumeAll: the caller starts the worker, this only moves the rows. Starting
+        // the job here left AnimeDownloadJob - the foreground service - unstarted.
+        if (isRunning) queueRevision.update { it + 1 }
     }
 
     /** Carries on with downloads that were paused by hand, from what is already on disk. */

@@ -258,9 +258,18 @@ class AnimeUpdatesScreenModel(
         screenModelScope.launch {
             when (action) {
                 EpisodeDownloadAction.START -> {
-                    downloadEpisodes(items)
-                    if (items.any { it.downloadStateProvider() == AnimeDownload.State.ERROR }) {
-                        downloadManager.startDownloads()
+                    // A row in ERROR cannot be brought back by START: it is still in the queue, so
+                    // queueing drops it, and start() skips ERROR on purpose - so the red row on this
+                    // screen did nothing at all, by tap or by long press. It takes the queue page's
+                    // retry, the same treatment the series page already got.
+                    val failed = items.filter { it.downloadStateProvider() == AnimeDownload.State.ERROR }
+                    val fresh = items.filter { it.downloadStateProvider() != AnimeDownload.State.ERROR }
+                    if (fresh.isNotEmpty()) downloadEpisodes(fresh)
+                    if (failed.isNotEmpty()) {
+                        val downloads = failed.mapNotNull {
+                            downloadManager.getQueuedDownloadOrNull(it.update.episodeId)
+                        }
+                        if (downloads.isNotEmpty()) downloadManager.retryDownloads(downloads)
                     }
                 }
                 EpisodeDownloadAction.START_NOW -> {
