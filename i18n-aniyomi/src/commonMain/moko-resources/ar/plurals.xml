@@ -105,12 +105,12 @@
         <item quantity="other">%d ثانية</item>
     </plurals>
     <plurals name="notification_episodes_multiple_and_more">
-        <item quantity="zero">الحلقات %1$s و 1 أخرى</item>
-        <item quantity="one">الحلقات %1$s و 1 أخرى</item>
-        <item quantity="two">الحلقات %1$s و حلقتين أخرى</item>
-        <item quantity="few">الحلقات %1$s و %2$d أخرى</item>
-        <item quantity="many">الحلقات %1$s و %2$d أخرى</item>
-        <item quantity="other">الحلقات %1$s و %2$d أخرى</item>
+        <item quantity="zero">الحلقات %1$s وحلقة واحدة أخرى</item>
+        <item quantity="one">الحلقات %1$s وحلقة واحدة أخرى</item>
+        <item quantity="two">الحلقات %1$s وحلقتان أخريان</item>
+        <item quantity="few">الحلقات %1$s و%2$d حلقات أخرى</item>
+        <item quantity="many">الحلقات %1$s و%2$d حلقة أخرى</item>
+        <item quantity="other">الحلقات %1$s و%2$d حلقة أخرى</item>
     </plurals>
     <plurals name="player_seek_seconds">
         <item quantity="zero">%1$d ثانية</item>
