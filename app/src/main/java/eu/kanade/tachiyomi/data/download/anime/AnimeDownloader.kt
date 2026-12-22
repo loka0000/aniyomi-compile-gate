@@ -168,12 +168,19 @@ class AnimeDownloader(
             return false
         }
 
-        // A download paused on purpose stays paused when the queue starts again: it waits for its
-        // own resume, not for the next start of everything.
+        // A row stopped on purpose is what starting everything carries on with: leaving it out made
+        // the queue page's own button find nothing to do, so "resume all" after "stop all" left the
+        // queue dead with the button still offering to stop it. A row the downloader gave up on is
+        // an error, not a pause, and starting everything again is not the way back for it: it would
+        // fail the same way. That is what the failed flag on stop() is for.
         val pending = queueState.value.filter {
-            it.status != AnimeDownload.State.DOWNLOADED && it.status != AnimeDownload.State.PAUSED
+            it.status != AnimeDownload.State.DOWNLOADED && it.status != AnimeDownload.State.ERROR
         }
+        val resumed = pending.filter { it.status == AnimeDownload.State.PAUSED }
         pending.forEach { if (it.status != AnimeDownload.State.QUEUE) it.status = AnimeDownload.State.QUEUE }
+        // The rows this start resumed are written down as queued, or they come back paused the next
+        // time the app starts. Nothing is written for the rows that were already queued.
+        if (resumed.isNotEmpty()) store.update(resumed)
 
         launchDownloaderJob()
 
