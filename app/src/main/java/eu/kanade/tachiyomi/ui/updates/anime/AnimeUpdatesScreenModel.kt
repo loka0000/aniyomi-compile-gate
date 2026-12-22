@@ -291,10 +291,12 @@ class AnimeUpdatesScreenModel(
                 }
                 EpisodeDownloadAction.DELETE -> {
                     if (downloadPreferences.confirmBeforeDeleteDownloads().get()) {
+                        // The selection stays while the dialog is up: it is what the dialog asks
+                        // about, and cancelling has to leave it as it was.
                         setDialog(Dialog.DeleteConfirmation(items))
-                    } else {
-                        deleteEpisodes(items)
+                        return@launch
                     }
+                    deleteEpisodes(items)
                 }
                 EpisodeDownloadAction.SHOW_QUALITIES -> {
                     val update = items.singleOrNull()?.update ?: return@launch
@@ -459,6 +461,13 @@ class AnimeUpdatesScreenModel(
 
     fun showConfirmDeleteEpisodes(updatesItem: List<AnimeUpdatesItem>) {
         setDialog(Dialog.DeleteConfirmation(updatesItem))
+    }
+
+    /** Deletes what the confirmation covered, and clears the selection it was asked about. */
+    fun confirmDeleteEpisodes(dialog: Dialog.DeleteConfirmation) {
+        setDialog(null)
+        toggleAllSelection(false)
+        deleteEpisodes(dialog.toDelete)
     }
 
     private fun showQualitiesDialog(update: AnimeUpdatesWithRelations) {

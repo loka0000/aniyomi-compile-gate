@@ -84,7 +84,7 @@ fun Screen.mangaUpdatesTab(
                 is MangaUpdatesScreenModel.Dialog.DeleteConfirmation -> {
                     UpdatesDeleteConfirmationDialog(
                         onDismissRequest = onDismissDialog,
-                        onConfirm = { screenModel.deleteChapters(dialog.toDelete) },
+                        onConfirm = { screenModel.confirmDeleteChapters(dialog) },
                         isManga = true,
                     )
                 }

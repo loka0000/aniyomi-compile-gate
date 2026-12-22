@@ -176,10 +176,12 @@ class MangaUpdatesScreenModel(
                 }
                 ChapterDownloadAction.DELETE -> {
                     if (downloadPreferences.confirmBeforeDeleteDownloads().get()) {
+                        // The selection stays while the dialog is up: it is what the dialog asks
+                        // about, and cancelling has to leave it as it was.
                         setDialog(Dialog.DeleteConfirmation(items))
-                    } else {
-                        deleteChapters(items)
+                        return@launch
                     }
+                    deleteChapters(items)
                 }
             }
             toggleAllSelection(false)
@@ -267,6 +269,13 @@ class MangaUpdatesScreenModel(
 
     fun showConfirmDeleteChapters(updatesItem: List<MangaUpdatesItem>) {
         setDialog(Dialog.DeleteConfirmation(updatesItem))
+    }
+
+    /** Deletes what the confirmation covered, and clears the selection it was asked about. */
+    fun confirmDeleteChapters(dialog: Dialog.DeleteConfirmation) {
+        setDialog(null)
+        toggleAllSelection(false)
+        deleteChapters(dialog.toDelete)
     }
 
     fun toggleSelection(

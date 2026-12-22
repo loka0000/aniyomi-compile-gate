@@ -112,7 +112,7 @@ fun Screen.animeUpdatesTab(
                 is AnimeUpdatesScreenModel.Dialog.DeleteConfirmation -> {
                     UpdatesDeleteConfirmationDialog(
                         onDismissRequest = onDismissDialog,
-                        onConfirm = { screenModel.deleteEpisodes(dialog.toDelete) },
+                        onConfirm = { screenModel.confirmDeleteEpisodes(dialog) },
                         isManga = false,
                     )
                 }
