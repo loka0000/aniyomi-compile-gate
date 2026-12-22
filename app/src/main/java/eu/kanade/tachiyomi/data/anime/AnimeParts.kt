@@ -233,7 +233,10 @@ object AnimeParts {
         // The first answer with any shape at all is drawn, even when every count in it is a blank:
         // a line with an ellipsis is still a line, and waiting for a fuller one left the block
         // empty beside a service that had already answered.
-        if (current.seasons.isEmpty()) return candidate.seasons.isNotEmpty()
+        // A partial answer with no seasons is still news: it says the read was cut. Returning only
+        // «has seasons» dropped that flag on the floor, so the parts block vanished with no marker
+        // and no retry - the marker needs lines and the retry needs partial.
+        if (current.seasons.isEmpty()) return candidate.seasons.isNotEmpty() || candidate.partial
         fun parts(answer: Answer) = answer.seasons.sumOf { season -> season.parts.size }
         fun counted(answer: Answer) = answer.seasons.sumOf { season -> season.parts.count { it.episodes != null } }
         // How much the answer says is the number of parts, not the number of parts that happen to
@@ -310,7 +313,10 @@ object AnimeParts {
         val answer = Answer(
             seasons = seasons,
             approximate = remoteId == null && seasons.isNotEmpty(),
-            partial = failures.isNotEmpty(),
+            // A read that threw is as cut as a read whose entries failed one by one: with
+            // failureAsNull = false the caller gets an empty answer either way, and without this
+            // the whole read was reported as a complete «nothing».
+            partial = failures.isNotEmpty() || read.isFailure,
         )
         // Only an answer worth having is kept. An empty one used to be kept as well, and then a
         // single slow or throttled lookup answered «nothing» for the next six hours: the guide
