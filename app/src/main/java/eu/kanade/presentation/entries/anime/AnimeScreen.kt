@@ -654,6 +654,8 @@ private fun AnimeScreenSmallImpl(
                         ExpandableAnimeDescription(
                             defaultExpandState = false,
                             description = state.anime.description,
+                            // Deliberately no tags on this page: he removed them himself and said
+                            // they are of no use to him. Not an oversight - do not restore them.
                             tagsProvider = { emptyList() },
                             onTagSearch = onTagSearch,
                             onCopyTagToClipboard = onCopyTagToClipboard,
@@ -1089,6 +1091,8 @@ fun AnimeScreenLargeImpl(
                             ExpandableAnimeDescription(
                                 defaultExpandState = false,
                                 description = state.anime.description,
+                                // Deliberately no tags on this page: he removed them himself and
+                                // said they are of no use to him. Do not restore them.
                                 tagsProvider = { emptyList() },
                                 onTagSearch = onTagSearch,
                                 onCopyTagToClipboard = onCopyTagToClipboard,
