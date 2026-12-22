@@ -169,7 +169,11 @@ object AnimeParts {
         // A series linked nowhere is looked up by its own name, which is the same guess the strip
         // has always made: there is nothing to run beside it.
         if (services.isEmpty()) {
-            val only = seasons("anilist", null, title)
+            // The same deadline the linked services get below. This path had none at all, and the
+            // chain AniList is walked through reads its neighbours one request at a time, so an
+            // untracked series' strip could hang on it with nothing bounding the wait.
+            val only = withTimeoutOrNull(deadlineMs) { seasons("anilist", null, title) }
+                ?: Answer(emptyList())
             onAnswer?.invoke(only)
             return only
         }
