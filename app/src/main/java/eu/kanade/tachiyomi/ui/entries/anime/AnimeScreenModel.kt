@@ -180,6 +180,12 @@ class AnimeScreenModel(
     private val processedEpisodes: List<EpisodeList.Item>?
         get() = successState?.processedEpisodes
 
+    // The crossing is deliberate, and it is the same one the manga screen makes: the start slot is
+    // the right swipe (me.saket.swipe reveals startActions on a right swipe) and the right swipe's
+    // row is the one titled "Episode on swipe to right", which the settings screen binds to
+    // swipeEpisodeEndAction(). The two accessors store under each other's keys, which is what makes
+    // this look like a mistake - but the titles are the user's contract, not the key names. See
+    // MangaScreenModel's chapterSwipeStartAction for the same two lines.
     val episodeSwipeStartAction = libraryPreferences.swipeEpisodeEndAction().get()
     val episodeSwipeEndAction = libraryPreferences.swipeEpisodeStartAction().get()
     var autoTrackState = trackPreferences.autoUpdateTrackOnMarkRead().get()
