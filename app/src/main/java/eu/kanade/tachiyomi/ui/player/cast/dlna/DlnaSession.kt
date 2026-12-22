@@ -328,6 +328,19 @@ class DlnaSession(
         return published
     }
 
+    /** True while the set is playing a stream this phone is making as it plays. */
+    val liveStream: Boolean get() = liveGain != null
+
+    /**
+     * What the set itself is doing, from the cast's own poll.
+     *
+     * A pause pressed on the television's remote never comes through this app's play/pause, so the
+     * stream being made kept encoding at real time for the whole pause: this is how it hears it.
+     */
+    fun notePlaying(playing: Boolean) {
+        liveGain?.paused = !playing
+    }
+
     suspend fun play(): Boolean = renderer.play().also { started ->
         // A stream this phone is making produces only while the set is playing.
         if (started) liveGain?.paused = false
@@ -729,7 +742,13 @@ class DlnaSession(
         } finally {
             switching = false
         }
-        if (playing) return LiveSwitch.PLAYING
+        if (playing) {
+            // The set is playing the stream this phone made, at the level: whatever an earlier
+            // attempt ended in, the level is being applied now and the bar must not keep saying it
+            // cannot be - which sent him to the television's own volume and left him with both.
+            gainFellBack = false
+            return LiveSwitch.PLAYING
+        }
         logcat(LogPriority.INFO) { "cast gain: the set did not play the stream, putting its link back" }
         // Put back before the stream is stopped: the link is what the set is being moved off.
         val restored = restoreOriginalLink(position)
@@ -863,6 +882,8 @@ class DlnaSession(
             // The set is on the copy now, so a stream this phone was making for it is serving nobody:
             // it was still encoding a segment every few seconds for a television that had moved on.
             stopLiveGain()
+            // A copy is the level applied: an earlier refusal is not this cast's answer any more.
+            gainFellBack = false
         }
     }
 
