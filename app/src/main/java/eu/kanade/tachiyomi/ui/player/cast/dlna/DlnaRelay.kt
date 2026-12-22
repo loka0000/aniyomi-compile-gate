@@ -381,8 +381,15 @@ class DlnaRelay(
             .lineSequence()
             .joinToString("\n") { line ->
                 val trimmed = line.trim()
-                if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                if (trimmed.isEmpty()) {
                     line
+                } else if (trimmed.startsWith("#")) {
+                    // A tag can carry a link of its own: EXT-X-MAP names the init segment of an fMP4
+                    // playlist and EXT-X-KEY names its key. Those were passed through untouched, so
+                    // they resolved against this relay and answered 404 - an fMP4 playlist played
+                    // nothing at all, and the television sat on a black screen. They are published
+                    // and pointed back here, the same way the segments are.
+                    rewriteTag(trimmed, baseUrl, headers)
                 } else {
                     val absolute = runCatching { URL(URL(baseUrl), trimmed).toString() }.getOrNull()
                     if (absolute != null) {
@@ -406,6 +413,24 @@ class DlnaRelay(
             }
         if (segments > 0) DlnaAudioGain.noteSegments(allTransportStream)
         return rewritten
+    }
+
+    /**
+     * Points the URI= attribute of a playlist tag back at this relay, when it carries one.
+     *
+     * A tag with no URI is returned as it came; so is one whose link cannot be published, so the
+     * playlist keeps a line rather than gaining the word "null".
+     */
+    private fun rewriteTag(line: String, baseUrl: String, headers: Headers?): String {
+        val key = "URI=\""
+        val start = line.indexOf(key)
+        if (start < 0) return line
+        val end = line.indexOf('"', start + key.length)
+        if (end < 0) return line
+        val uri = line.substring(start + key.length, end)
+        val absolute = runCatching { URL(URL(baseUrl), uri).toString() }.getOrNull() ?: return line
+        val published = publish(absolute, headers) ?: return line
+        return line.substring(0, start + key.length) + published + line.substring(end)
     }
 
     /** Closes the upstream answer when the TV is done with the stream. */
