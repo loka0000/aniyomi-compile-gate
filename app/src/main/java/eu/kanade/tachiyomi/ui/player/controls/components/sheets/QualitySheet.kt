@@ -451,7 +451,12 @@ fun HosterTrack(
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        VisibilityButton(name = hoster.name, kind = Visibility.SERVERS)
+        // The downloaded episode's own row carries the constant name the app uses for "no server",
+        // so an eye here wrote a global rule that hid the downloaded episode of every series - the
+        // same defect the quality row below no longer has.
+        if (hoster.name != stringResource(AYMR.strings.no_hoster_list)) {
+            VisibilityButton(name = hoster.name, kind = Visibility.SERVERS)
+        }
         Text(
             text = hoster.name,
             fontStyle = if (selected) FontStyle.Italic else FontStyle.Normal,
