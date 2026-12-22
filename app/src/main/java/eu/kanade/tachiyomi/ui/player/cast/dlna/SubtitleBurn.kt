@@ -19,8 +19,9 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * A set is handed a link and nothing else: DLNA has no sidecar subtitle it would read, so the only
  * way a subtitle reaches the screen is inside the picture. [embeddedIndex] is the subtitle track of
- * the file itself, [filePath] a subtitle file the player already opened, and both are null when the
- * player has no subtitle selected at all.
+ * the file itself, counted from zero among the file's subtitle streams - not the player's own track
+ * id, which is mpv's on libmpv and an index only on Media3 - [filePath] a subtitle file the player
+ * already opened, and both are null when the player has no subtitle selected at all.
  */
 data class CastSubtitle(
     val videoUrl: String,
