@@ -1277,6 +1277,11 @@ object CastController : SessionManagerListener<CastSession> {
                     }
                 }
                 if (state != null) lastDlnaPlaying = state == "PLAYING"
+                // The set's own length when it reports one, and the length the phone knows
+                // otherwise: a live playlist carries none, and with 0 here the bar sat at 0:00, the
+                // scrubber was dead, the end of the episode was never reached and a set that
+                // stopped near it was treated as a set that had gone.
+                val knownDuration = lastDlnaDuration.takeIf { it > 0L } ?: current.durationMs
 
                 // A set stopped by its own remote answers STOPPED, and nothing here asked for it: a
                 // pause answers PAUSED, and a set being moved onto another link is left alone above.
@@ -1288,8 +1293,8 @@ object CastController : SessionManagerListener<CastSession> {
                 stopped = if (!switching && state == "STOPPED") stopped + 1 else 0
                 if (stopped >= DLNA_STOPPED_LIMIT) {
                     stopped = 0
-                    val atTheEnd = lastDlnaDuration > 0L &&
-                        lastDlnaPosition >= lastDlnaDuration - END_TOLERANCE_MS
+                    val atTheEnd = knownDuration > 0L &&
+                        lastDlnaPosition >= knownDuration - END_TOLERANCE_MS
                     if (!atTheEnd) {
                         // The cast is over on the television: nothing here asked it to stop and it
                         // is not the end of the episode. The session ends with it, so the bar and the
@@ -1335,7 +1340,7 @@ object CastController : SessionManagerListener<CastSession> {
                     session = session,
                     current = current,
                     positionMs = lastDlnaPosition,
-                    durationMs = lastDlnaDuration,
+                    durationMs = knownDuration,
                     playing = lastDlnaPlaying,
                     volume = volume,
                     muted = muted,
@@ -1344,8 +1349,8 @@ object CastController : SessionManagerListener<CastSession> {
                     lost = lost,
                 )
                 if (answered) {
-                    saveProgressIfDue(current, lastDlnaPosition, lastDlnaDuration)
-                    checkEnd(lastDlnaPosition, lastDlnaDuration, finished = false)
+                    saveProgressIfDue(current, lastDlnaPosition, knownDuration)
+                    checkEnd(lastDlnaPosition, knownDuration, finished = false)
                 }
                 tick++
                 delay(DLNA_POLL_MS)
