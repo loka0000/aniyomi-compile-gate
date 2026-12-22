@@ -9,6 +9,8 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.PowerManager
+import eu.kanade.tachiyomi.data.cloudflare.AutoCloudflareInterceptor
+import eu.kanade.tachiyomi.network.NetworkHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -391,6 +393,21 @@ object ProgressiveAudioGain {
     }.getOrNull()
 
     /**
+     * The client this copy is fetched with: the app's own, so it carries the cookie jar, the user
+     * agent and the challenge handling the source's own requests get.
+     *
+     * It used to be a bare OkHttpClient, which is why a source behind a challenge answered 403 here
+     * while the player's own request for the same link succeeded: the copy failed, and the level
+     * fell back to the set's own volume for exactly the sources that need it most. Nothing in the
+     * Cloudflare feature is changed by this - the interceptor is only added to this one client.
+     */
+    private val copyClient: OkHttpClient by lazy {
+        Injekt.get<NetworkHelper>().client.newBuilder()
+            .addInterceptor(AutoCloudflareInterceptor())
+            .build()
+    }
+
+    /**
      * Pulls the whole file down, which is what both the extractor and the muxer need: neither can
      * index a stream. The first half of the bar is this, the second half is the rebuild.
      */
@@ -400,7 +417,7 @@ object ProgressiveAudioGain {
             .header("Accept-Encoding", "identity")
             .apply { headers?.let { this.headers(it) } }
             .build()
-        val client = OkHttpClient.Builder().build()
+        val client = copyClient()
         runCatching {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
