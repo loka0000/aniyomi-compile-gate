@@ -67,13 +67,14 @@ class NotificationReceiver : BroadcastReceiver() {
                 context,
                 intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1),
             )
-            // Resume the download service
+            // Resume the download service. Manga's start() carries every paused row on, so it is
+            // the same call; anime's start() deliberately leaves them, and this button says Resume.
             ACTION_RESUME_DOWNLOADS -> mangaDownloadManager.startDownloads()
             // Pause the download service
             ACTION_PAUSE_DOWNLOADS -> mangaDownloadManager.pauseDownloads()
             // Clear the download queue
             ACTION_CLEAR_DOWNLOADS -> mangaDownloadManager.clearQueue()
-            ACTION_RESUME_ANIME_DOWNLOADS -> animeDownloadManager.startDownloads()
+            ACTION_RESUME_ANIME_DOWNLOADS -> animeDownloadManager.resumeAllDownloads()
             // Pause the download service
             ACTION_PAUSE_ANIME_DOWNLOADS -> animeDownloadManager.pauseDownloads()
             // Clear the download queue

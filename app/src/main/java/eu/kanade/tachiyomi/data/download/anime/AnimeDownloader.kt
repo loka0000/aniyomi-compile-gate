@@ -199,6 +199,10 @@ class AnimeDownloader(
         if (paused.isEmpty()) return
         paused.forEach { it.status = AnimeDownload.State.QUEUE }
         store.update(paused)
+        // A running downloader looks at the queue through queueRevision: without this bump the rows
+        // went back to QUEUE and nothing picked them up until some other change to the queue. And a
+        // downloader that is not running has to be started, exactly as [resume] does for one row.
+        if (isRunning) queueRevision.update { it + 1 } else start()
     }
 
     /**

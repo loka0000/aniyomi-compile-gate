@@ -207,8 +207,15 @@ class AnimeDownloadQueueScreenModel(
     fun getDownloadStatusFlow() = downloadManager.statusFlow()
     fun getDownloadProgressFlow() = downloadManager.progressFlow()
 
+    /**
+     * The page's play button: start what is waiting, and carry on what he paused.
+     *
+     * `startDownloads()` alone leaves a row paused by hand alone - that is what it is for - so after
+     * the downloader stopped with rows paused, the page's own button did nothing at all. The button
+     * reads «Continue» in exactly that state.
+     */
     fun startDownloads() {
-        downloadManager.startDownloads()
+        downloadManager.resumeAllDownloads()
     }
 
     fun pauseDownloads() {
