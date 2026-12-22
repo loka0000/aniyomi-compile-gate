@@ -60,6 +60,9 @@ object LiveCastGain {
 
     private const val VIDEO_BUFFER_SIZE = 2 * 1024 * 1024
 
+    /** How long the sound may wait for an encoder input buffer before the stream gives up. */
+    private const val FEED_STALL_MS = 10_000L
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** One live stream: the folder of segments that grows as it is played, and the job filling it. */
@@ -83,7 +86,17 @@ object LiveCastGain {
 
         internal var job: Job? = null
 
+        /**
+         * Set the moment the cast is stopped.
+         *
+         * `job.cancel()` alone does nothing here: the work inside is blocking codec and muxer calls
+         * with no suspension point to be cancelled at, so the flag is what the loops check.
+         */
+        @Volatile
+        var stopped = false
+
         fun stop() {
+            stopped = true
             job?.cancel()
         }
 
@@ -168,7 +181,7 @@ object LiveCastGain {
 
         val baseUs = video.sampleTime.takeIf { it >= 0L } ?: startUs
 
-        val sound = Sound(audioFormat, level)
+        val sound = Sound(audioFormat, level) { live.stopped }
         val encoderFormat = sound.start(audio)
 
         val info = MediaCodec.BufferInfo()
@@ -217,6 +230,9 @@ object LiveCastGain {
 
         try {
             while (!pictureDone || !soundDone) {
+                // A cast stopped from the bar has nothing to write anywhere: the loops here are
+                // blocking codec calls, so this flag is the only way out of them.
+                if (live.stopped) throw kotlinx.coroutines.CancellationException("the cast was stopped")
                 // The picture is written whenever it is not more than a lead ahead of the sound, so
                 // the two stay interleaved and the set keeps them in step.
                 val pictureFirst =
@@ -321,6 +337,8 @@ object LiveCastGain {
     private class Sound(
         private val format: MediaFormat,
         level: Int,
+        /** True once the cast has been stopped, so a blocked loop can give up. */
+        private val isStopped: () -> Boolean = { false },
     ) {
         private val gain = level.coerceIn(1, 100) / 100f
         private var decoder: MediaCodec? = null
@@ -367,6 +385,7 @@ object LiveCastGain {
             // A few frames of sound are run through before the muxer starts, so its own format is
             // known: it is the encoder that decides the sample rate and the profile of the output.
             while (true) {
+                if (isStopped()) throw kotlinx.coroutines.CancellationException("the cast was stopped")
                 pumpDecoder(extractor)
                 val index = encode.dequeueOutputBuffer(info, CODEC_TIMEOUT_US)
                 if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
@@ -436,6 +455,19 @@ object LiveCastGain {
 
         /** Moves the sound forward and hands finished samples over. False when there is no more. */
         fun pump(baseUs: Long, write: (ByteArray, MediaCodec.BufferInfo) -> Unit): Boolean {
+            // What was drained while waiting for an input buffer is written here, in order, before
+            // anything newer: the samples are the same ones the encoder would have handed over.
+            while (drained.isNotEmpty()) {
+                val (sample, queued) = drained.removeFirst()
+                val pts = (queued.presentationTimeUs - baseUs).coerceAtLeast(lastWrittenUs + 1)
+                lastWrittenUs = pts
+                write(
+                    sample,
+                    MediaCodec.BufferInfo().apply {
+                        set(0, sample.size, pts, queued.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME)
+                    },
+                )
+            }
             val extractor = source ?: return false
             pumpDecoder(extractor)
             val encode = encoder ?: return false
@@ -502,16 +534,67 @@ object LiveCastGain {
             }
         }
 
-        /** Hands PCM to the encoder, waiting for a buffer when the codec is busy. */
+        /**
+         * Encoder output taken while waiting for an input buffer, waiting to be written.
+         *
+         * The muxer is only written from [pump], so what is drained here is queued and written at
+         * the top of the next [pump]: the point of draining is to free an input buffer, not to write.
+         */
+        private val drained = ArrayDeque<Pair<ByteArray, MediaCodec.BufferInfo>>()
+
+        /** Takes whatever the encoder has finished, so its buffers can be used again. */
+        private fun drainEncoder() {
+            val encode = encoder ?: return
+            var index = encode.dequeueOutputBuffer(info, 0)
+            while (index >= 0) {
+                val buffer = encode.getOutputBuffer(index)
+                if (buffer != null && info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                    val sample = ByteArray(info.size)
+                    buffer.position(info.offset)
+                    buffer.limit(info.offset + info.size)
+                    buffer.get(sample)
+                    drained.addLast(
+                        sample to MediaCodec.BufferInfo().apply {
+                            set(0, sample.size, info.presentationTimeUs, info.flags)
+                        },
+                    )
+                }
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+                encode.releaseOutputBuffer(index, false)
+                index = encode.dequeueOutputBuffer(info, 0)
+            }
+        }
+
+        /**
+         * Hands PCM to the encoder, waiting for a buffer when the codec is busy.
+         *
+         * The wait drains the encoder's own output, the way [feedEncoderWith] does for the copy path
+         * and for the same reason: an encoder whose output buffers are all full cannot free an input
+         * buffer, so waiting without draining is a stall that never ends. It also gives up: a stall
+         * that outlasts [FEED_STALL_MS] or a cast that has been stopped ends the stream instead of
+         * holding the codec and a core for the rest of the episode.
+         */
         private fun feed(samples: ByteArray, presentationTimeUs: Long) {
             val encode = encoder ?: return
             var offset = 0
+            var waitingSince = 0L
             while (offset < samples.size) {
+                if (isStopped()) throw kotlinx.coroutines.CancellationException("the cast was stopped")
                 val input = encode.dequeueInputBuffer(CODEC_TIMEOUT_US)
-                if (input < 0) continue
+                if (input < 0) {
+                    drainEncoder()
+                    val now = System.currentTimeMillis()
+                    if (waitingSince == 0L) waitingSince = now
+                    if (now - waitingSince > FEED_STALL_MS) {
+                        error("the encoder stopped taking sound")
+                    }
+                    continue
+                }
+                waitingSince = 0L
                 val buffer = encode.getInputBuffer(input) ?: return
                 buffer.clear()
                 val size = minOf(buffer.remaining(), samples.size - offset)
+                if (size <= 0) return
                 buffer.put(samples, offset, size)
                 encode.queueInputBuffer(input, 0, size, presentationTimeUs, 0)
                 offset += size
