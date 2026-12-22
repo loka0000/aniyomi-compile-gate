@@ -183,6 +183,14 @@ object SettingsFeaturesScreen : SearchableSettings {
                         title = stringResource(AYMR.strings.pref_features_auto_delete_title),
                         subtitle = stringResource(AYMR.strings.pref_features_auto_delete_summary),
                     ),
+                    // The same preference as the switch in Downloads: this is where he looks for
+                    // what happens to a file after watching, so the guard on that deletion lives
+                    // here too and both switches read and write the one key.
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = downloadPreferences.confirmBeforeDeleteDownloads(),
+                        title = stringResource(AYMR.strings.pref_confirm_before_delete_downloads),
+                        subtitle = stringResource(AYMR.strings.pref_confirm_before_delete_downloads_summary),
+                    ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = features.socialDownloads(),
                         title = stringResource(AYMR.strings.pref_features_social_title),
