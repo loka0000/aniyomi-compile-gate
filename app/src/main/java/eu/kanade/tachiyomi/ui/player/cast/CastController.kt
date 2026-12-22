@@ -42,6 +42,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -1091,23 +1092,34 @@ object CastController : SessionManagerListener<CastSession> {
 
         val session = DlnaSession(context, device, Injekt.get<NetworkHelper>().client)
         CastStatusHolder.connecting.value = device.friendlyName
-        val started = withContext(Dispatchers.IO) {
-            runCatching {
-                session.start(newItem.video, newItem.animeTitle, newItem.positionMs)
-            }.getOrDefault(false)
+        // The picker is cancelled by tapping outside it, which cancels this call in the middle of
+        // the connect. The line and the session were cleared after the await, so that tap left the
+        // "connecting" bar on screen for good and a session that was never closed.
+        var handedOver = false
+        try {
+            val started = withContext(Dispatchers.IO) {
+                runCatching {
+                    session.start(newItem.video, newItem.animeTitle, newItem.positionMs)
+                }.getOrDefault(false)
+            }
+            if (!started) {
+                // The set's own refusal is what says whether it could not read the file, could not
+                // decode it, or would not take the link at all.
+                return Result.failure(CastRefusedException(dlnaRefusal(session)))
+            }
+            dlnaSession = session
+            rememberCast(newItem, castQueue, fromPlayer)
+            startDlnaPolling()
+            handedOver = true
+            return Result.success(Unit)
+        } finally {
+            if (!handedOver) {
+                CastStatusHolder.connecting.value = null
+                // Closing talks to the set, and a cancelled coroutine would stop at the first
+                // suspension: the cleanup has to run to the end even so.
+                withContext(NonCancellable) { runCatching { session.close() } }
+            }
         }
-        CastStatusHolder.connecting.value = null
-        if (!started) {
-            // The set's own refusal is what says whether it could not read the file, could not
-            // decode it, or would not take the link at all.
-            val refusal = dlnaRefusal(session)
-            session.close()
-            return Result.failure(CastRefusedException(refusal))
-        }
-        dlnaSession = session
-        rememberCast(newItem, castQueue, fromPlayer)
-        startDlnaPolling()
-        return Result.success(Unit)
     }
 
     /** Sends [newItem] to whatever TV is connected already, Google Cast or DLNA. */
