@@ -144,6 +144,18 @@ object LiveCastGain {
                 finishedAtMs > 0L &&
                 System.currentTimeMillis() - finishedAtMs >= LEAD_MS
 
+        /**
+         * Stops the stream: the flag the loops check, and the job.
+         *
+         * This is the action, not the answer to whether the episode ended ([settled]). The flag it
+         * sets is what run(), Sound.start() and feed() read, so it is the only way a cast stopped
+         * from the bar ends the producer at all.
+         */
+        fun stop() {
+            stopped = true
+            job?.cancel()
+        }
+
         fun segment(index: Int): File = File(dir, "seg$index.mp4")
     }
 
