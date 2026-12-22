@@ -124,7 +124,11 @@ private fun CastConnectingBar(deviceName: String, pinned: Boolean, modifier: Mod
             )
             // A pick that was cancelled leaves this line on screen with nothing behind it, so it
             // can be taken away by hand as well as by itself.
-            CastBarIcon(icon = Icons.Default.Close, onClick = { CastController.clearConnecting() })
+            CastBarIcon(
+                icon = Icons.Default.Close,
+                label = stringResource(AYMR.strings.cast_bar_dismiss),
+                onClick = { CastController.clearConnecting() },
+            )
         }
     }
 }
@@ -400,6 +404,7 @@ private fun CastBarContent(
                             // of what the row did.
                             CastBarIcon(
                                 icon = Icons.Default.SkipPrevious,
+                                label = stringResource(AYMR.strings.pref_cast_previous),
                                 onClick = { CastController.previousEpisode() },
                             )
                             CastBarButton(text = backMinuteLabel) {
@@ -411,6 +416,11 @@ private fun CastBarContent(
                             Spacer(Modifier.weight(1f))
                             CastBarIcon(
                                 icon = if (info.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                label = if (info.playing) {
+                                    stringResource(AYMR.strings.cast_bar_pause)
+                                } else {
+                                    stringResource(AYMR.strings.cast_bar_play)
+                                },
                                 onClick = { if (info.playing) CastController.pause() else CastController.resume() },
                             )
                             Spacer(Modifier.weight(1f))
@@ -422,9 +432,14 @@ private fun CastBarContent(
                             }
                             CastBarIcon(
                                 icon = Icons.Default.SkipNext,
+                                label = stringResource(AYMR.strings.pref_cast_next),
                                 onClick = { CastController.nextEpisode() },
                             )
-                            CastBarIcon(icon = Icons.Default.Close, onClick = { CastController.stop() })
+                            CastBarIcon(
+                                icon = Icons.Default.Close,
+                                label = stringResource(AYMR.strings.pref_cast_unlink),
+                                onClick = { CastController.stop() },
+                            )
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -436,11 +451,17 @@ private fun CastBarContent(
                             VolumeIcon(
                                 icon = if (commandedMute) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
                                 enabled = true,
+                                label = if (commandedMute) {
+                                    stringResource(AYMR.strings.cast_bar_unmute)
+                                } else {
+                                    stringResource(AYMR.strings.cast_bar_mute)
+                                },
                                 onClick = { toggleMute() },
                             )
                             VolumeIcon(
                                 icon = Icons.Default.VolumeDown,
                                 enabled = true,
+                                label = stringResource(AYMR.strings.pref_cast_volume_down),
                                 onClick = { stepVolume(-1) },
                             )
                             Slider(
@@ -457,6 +478,7 @@ private fun CastBarContent(
                             VolumeIcon(
                                 icon = Icons.Default.VolumeUp,
                                 enabled = true,
+                                label = stringResource(AYMR.strings.pref_cast_volume_up),
                                 onClick = { stepVolume(1) },
                             )
                         }
@@ -565,10 +587,12 @@ private fun CastBarButton(text: String, active: Boolean = false, onClick: () -> 
 }
 
 @Composable
-private fun CastBarIcon(icon: ImageVector, onClick: () -> Unit) {
+private fun CastBarIcon(icon: ImageVector, label: String? = null, onClick: () -> Unit) {
     Icon(
         imageVector = icon,
-        contentDescription = null,
+        // A button drawn as an icon is nothing to a screen reader without a name, and every one of
+        // these was unnamed.
+        contentDescription = label,
         tint = Color.White,
         modifier = Modifier
             .size(28.dp)
@@ -585,10 +609,10 @@ private fun CastBarIcon(icon: ImageVector, onClick: () -> Unit) {
  * button that is not there at all.
  */
 @Composable
-private fun VolumeIcon(icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
+private fun VolumeIcon(icon: ImageVector, enabled: Boolean, label: String? = null, onClick: () -> Unit) {
     Icon(
         imageVector = icon,
-        contentDescription = null,
+        contentDescription = label,
         tint = Color.White,
         modifier = Modifier
             .size(28.dp)

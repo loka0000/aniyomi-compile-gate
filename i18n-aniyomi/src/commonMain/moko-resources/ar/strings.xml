@@ -622,6 +622,11 @@
     <string name="cast_bar_expand">افتح أدوات الكاست</string>
     <string name="cast_bar_connecting">بيتوصل بـ%1$s…</string>
     <string name="cast_bar_connecting_unknown">بيتوصل بالتلفزيون…</string>
+    <string name="cast_bar_play">تشغيل على التلفزيون</string>
+    <string name="cast_bar_pause">إيقاف مؤقت على التلفزيون</string>
+    <string name="cast_bar_mute">كتم صوت التلفزيون</string>
+    <string name="cast_bar_unmute">إلغاء كتم صوت التلفزيون</string>
+    <string name="cast_bar_dismiss">إلغاء الاتصال</string>
     <string name="cast_bar_seek_back_10">−10 ث</string>
     <string name="cast_bar_seek_forward_10">+10 ث</string>
     <string name="cast_bar_seek_back_minute">−1 د</string>

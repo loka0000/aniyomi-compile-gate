@@ -778,6 +778,11 @@
     <string name="cast_bar_expand">Show cast controls</string>
     <string name="cast_bar_connecting">Connecting to %1$s…</string>
     <string name="cast_bar_connecting_unknown">Connecting to the TV…</string>
+    <string name="cast_bar_play">Play on the TV</string>
+    <string name="cast_bar_pause">Pause on the TV</string>
+    <string name="cast_bar_mute">Mute the TV</string>
+    <string name="cast_bar_unmute">Unmute the TV</string>
+    <string name="cast_bar_dismiss">Cancel connecting</string>
     <string name="cast_bar_seek_back_10">−10s</string>
     <string name="cast_bar_seek_forward_10">+10s</string>
     <string name="cast_bar_seek_back_minute">−1m</string>
