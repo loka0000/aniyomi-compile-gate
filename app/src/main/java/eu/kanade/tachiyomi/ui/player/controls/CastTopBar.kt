@@ -11,6 +11,12 @@ data class CastStatus(
     val durationMs: Long,
     val playing: Boolean,
     val volume: Float,
+    /**
+     * Whether there is a queue to move through. The queue belongs to the player that started the
+     * cast and is dropped when that player closes, and the bar's next and previous then did nothing
+     * at all while still looking pressable.
+     */
+    val canSwitch: Boolean = false,
     /** The set's own mute, so silence is shown as silence and not as a volume of zero. */
     val muted: Boolean = false,
     /**

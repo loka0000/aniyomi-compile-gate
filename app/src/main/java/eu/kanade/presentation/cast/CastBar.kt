@@ -405,6 +405,7 @@ private fun CastBarContent(
                             CastBarIcon(
                                 icon = Icons.Default.SkipPrevious,
                                 label = stringResource(AYMR.strings.pref_cast_previous),
+                                enabled = info.canSwitch,
                                 onClick = { CastController.previousEpisode() },
                             )
                             CastBarButton(text = backMinuteLabel) {
@@ -433,6 +434,7 @@ private fun CastBarContent(
                             CastBarIcon(
                                 icon = Icons.Default.SkipNext,
                                 label = stringResource(AYMR.strings.pref_cast_next),
+                                enabled = info.canSwitch,
                                 onClick = { CastController.nextEpisode() },
                             )
                             CastBarIcon(
@@ -593,16 +595,24 @@ private fun CastBarButton(text: String, active: Boolean = false, onClick: () -> 
 }
 
 @Composable
-private fun CastBarIcon(icon: ImageVector, label: String? = null, onClick: () -> Unit) {
+private fun CastBarIcon(
+    icon: ImageVector,
+    label: String? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
     Icon(
         imageVector = icon,
         // A button drawn as an icon is nothing to a screen reader without a name, and every one of
         // these was unnamed.
         contentDescription = label,
-        tint = Color.White,
+        // A button that cannot do anything is drawn faded rather than looking pressable: the bar's
+        // next and previous have no queue to move through once the player that started the cast is
+        // closed.
+        tint = if (enabled) Color.White else Color.White.copy(alpha = 0.4f),
         modifier = Modifier
             .size(28.dp)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(2.dp),
     )
 }
