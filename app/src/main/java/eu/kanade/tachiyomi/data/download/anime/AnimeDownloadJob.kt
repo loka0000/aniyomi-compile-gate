@@ -96,11 +96,22 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
         return Result.success()
     }
 
+    /** Set the first time the schedule holds the queue, so the warning is posted once. */
+    private var holdAnnounced = false
+
     /** Whether the charger and the night window, when asked for, allow a download right now. */
     private fun scheduleMet(): Boolean = DownloadSchedule.met(
         applicationContext,
         downloadPreferences,
-    ) { why -> downloadManager.downloaderStop(why) }
+    ) { why ->
+        // The gate is asked once a minute while the queue waits, and telling the downloader to stop
+        // on every poll re-posted the same warning all night and rewrote the store each time. The
+        // first hold is announced; after it the queue is already stopped and says so.
+        if (!holdAnnounced) {
+            holdAnnounced = true
+            downloadManager.downloaderStop(why)
+        }
+    }
 
     private fun checkNetworkState(state: NetworkState, requireWifi: Boolean): Boolean {
         return if (state.isOnline) {
