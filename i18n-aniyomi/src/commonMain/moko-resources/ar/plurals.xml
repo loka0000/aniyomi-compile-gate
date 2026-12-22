@@ -168,4 +168,20 @@
         <item quantity="many">تعليم %1$d فصل كمقروء هيمسح ملفاتهم المحمّلة.</item>
         <item quantity="other">تعليم %1$d فصل كمقروء هيمسح ملفاتهم المحمّلة.</item>
     </plurals>
+    <plurals name="season_download_started">
+        <item quantity="zero">مفيش حلقات بتتنزّل من الموسم ده.</item>
+        <item quantity="one">بتنزّل حلقة واحدة من الموسم ده.</item>
+        <item quantity="two">بيتنزّل حلقتين من الموسم ده.</item>
+        <item quantity="few">بيتنزّل %1$d حلقات من الموسم ده.</item>
+        <item quantity="many">بيتنزّل %1$d حلقة من الموسم ده.</item>
+        <item quantity="other">بيتنزّل %1$d حلقة من الموسم ده.</item>
+    </plurals>
+    <plurals name="season_marked_seen">
+        <item quantity="zero">مفيش حلقات اتعلّمت مشاهَد.</item>
+        <item quantity="one">حلقة واحدة اتعلّمت مشاهَد.</item>
+        <item quantity="two">حلقتين اتعلّموا مشاهَد.</item>
+        <item quantity="few">%1$d حلقات اتعلّموا مشاهَد.</item>
+        <item quantity="many">%1$d حلقة اتعلّمت مشاهَد.</item>
+        <item quantity="other">%1$d حلقة اتعلّمت مشاهَد.</item>
+    </plurals>
 </resources>

@@ -84,4 +84,12 @@
         <item quantity="one">Marking %1$d chapter as read also deletes its downloaded file.</item>
         <item quantity="other">Marking %1$d chapters as read also deletes their downloaded files.</item>
     </plurals>
+    <plurals name="season_download_started">
+        <item quantity="one">Downloading %1$d episode of this season</item>
+        <item quantity="other">Downloading %1$d episodes of this season</item>
+    </plurals>
+    <plurals name="season_marked_seen">
+        <item quantity="one">%1$d episode marked watched</item>
+        <item quantity="other">%1$d episodes marked watched</item>
+    </plurals>
 </resources>

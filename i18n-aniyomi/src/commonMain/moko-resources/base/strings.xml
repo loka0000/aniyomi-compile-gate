@@ -914,9 +914,7 @@
     <string name="season_actions_open">Open the season</string>
     <string name="season_actions_download">Download the whole season</string>
     <string name="season_actions_mark_seen">Mark every episode watched</string>
-    <string name="season_download_started">Downloading %1$d episodes of this season</string>
     <string name="season_download_empty">This season has no episodes yet</string>
-    <string name="season_marked_seen">%1$d episodes marked watched</string>
     <string name="pref_download_schedule">Download schedule</string>
     <string name="pref_download_only_charging">Only while charging</string>
     <string name="pref_download_only_charging_summary">A queued download waits for the charger instead of using the battery.</string>

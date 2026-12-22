@@ -767,9 +767,7 @@
     <string name="season_actions_open">افتح الموسم</string>
     <string name="season_actions_download">نزّل الموسم كله</string>
     <string name="season_actions_mark_seen">علّم كل حلقات الموسم مشاهَد</string>
-    <string name="season_download_started">بيتنزّل %1$d حلقة من الموسم ده</string>
     <string name="season_download_empty">الموسم ده لسه مفيهوش حلقات</string>
-    <string name="season_marked_seen">%1$d حلقة اتعلّمت مشاهَد</string>
     <string name="pref_download_schedule">جدولة التحميل</string>
     <string name="pref_download_only_charging">ينزّل بس وهو على الشاحن</string>
     <string name="pref_download_only_charging_summary">التحميل اللي في الطابور يستنى الشاحن بدل ما ياكل البطارية.</string>

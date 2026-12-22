@@ -77,6 +77,7 @@ import kotlinx.coroutines.launch
 import logcat.LogPriority
 import mihon.domain.items.episode.interactor.FilterEpisodesForDownload
 import mihon.domain.source.interactor.UpdateAnimeFromRemote
+import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.TriState
@@ -975,7 +976,13 @@ class AnimeScreenModel(
             val toDownload = episodes.filterNot { it.seen }.ifEmpty { episodes }
             downloadManager.downloadEpisodes(season, toDownload, true)
             withUIContext {
-                context.toast(context.stringResource(AYMR.strings.season_download_started, toDownload.size))
+                context.toast(
+                    context.pluralStringResource(
+                        AYMR.plurals.season_download_started,
+                        toDownload.size,
+                        toDownload.size,
+                    ),
+                )
             }
         }
     }
@@ -1011,7 +1018,15 @@ class AnimeScreenModel(
 
     private suspend fun markSeasonSeenNow(episodes: List<Episode>) {
         setSeenStatus.await(seen = true, episodes = episodes.toTypedArray())
-        withUIContext { context.toast(context.stringResource(AYMR.strings.season_marked_seen, episodes.size)) }
+        withUIContext {
+            context.toast(
+                context.pluralStringResource(
+                    AYMR.plurals.season_marked_seen,
+                    episodes.size,
+                    episodes.size,
+                ),
+            )
+        }
         // The same tracker step the selection bar takes: marking a season left MAL or AniList
         // behind with no message at all, because only markEpisodesSeen refreshed and prompted.
         afterEpisodesSeen(episodes, seen = true)
