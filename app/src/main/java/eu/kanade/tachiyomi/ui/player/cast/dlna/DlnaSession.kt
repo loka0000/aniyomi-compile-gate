@@ -275,7 +275,13 @@ class DlnaSession(
         // headers: the bytes passing through here are what lets the sound be taken down under the
         // set's own lowest step. A link the relay cannot serve is handed to the set as it is.
         val server = relay ?: DlnaRelay(context.applicationContext, client).also { relay = it }
-        val published = server.publish(url, video.headers) ?: return url
+        // A link this phone serves to itself - the episode being watched as it downloads - is
+        // published by the relay too: handing the set 127.0.0.1 makes it ask its own loopback.
+        val published = if (CastStreams.isLoopback(url)) {
+            server.publishOwn(url, video.headers)
+        } else {
+            server.publish(url, video.headers)
+        } ?: return url
         // Only a playlist comes as segments the phone can rebuild. One file is asked for in ranges,
         // and a range goes through untouched, so the level is not looked for there.
         server.noteStream(CastStreams.mimeOf(url) == HLS_MIME)

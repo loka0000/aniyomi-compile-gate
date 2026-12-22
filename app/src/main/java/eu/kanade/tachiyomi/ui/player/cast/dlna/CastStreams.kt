@@ -13,6 +13,17 @@ object CastStreams {
     /** A file on the phone rather than a link the TV can fetch by itself. */
     fun isLocal(url: String): Boolean = !url.startsWith("http")
 
+    /**
+     * A link that only answers on this phone: the server that serves a download while it grows and
+     * the playlist it makes for an HLS download both listen on the loopback address. A TV handed
+     * that address asks its own loopback, so it has to be published through the relay first - the
+     * receiver is given this phone's address on the network, not 127.0.0.1.
+     */
+    fun isLoopback(url: String): Boolean = runCatching {
+        val host = java.net.URI(url).host.orEmpty().lowercase()
+        host == "localhost" || host == "::1" || host == "[::1]" || host.startsWith("127.")
+    }.getOrDefault(false)
+
     fun mimeOf(url: String): String {
         val clean = url.substringBefore('?').substringBefore('#').lowercase()
         return when {

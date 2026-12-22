@@ -78,10 +78,21 @@ class DlnaRelay(
     fun gainMode(): DlnaAudioGain.Mode = DlnaAudioGain.mode
 
     /** A path the TV can open for [url], fetched with [headers]. Null when the relay cannot serve it. */
-    fun publish(url: String, headers: Headers?): String? {
-        // Only what a TV could fetch from the internet, and never this phone's own services: a
-        // playlist from a hostile source must not turn the relay into a way to read localhost.
-        if (!isRelayable(url)) return null
+    fun publish(url: String, headers: Headers?): String? = publish(url, headers, own = false)
+
+    /**
+     * The same for a link this phone serves to itself - the download being watched as it grows, and
+     * the playlist made for an HLS download.
+     *
+     * [publish] refuses every loopback address on purpose, so a playlist from a hostile source
+     * cannot use the relay to read this phone's own services. That refusal also caught the player's
+     * own links, and the receiver was handed 127.0.0.1 and played nothing. This one is called only
+     * with an address the player itself produced, and it is still this relay that fetches it.
+     */
+    fun publishOwn(url: String, headers: Headers?): String? = publish(url, headers, own = true)
+
+    private fun publish(url: String, headers: Headers?, own: Boolean): String? {
+        if (!own && !isRelayable(url)) return null
         val host = lanAddress() ?: return null
         if (!ensureStarted()) return null
         val token = tokens[url] ?: UUID.randomUUID().toString().replace("-", "").also { tokens[url] = it }

@@ -21,6 +21,7 @@ import eu.kanade.presentation.util.formatEpisodeNumber
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.ui.player.cast.dlna.CastStreams
 import eu.kanade.tachiyomi.ui.player.cast.dlna.CastSubtitleSource
 import eu.kanade.tachiyomi.ui.player.cast.dlna.DlnaAudioGain
 import eu.kanade.tachiyomi.ui.player.cast.dlna.DlnaDevice
@@ -50,6 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
+import okhttp3.Headers
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.entries.anime.model.Anime
@@ -500,14 +502,20 @@ object CastController : SessionManagerListener<CastSession> {
         googleCastRefusalFor(newItem.video.videoUrl, kind)?.let { return refuse(it) }
         val contentType = CastSender.contentTypeOf(newItem.video.videoUrl, kind) ?: return false
         // A downloaded episode plays from the download on the TV too: the file is served to the
-        // receiver from the phone instead of being fetched from the source again.
-        val url = if (newItem.video.videoUrl.startsWith("http")) {
-            newItem.video.videoUrl
-        } else {
-            // The relay tells the TV what the file is, so it is told what the file really is rather
-            // than what it is called.
-            relayedFileUrl(context, newItem.video.videoUrl, contentType)
-                ?: return refuse(relayRefusal ?: CastRefusal(CastRefusal.Reason.RELAY_FAILED))
+        // receiver from the phone instead of being fetched from the source again. A link this phone
+        // serves to itself - an episode being watched as it downloads - is served the same way: the
+        // receiver was handed 127.0.0.1 and asked its own loopback, so it played nothing at all.
+        val url = when {
+            CastStreams.isLoopback(newItem.video.videoUrl) ->
+                relayedOwnUrl(context, newItem.video.videoUrl, newItem.video.headers)
+                    ?: return refuse(relayRefusal ?: CastRefusal(CastRefusal.Reason.RELAY_FAILED))
+            newItem.video.videoUrl.startsWith("http") -> newItem.video.videoUrl
+            else -> {
+                // The relay tells the TV what the file is, so it is told what the file really is
+                // rather than what it is called.
+                relayedFileUrl(context, newItem.video.videoUrl, contentType)
+                    ?: return refuse(relayRefusal ?: CastRefusal(CastRefusal.Reason.RELAY_FAILED))
+            }
         }
 
         val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
@@ -1121,6 +1129,23 @@ object CastController : SessionManagerListener<CastSession> {
         val relay = googleRelay
             ?: DlnaRelay(context.applicationContext, Injekt.get<NetworkHelper>().client).also { googleRelay = it }
         val published = relay.publishFile(Uri.parse(url), mimeType)
+        relayRefusal = if (published == null) CastRefusal(CastRefusal.Reason.RELAY_FAILED) else null
+        return published
+    }
+
+    /**
+     * Publishes a link this phone serves to itself - the download being watched as it grows - so the
+     * receiver is given this phone's address on the network instead of the loopback one it cannot
+     * reach.
+     */
+    private fun relayedOwnUrl(context: Context, url: String, headers: Headers?): String? {
+        if (lanAddressOf(context) == null) {
+            relayRefusal = CastRefusal(CastRefusal.Reason.NO_NETWORK)
+            return null
+        }
+        val relay = googleRelay
+            ?: DlnaRelay(context.applicationContext, Injekt.get<NetworkHelper>().client).also { googleRelay = it }
+        val published = relay.publishOwn(url, headers)
         relayRefusal = if (published == null) CastRefusal(CastRefusal.Reason.RELAY_FAILED) else null
         return published
     }
