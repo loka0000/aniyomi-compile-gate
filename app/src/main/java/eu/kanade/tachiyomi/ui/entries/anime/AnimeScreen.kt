@@ -88,6 +88,7 @@ import tachiyomi.domain.feature.service.FeaturePreferences
 import tachiyomi.domain.items.episode.model.Episode
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.util.collectAsState
@@ -382,10 +383,10 @@ class AnimeScreen(
                 val count = dialog.episodes.size
                 val message = when {
                     dialog.wholeSeason ->
-                        stringResource(AYMR.strings.confirm_delete_downloads_season_message, count)
+                        pluralStringResource(AYMR.plurals.confirm_delete_downloads_season, count, count)
                     dialog.markSeen.isNotEmpty() ->
-                        stringResource(AYMR.strings.confirm_delete_downloads_mark_seen_message, count)
-                    else -> stringResource(AYMR.strings.confirm_delete_downloads_message, count)
+                        pluralStringResource(AYMR.plurals.confirm_delete_downloads_mark_seen, count, count)
+                    else -> pluralStringResource(AYMR.plurals.confirm_delete_downloads, count, count)
                 }
                 ConfirmDeleteDownloadsDialog(
                     onDismissRequest = onDismissRequest,

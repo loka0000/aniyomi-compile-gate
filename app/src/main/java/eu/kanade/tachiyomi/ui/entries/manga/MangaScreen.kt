@@ -68,6 +68,7 @@ import tachiyomi.domain.entries.manga.model.Manga
 import tachiyomi.domain.items.chapter.model.Chapter
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
 
@@ -204,9 +205,9 @@ class MangaScreen(
             is MangaScreenModel.Dialog.ConfirmDeleteDownloads -> {
                 val count = dialog.chapters.size
                 val message = if (dialog.markRead.isNotEmpty()) {
-                    stringResource(AYMR.strings.confirm_delete_downloads_mark_read_message, count)
+                    pluralStringResource(AYMR.plurals.confirm_delete_downloads_mark_read, count, count)
                 } else {
-                    stringResource(AYMR.strings.confirm_delete_downloads_chapters_message, count)
+                    pluralStringResource(AYMR.plurals.confirm_delete_downloads_chapters, count, count)
                 }
                 ConfirmDeleteDownloadsDialog(
                     onDismissRequest = onDismissRequest,

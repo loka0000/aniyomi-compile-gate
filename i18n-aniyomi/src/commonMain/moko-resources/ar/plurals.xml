@@ -128,4 +128,44 @@
         <item quantity="many">%d فيديو</item>
         <item quantity="other">%d فيديو</item>
     </plurals>
+    <plurals name="confirm_delete_downloads">
+        <item quantity="zero">مفيش حلقات هتتمسح.</item>
+        <item quantity="one">هتتمسح حلقة واحدة محمّلة.</item>
+        <item quantity="two">هتتمسح حلقتين محمّلتين.</item>
+        <item quantity="few">هتتمسح %1$d حلقات محمّلة.</item>
+        <item quantity="many">هتتمسح %1$d حلقة محمّلة.</item>
+        <item quantity="other">هتتمسح %1$d حلقة محمّلة.</item>
+    </plurals>
+    <plurals name="confirm_delete_downloads_mark_seen">
+        <item quantity="zero">تعليم المشاهدة مش هيمسح أي ملف.</item>
+        <item quantity="one">تعليم حلقة واحدة كمشاهدة هيمسح ملفها المحمّل.</item>
+        <item quantity="two">تعليم حلقتين كمشاهدة هيمسح ملفاتهم المحمّلة.</item>
+        <item quantity="few">تعليم %1$d حلقات كمشاهدة هيمسح ملفاتهم المحمّلة.</item>
+        <item quantity="many">تعليم %1$d حلقة كمشاهدة هيمسح ملفاتهم المحمّلة.</item>
+        <item quantity="other">تعليم %1$d حلقة كمشاهدة هيمسح ملفاتهم المحمّلة.</item>
+    </plurals>
+    <plurals name="confirm_delete_downloads_season">
+        <item quantity="zero">تعليم الموسم كله مش هيمسح أي ملف.</item>
+        <item quantity="one">تعليم الموسم كله كمشاهد هيمسح حلقة واحدة محمّلة فيه.</item>
+        <item quantity="two">تعليم الموسم كله كمشاهد هيمسح حلقتين محمّلتين فيه.</item>
+        <item quantity="few">تعليم الموسم كله كمشاهد هيمسح %1$d حلقات محمّلة فيه.</item>
+        <item quantity="many">تعليم الموسم كله كمشاهد هيمسح %1$d حلقة محمّلة فيه.</item>
+        <item quantity="other">تعليم الموسم كله كمشاهد هيمسح %1$d حلقة محمّلة فيه.</item>
+    </plurals>
+    <plurals name="confirm_delete_downloads_chapters">
+        <item quantity="zero">مفيش فصول هتتمسح.</item>
+        <item quantity="one">هيتمسح فصل واحد محمّل.</item>
+        <item quantity="two">هيتمسح فصلين محمّلين.</item>
+        <item quantity="few">هيتمسح %1$d فصول محمّلة.</item>
+        <item quantity="many">هيتمسح %1$d فصل محمّل.</item>
+        <item quantity="other">هيتمسح %1$d فصل محمّل.</item>
+    </plurals>
+    <plurals name="confirm_delete_downloads_mark_read">
+        <item quantity="zero">تعليم القراءة مش هيمسح أي ملف.</item>
+        <item quantity="one">تعليم فصل واحد كمقروء هيمسح ملفه المحمّل.</item>
+        <item quantity="two">تعليم فصلين كمقروء هيمسح ملفاتهم المحمّلة.</item>
+        <item quantity="few">تعليم %1$d فصول كمقروء هيمسح ملفاتهم المحمّلة.</item>
+        <item quantity="many">تعليم %1$d فصل كمقروء هيمسح ملفاتهم المحمّلة.</item>
+        <item quantity="other">تعليم %1$d فصل كمقروء هيمسح ملفاتهم المحمّلة.</item>
+    </plurals>
 </resources>
