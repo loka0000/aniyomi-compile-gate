@@ -903,6 +903,11 @@ class PlayerViewModel @JvmOverloads constructor(
             }
         }
 
+        // The cast reads this when it starts, and the track the engine picked on its own was never
+        // written down: casting a playing episode with subtitles on gave a TV with none until the
+        // sheet was touched.
+        publishCastSubtitle()
+
         val preferredAudio = trackSelect.getPreferredTrackIndex(audioTracks.value, subtitle = false)
         if (audioOffByUser) {
             // Off stays off, the way the subtitle does: a reload of the list does not turn the
