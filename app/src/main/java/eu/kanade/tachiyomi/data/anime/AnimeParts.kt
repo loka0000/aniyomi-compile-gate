@@ -1680,7 +1680,7 @@ object AnimeParts {
             },
             // The format is what says a film or an OVA is not a season of the series: without it
             // every MAL entry was filed as a series, so a film sat in the strip as another season.
-            kind = kindOf(details.mediaType),
+            kind = kindOf(details.publishing_type),
             startDate = start,
             nextEpisode = null,
             nextAirDate = null,
