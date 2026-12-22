@@ -94,17 +94,37 @@ class PartialDownloadStore(
 
     fun dataFile(key: String): File = File(dir(key), DATA)
 
+    /**
+     * The state of [key], read from its file.
+     *
+     * The answer is kept against the file's own stamp, because the player asks for it on every read
+     * of the partial stream - every 64 KB - and parsing the same JSON again and again for a file
+     * that has not changed is work the phone pays for nothing.
+     */
     fun load(key: String): PartialDownloadState? {
         return try {
             val file = File(dir(key), STATE)
-            if (!file.exists()) null else json.decodeFromString<PartialDownloadState>(file.readText())
+            if (!file.exists()) return null
+            val modified = file.lastModified()
+            val length = file.length()
+            cached[key]?.let { if (it.modified == modified && it.length == length) return it.state }
+            val state = json.decodeFromString<PartialDownloadState>(file.readText())
+            if (cached.size > CACHE_KEEP) cached.clear()
+            cached[key] = Cached(modified, length, state)
+            state
         } catch (e: Exception) {
             logcat(LogPriority.WARN, e) { "Could not read the partial download state of $key" }
             null
         }
     }
 
+    /** One parsed state, kept against the stamp of the file it came from. */
+    private data class Cached(val modified: Long, val length: Long, val state: PartialDownloadState)
+
+    private val cached = java.util.concurrent.ConcurrentHashMap<String, Cached>()
+
     fun save(key: String, state: PartialDownloadState) {
+        cached.remove(key)
         try {
             val dir = dir(key).apply { mkdirs() }
             val temp = File(dir, "$STATE.tmp")
@@ -130,6 +150,9 @@ class PartialDownloadStore(
         const val ROOT = "download_partials"
         const val DATA = "data"
         const val STATE = "state.json"
+
+        /** How many parsed states are kept before the map is emptied. */
+        private const val CACHE_KEEP = 16
     }
 }
 
