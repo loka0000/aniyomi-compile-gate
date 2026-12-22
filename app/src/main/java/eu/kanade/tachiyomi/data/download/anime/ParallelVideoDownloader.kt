@@ -502,7 +502,16 @@ class ParallelVideoDownloader(client: OkHttpClient) {
                         }
                     }
                 }
-                if (total > 0L && position < total) throw IOException("The connection closed early")
+                when {
+                    total > 0L && position < total -> throw IOException("The connection closed early")
+                    // The server never said how long the file is, so where the body ended says
+                    // nothing about where the file ends: a connection that closed mid-file looks
+                    // exactly like a finished one. The server is asked for the byte after the last
+                    // one written; a short read throws, and the retry above carries on from the
+                    // position it reached instead of keeping a cut file.
+                    total <= 0L && hasBytesAfter(url, headers, position) ->
+                        throw IOException("The connection closed early")
+                }
                 return
             } catch (e: LinkExpiredException) {
                 throw e
@@ -617,6 +626,32 @@ class ParallelVideoDownloader(client: OkHttpClient) {
                 waitForRetry(backoffMillis(failures), onWaiting)
             } finally {
                 gate.release()
+            }
+        }
+    }
+
+    /**
+     * Whether the file has anything after [position], for a server that never declared its length.
+     *
+     * A range that starts at the end of the file is refused with 416, and one that still has bytes
+     * answers 206. A server that ignores the range answers 200 with the whole file: there is no way
+     * to check the end of it without reading it all again, so it is taken as finished - the same as
+     * before - rather than failing a download that may be whole.
+     */
+    private fun hasBytesAfter(url: String, headers: Headers, position: Long): Boolean {
+        val request = Request.Builder()
+            .url(url)
+            .headers(headers)
+            .header("Accept-Encoding", "identity")
+            .header("Range", "bytes=$position-")
+            .build()
+        downloadClient.newCall(request).execute().use { response ->
+            throwIfExpired(response.code)
+            throwIfBusy(response.code, response.header("Retry-After"))
+            return when (response.code) {
+                416 -> false
+                206 -> true
+                else -> false
             }
         }
     }
