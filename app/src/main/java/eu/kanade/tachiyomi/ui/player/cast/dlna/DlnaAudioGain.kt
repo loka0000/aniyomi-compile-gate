@@ -34,6 +34,9 @@ import java.util.concurrent.locks.ReentrantLock
 object DlnaAudioGain {
     private const val PACKET = 188
 
+    /** How much ADTS one PES may carry: its sixteen-bit length, less the header written with it. */
+    private const val MAX_PES_BODY = 0xFFFF - 8
+
     /**
      * The most one segment's sound may take to be decoded and encoded again.
      *
@@ -380,10 +383,14 @@ object DlnaAudioGain {
             val replacement = byFirst[i]
             if (replacement != null) {
                 if (continuity < 0) continuity = seg[base + 3].toInt() and 0x0F
-                val packets =
-                    tsPackets(audioPid, pesPacket(streamId, replacement.first, replacement.second), continuity)
-                for (packet in packets) out.write(packet)
-                continuity = (continuity + packets.size) and 0x0F
+                // One PES carries its length in sixteen bits, so a chunk over 64 KiB goes out as
+                // several PES packets: a length of zero is only legal for a video stream id, and a
+                // demuxer that checks the length drops an audio packet that claims to be endless.
+                for (pes in pesPackets(streamId, replacement.first, replacement.second)) {
+                    val packets = tsPackets(audioPid, pes, continuity)
+                    for (packet in packets) out.write(packet)
+                    continuity = (continuity + packets.size) and 0x0F
+                }
             }
             if (audioPacket[i]) continue
             out.write(seg, base, PACKET)
@@ -392,20 +399,66 @@ object DlnaAudioGain {
         return if (result.size > PACKET) result else null
     }
 
-    /** The PES payload of one audio PES: PTS only, then the ADTS bytes. */
-    private fun pesPacket(streamId: Int, pts: Long, adts: ByteArray): ByteArray {
-        val body = ByteArray(3 + 5 + adts.size)
-        body[0] = 0x80.toByte()
-        body[1] = 0x80.toByte()
-        body[2] = 0x05
-        val stamp = pts and 0x1FFFFFFFFL
-        body[3] = (0x21 or (((stamp shr 30) and 0x07).toInt() shl 1)).toByte()
-        body[4] = ((stamp shr 22) and 0xFF).toByte()
-        body[5] = (0x01 or (((stamp shr 15) and 0x7F).toInt() shl 1)).toByte()
-        body[6] = ((stamp shr 7) and 0xFF).toByte()
-        body[7] = (0x01 or ((stamp and 0x7F).toInt() shl 1)).toByte()
-        System.arraycopy(adts, 0, body, 8, adts.size)
-        val length = if (body.size > 0xFFFF) 0 else body.size
+    /**
+     * The PES packets that carry [adts]: one per [MAX_PES_BODY] of it, the first with the PTS.
+     *
+     * Everything after the first goes without a PTS, which is what a demuxer expects: the stamp is
+     * on the packet that starts the audio, and the rest continue it.
+     */
+    private fun pesPackets(streamId: Int, pts: Long, adts: ByteArray): List<ByteArray> =
+        splitAdts(adts).mapIndexed { index, body ->
+            pesPacket(streamId, if (index == 0) pts else null, body)
+        }
+
+    /**
+     * [adts] cut into pieces that fit one PES each, on frame boundaries.
+     *
+     * A cut in the middle of a frame leaves the decoder with a header it cannot use, so the cut is
+     * made where one frame ends and the next begins. Anything the walk cannot read - a malformed
+     * frame - ends the cutting and the rest goes out as it is.
+     */
+    private fun splitAdts(adts: ByteArray): List<ByteArray> {
+        if (adts.size <= MAX_PES_BODY) return listOf(adts)
+        val pieces = ArrayList<ByteArray>()
+        var start = 0
+        var offset = 0
+        while (offset + 7 <= adts.size) {
+            val frameLength = ((adts[offset + 3].toInt() and 0x03) shl 11) or
+                ((adts[offset + 4].toInt() and 0xFF) shl 3) or
+                ((adts[offset + 5].toInt() and 0xE0) shr 5)
+            val end = offset + frameLength
+            if (frameLength < 7 || end > adts.size) break
+            if (end - start > MAX_PES_BODY) {
+                pieces.add(adts.copyOfRange(start, offset))
+                start = offset
+            }
+            offset = end
+        }
+        if (start < adts.size) pieces.add(adts.copyOfRange(start, adts.size))
+        return pieces
+    }
+
+    /** The PES payload of one audio PES: the PTS when there is one, then the ADTS bytes. */
+    private fun pesPacket(streamId: Int, pts: Long?, adts: ByteArray): ByteArray {
+        val headerSize = if (pts != null) 3 + 5 else 3
+        val body = ByteArray(headerSize + adts.size)
+        if (pts != null) {
+            body[0] = 0x80.toByte()
+            body[1] = 0x80.toByte()
+            body[2] = 0x05
+            val stamp = pts and 0x1FFFFFFFFL
+            body[3] = (0x21 or (((stamp shr 30) and 0x07).toInt() shl 1)).toByte()
+            body[4] = ((stamp shr 22) and 0xFF).toByte()
+            body[5] = (0x01 or (((stamp shr 15) and 0x7F).toInt() shl 1)).toByte()
+            body[6] = ((stamp shr 7) and 0xFF).toByte()
+            body[7] = (0x01 or ((stamp and 0x7F).toInt() shl 1)).toByte()
+        } else {
+            body[0] = 0x80.toByte()
+            body[1] = 0x00.toByte()
+            body[2] = 0x00
+        }
+        System.arraycopy(adts, 0, body, headerSize, adts.size)
+        val length = body.size
         val header = byteArrayOf(
             0x00,
             0x00,
