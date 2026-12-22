@@ -433,18 +433,25 @@ class ExternalIntents {
             }
         }
 
+        // Whether the player said anything about where he stopped at all. A player that hands
+        // nothing back gave 0/0, the completion test below read that as «finished», and the episode
+        // was saved as fully watched with its position moved to the end - which also fired
+        // delete-after-watch on an episode he had only opened.
+        val hasPosition = data.hasExtra("position") || data.hasExtra("extra_position")
+
         // Update the episode's progress and history
         launchIO {
-            if (cause == "playback_completion" || (currentPosition == duration && duration == 0L)) {
+            if (cause == "playback_completion") {
                 saveEpisodeProgress(
                     currentExtEpisode,
                     anime,
                     currentExtEpisode.totalSeconds,
                     currentExtEpisode.totalSeconds,
                 )
-            } else {
+            } else if (hasPosition) {
                 saveEpisodeProgress(currentExtEpisode, anime, currentPosition, duration)
             }
+            // Nothing back means nothing to say about the position: the stored one is left alone.
             saveEpisodeHistory(currentExtEpisode)
         }
     }
