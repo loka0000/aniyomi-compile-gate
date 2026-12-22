@@ -757,15 +757,22 @@ class DlnaSession(
         val position = pendingSeekMs ?: position()?.positionMs ?: 0L
         switching = true
         val playing = try {
-            if (!renderer.setStream(link, "video/mp4", currentTitle, copy.length())) return
-            awaitReady()
-            renderer.seekTo(position)
-            if (!reached(position)) renderer.seekTo(position)
-            if (!playing()) renderer.play()
-            // The same guard the stream gets: a set that took the link and never played it is not
-            // left on a copy it will not open, with the cast dead on the television.
-            playingWithin(READY_TIMEOUT_MS).also {
-                if (it) servedCopy = copy
+            // A set that will not take the link is a set that has already stopped what it was
+            // playing - setStream stops it first - so this is not a place to return from: it fell
+            // through here and left the television on nothing, with the original link never put
+            // back. It is answered as "not playing" and the restore below does its work.
+            if (renderer.setStream(link, "video/mp4", currentTitle, copy.length())) {
+                awaitReady()
+                renderer.seekTo(position)
+                if (!reached(position)) renderer.seekTo(position)
+                if (!playing()) renderer.play()
+                // The same guard the stream gets: a set that took the link and never played it is
+                // not left on a copy it will not open, with the cast dead on the television.
+                playingWithin(READY_TIMEOUT_MS).also {
+                    if (it) servedCopy = copy
+                }
+            } else {
+                false
             }
         } finally {
             switching = false
