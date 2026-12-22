@@ -38,7 +38,12 @@ object EpisodeAirDay {
         val millis = dateMillis?.takeIf { it > 0L } ?: System.currentTimeMillis()
         val day = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
         val current = days(animeId)
-        if (current.lastOrNull() == day) return
-        preference(animeId).set((current + day).takeLast(MAX_DAYS).joinToString(","))
+        if (day in current) return
+        // Kept in order: a source that states an older date for an episode - a batch that landed
+        // late - used to be appended at the end, and the newest day is read from the end of the
+        // list. That made the second-to-last day the newer one, and a weekly pattern read as a
+        // single drop.
+        val next = (current + day).sorted().takeLast(MAX_DAYS)
+        preference(animeId).set(next.joinToString(","))
     }
 }
