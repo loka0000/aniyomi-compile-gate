@@ -2368,11 +2368,13 @@ class PlayerViewModel @JvmOverloads constructor(
     private fun initEpisodeList(anime: Anime): List<Episode> {
         val episodes = runBlocking { getEpisodesByAnimeId.await(anime.id) }
 
-        // Ascending, so the episode after the one playing is the next one. The source branch of
-        // getEpisodeSort reads its flag the other way round from the other branches, so asking it for
-        // ascending returned a source-ordered anime newest-first: the playlist ran backwards and the
-        // next button opened the previous episode.
-        val sortDescending = anime.sorting == Anime.EPISODE_SORTING_SOURCE
+        // Ascending, so the episode after the one playing is the next one. `false` is what every
+        // branch of getEpisodeSort reads as ascending: the source branch is written the other way
+        // round, so `false` there means descending sourceOrder, which is ascending episode order
+        // because the source lists its episodes newest first. anime.sortDescending() is not the
+        // answer - EPISODE_SORT_DESC is 0, so it is TRUE for the default flags, and the playlist came
+        // out newest-first with «next» walking to the older episode.
+        val sortDescending = false
 
         return episodes
             .sortedWith(getEpisodeSort(anime, sortDescending = sortDescending))

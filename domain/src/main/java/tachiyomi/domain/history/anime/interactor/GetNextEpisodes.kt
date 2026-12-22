@@ -21,11 +21,12 @@ class GetNextEpisodes(
 
     suspend fun await(animeId: Long, onlyUnseen: Boolean = true): List<Episode> {
         val anime = getAnime.await(animeId) ?: return emptyList()
-        // Ascending, because every caller walks forward from an episode. The source branch of
-        // getEpisodeSort reads its flag the other way round from the rest, so asking it for ascending
-        // returned a source-ordered anime newest-first and the episodes after one came out as the
-        // ones before it.
-        val sortDescending = anime.sorting == Anime.EPISODE_SORTING_SOURCE
+        // Ascending, because every caller walks forward from an episode. `false` is what every
+        // branch of getEpisodeSort reads as ascending: the source branch is written the other way
+        // round, so `false` there means descending sourceOrder, which is ascending episode order
+        // because the source lists its episodes newest first. anime.sortDescending() is TRUE for the
+        // default flags (EPISODE_SORT_DESC is 0) and gave the episodes before the current one.
+        val sortDescending = false
         val episodes = getEpisodesByAnimeId.await(animeId)
             .sortedWith(getEpisodeSort(anime, sortDescending = sortDescending))
 
