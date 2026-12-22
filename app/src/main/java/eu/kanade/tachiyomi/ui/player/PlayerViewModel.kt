@@ -643,10 +643,11 @@ class PlayerViewModel @JvmOverloads constructor(
                 // The series' own speed, when it has one, is what it opens at.
                 val seriesSpeed = playerPreferences.seriesSpeed(anime.id).get()
                 if (seriesSpeed > 0f) setPlaybackSpeed(seriesSpeed)
-                val saved = openSubtitleDelay()
-                _subtitleDelayMs.value = saved
-                playerEngine?.setSubtitleDelay(saved.toLong())
-                MPVLib.setPropertyDouble("sub-delay", saved / 1000.0)
+                // Through applyOpenSubtitleDelay, not by hand: the stored offset can be negative -
+                // it was set while libmpv was playing - and the Media3 engine cannot apply one, so
+                // going round the clamp here opened the series showing -0.5s with the slider below
+                // its own minimum and the subtitles not moving, which is what the clamp removes.
+                applyOpenSubtitleDelay()
             }
         }
         viewModelScope.launchIO {
