@@ -212,7 +212,16 @@ object LiveCastGain {
             segmentLastUs = segmentStartUs
         }
 
-        fun closeSegment() {
+        /**
+         * Closes the open segment, which ends at [endUs] - the start of the next one, or one sample
+         * past the last one written.
+         *
+         * The duration used to be the PTS of the last sample in the segment, which is that sample's
+         * start, not its end: every segment was declared one frame short, about 1.4% of a three
+         * second segment. The set's clock then ran slow against the content and seeks landed late -
+         * twenty seconds out by the end of a twenty-four minute episode.
+         */
+        fun closeSegment(endUs: Long = -1L) {
             val target = muxer ?: return
             muxer = null
             // Closing is what writes the index: until this line the segment is not playable at all.
@@ -222,7 +231,19 @@ object LiveCastGain {
                 live.segment(index).delete()
                 return
             }
-            live.durations += ((segmentLastUs - segmentStartUs) / 1_000_000.0).coerceAtLeast(0.001)
+            val end = if (endUs > 0L) {
+                endUs
+            } else {
+                // The last segment has no next one to end it: one sample past the last written, from
+                // the spacing of the samples in this segment.
+                val step = if (samplesInSegment > 1) {
+                    (segmentLastUs - segmentStartUs) / (samplesInSegment - 1)
+                } else {
+                    0L
+                }
+                segmentLastUs + step
+            }
+            live.durations += ((end - segmentStartUs) / 1_000_000.0).coerceAtLeast(0.001)
             index += 1
             live.ready = index
             writePlaylist(live, index, finished = false)
@@ -249,7 +270,9 @@ object LiveCastGain {
                     // segment a set will not draw.
                     if (muxer == null) openSegment()
                     if (key && samplesInSegment > 0 && pts - segmentStartUs >= SEGMENT_US) {
-                        closeSegment()
+                        // The segment ends where the next one starts, so the playlist adds up to the
+                        // length of the file instead of losing a frame per segment.
+                        closeSegment(pts)
                         segmentStartUs = pts
                         openSegment()
                     }
