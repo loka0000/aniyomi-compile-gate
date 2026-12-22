@@ -1540,7 +1540,7 @@ class PlayerActivity : BaseActivity() {
         ) {
             launchIO {
                 TorrentServerService.start()
-                torrentLinkHandler(video.videoUrl, video.videoTitle, videoOptions, video)
+                torrentLinkHandler(video.videoUrl, video.videoTitle, videoOptions, video, startPositionMs)
             }
         } else {
             launchIO {
@@ -1692,6 +1692,7 @@ class PlayerActivity : BaseActivity() {
         title: String,
         videoOptions: String,
         video: Video,
+        startPositionMs: Long,
     ) {
         var index = 0
 
@@ -1701,7 +1702,7 @@ class PlayerActivity : BaseActivity() {
             val torrent = torrentServerApi.uploadTorrent(videoInputStream!!, title, false)
             val torrentUrl = torrentServerUtils.getTorrentPlayLink(torrent, 0)
 
-            playTorrentLink(torrentUrl, videoOptions, video)
+            playTorrentLink(torrentUrl, videoOptions, video, startPositionMs)
             return
         }
 
@@ -1719,7 +1720,7 @@ class PlayerActivity : BaseActivity() {
         val currentTorrent = torrentServerApi.addTorrent(videoUrl, title, "", "", false)
         val videoTorrentUrl = torrentServerUtils.getTorrentPlayLink(currentTorrent, index)
 
-        playTorrentLink(videoTorrentUrl, videoOptions, video)
+        playTorrentLink(videoTorrentUrl, videoOptions, video, startPositionMs)
     }
 
     /**
@@ -1728,8 +1729,13 @@ class PlayerActivity : BaseActivity() {
      * This road called MPVLib directly, and the libmpv view is hidden whenever Media3 renders
      * (`setupPlayerEngine`): with the default engine and TorrServer on, the torrent had sound and no
      * picture at all. The link is TorrServer's own address, so it is opened as it is.
+     *
+     * [startPositionMs] is the second the episode was left at, the same one the non-torrent branch
+     * hands its engine: Media3 only seeks when it is above zero, so a torrent that dropped it opened
+     * every episode at 0:00 and the engine switch started the episode over. The libmpv road needs
+     * nothing here - the position is already on mpv's own `start`, set in setVideo.
      */
-    private fun playTorrentLink(url: String, videoOptions: String, video: Video) {
+    private fun playTorrentLink(url: String, videoOptions: String, video: Video, startPositionMs: Long) {
         val engine = viewModel.playerEngine
         if (engine != null && engine.type == PlayerEngineType.MEDIA3) {
             val headers = (video.headers ?: (viewModel.currentSource.value as? AnimeHttpSource)?.headers)
@@ -1747,6 +1753,7 @@ class PlayerActivity : BaseActivity() {
                 engine.setMedia(
                     uri = url,
                     headers = headers,
+                    startPositionMs = startPositionMs,
                     autoPlay = !CastController.isCastingFromPlayer(),
                     audioUri = video.audioTracks.firstOrNull()?.url,
                     cacheKey = bufferKey,
