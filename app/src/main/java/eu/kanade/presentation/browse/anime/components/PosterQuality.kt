@@ -82,7 +82,7 @@ private sealed interface QualityRule {
  */
 private val QUALITY_RULES: List<QualityRule> = listOf(
     QualityRule.Words(
-        "تصوير سينما",
+        "CAM",
         listOf(
             listOf("تصوير", "سينما"),
             listOf("كام"),
