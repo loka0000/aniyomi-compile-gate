@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.VolumeDown
-import androidx.compose.material.icons.filled.VolumeMute
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
@@ -425,8 +424,10 @@ private fun CastBarContent(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
+                            // Sound on is a speaker with its waves, not a speaker with none: the
+                            // muted glyph on an unmuted set read as muted.
                             VolumeIcon(
-                                icon = if (commandedMute) Icons.Default.VolumeOff else Icons.Default.VolumeMute,
+                                icon = if (commandedMute) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
                                 enabled = true,
                                 onClick = { toggleMute() },
                             )
