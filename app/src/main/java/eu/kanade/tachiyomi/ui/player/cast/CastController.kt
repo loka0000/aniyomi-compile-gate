@@ -226,6 +226,8 @@ object CastController : SessionManagerListener<CastSession> {
         val durationMs: Long,
         val playing: Boolean,
         val advancedEpisodeId: Long?,
+        /** The level the cast was playing at, so a refusal puts that back with the episode. */
+        val gainPercent: Int,
     )
 
     /** The DLNA TV that is connected right now; null when the cast is on Google Cast or nothing. */
@@ -585,6 +587,7 @@ object CastController : SessionManagerListener<CastSession> {
                     lastDlnaDuration,
                     lastDlnaPlaying,
                     advancedEpisodeId,
+                    DlnaAudioGain.percent,
                 )
             }
             rememberCast(newItem, castQueue, fromPlayer)
@@ -1445,6 +1448,7 @@ object CastController : SessionManagerListener<CastSession> {
                     lastDlnaDuration,
                     lastDlnaPlaying,
                     advancedEpisodeId,
+                    DlnaAudioGain.percent,
                 )
             }
             resetCastLevel()
@@ -1553,6 +1557,11 @@ object CastController : SessionManagerListener<CastSession> {
             // the watched mark and the end-of-episode work re-run each time - which deletes a
             // downloaded episode when remove-after-marked-as-read is on.
             advancedEpisodeId = before.advancedEpisodeId
+            // And the level: start() resets it to 100 for the new episode, so a refusal that put the
+            // old one back left the television at full volume with the bar showing the level he set.
+            if (before.gainPercent < 100) {
+                runCatching { session.setQuiet(before.gainPercent) }
+            }
             if (!basePreferences.incognitoMode().get()) {
                 runCatching { Injekt.get<CastRecord>().save(castRecordOf(before.item)) }
             }
