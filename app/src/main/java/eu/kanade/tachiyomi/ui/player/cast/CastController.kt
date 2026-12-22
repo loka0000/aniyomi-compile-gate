@@ -682,8 +682,14 @@ object CastController : SessionManagerListener<CastSession> {
     private fun rememberCast(newItem: CastItem, castQueue: CastQueue?, fromPlayer: Boolean) {
         item = newItem
         // What is on the TV now, written where a restarted app can still find it: the cast itself
-        // cannot survive the process, but the fact that one was running can.
-        runCatching { Injekt.get<CastRecord>().save(castRecordOf(newItem)) }
+        // cannot survive the process, but the fact that one was running can. Incognito keeps
+        // nothing, and that card carries the series and episode names - so nothing is written, and a
+        // record left from a cast before this one is taken away.
+        if (basePreferences.incognitoMode().get()) {
+            runCatching { Injekt.get<CastRecord>().clear() }
+        } else {
+            runCatching { Injekt.get<CastRecord>().save(castRecordOf(newItem)) }
+        }
         queue = castQueue
         castFromPlayer = fromPlayer
         // A new episode on the TV may run past its own end; the previous one already did.
@@ -1088,18 +1094,25 @@ object CastController : SessionManagerListener<CastSession> {
         val castQueue = queue
         advancedEpisodeId = current.episodeId
         advancing = true
+        // Incognito keeps nothing: the watched flag and the history line the end of an episode
+        // writes are writes like any other. The next episode is still sent - the TV keeps playing -
+        // and nothing about this one is recorded.
+        val keepNothing = basePreferences.incognitoMode().get()
         scope.launch {
             try {
-                if (castQueue != null) {
-                    runCatching { castQueue.markWatched(current) }
-                        .onFailure { logcat(LogPriority.ERROR, it) { "Cast could not mark the episode watched" } }
-                } else {
-                    runCatching { updateEpisode.await(EpisodeUpdate(id = current.episodeId, seen = true)) }
-                        .onFailure { logcat(LogPriority.ERROR, it) { "Cast could not mark the episode watched" } }
+                if (!keepNothing) {
+                    if (castQueue != null) {
+                        runCatching { castQueue.markWatched(current) }
+                            .onFailure { logcat(LogPriority.ERROR, it) { "Cast could not mark the episode watched" } }
+                    } else {
+                        runCatching { updateEpisode.await(EpisodeUpdate(id = current.episodeId, seen = true)) }
+                            .onFailure { logcat(LogPriority.ERROR, it) { "Cast could not mark the episode watched" } }
+                    }
+                    // The rest of the end-of-episode work - the trackers, the deletion after
+                    // watching - is the player's, and it runs from the same place the phone's own
+                    // end does.
+                    runCatching { bridge?.episodeFinished(current.episodeId) }
                 }
-                // The rest of the end-of-episode work - the trackers, the deletion after watching -
-                // is the player's, and it runs from the same place the phone's own end does.
-                runCatching { bridge?.episodeFinished(current.episodeId) }
                 val next = castQueue?.let { runCatching { it.next(current) }.getOrNull() }
                 if (next != null && !cast(next, castQueue, fromPlayer = castFromPlayer)) {
                     // The next episode was refused - a container the receiver cannot decode, a relay
@@ -1376,7 +1389,9 @@ object CastController : SessionManagerListener<CastSession> {
             // the watched mark and the end-of-episode work re-run each time - which deletes a
             // downloaded episode when remove-after-marked-as-read is on.
             advancedEpisodeId = before.advancedEpisodeId
-            runCatching { Injekt.get<CastRecord>().save(castRecordOf(before.item)) }
+            if (!basePreferences.incognitoMode().get()) {
+                runCatching { Injekt.get<CastRecord>().save(castRecordOf(before.item)) }
+            }
             startDlnaPolling()
         } else {
             // There was nothing to go back to: this cast ends here, with the record of it, rather
