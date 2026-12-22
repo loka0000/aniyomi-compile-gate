@@ -165,28 +165,42 @@ class DlnaSession(
                 return true
             }
         }
-        if (!renderer.setStream(url, mimeType, title, file?.sizeBytes)) {
-            // Only the set's own words are carried; with none, the screen says it refused without a reason.
-            lastFailure = renderer.lastError
-            return false
+        // The set is stopped on its way onto the link, and while it loads the new one it answers
+        // STOPPED and nothing else. Without this the poll counted those answers as a set that had
+        // gone and ended the whole cast - record, session and relay - a few seconds into every
+        // episode change on a connected set.
+        switching = true
+        val started = try {
+            if (!renderer.setStream(url, mimeType, title, file?.sizeBytes)) {
+                // Only the set's own words are carried; with none, the screen says it refused.
+                lastFailure = renderer.lastError
+                false
+            } else {
+                // A set takes the link and then loads it, and while it loads it refuses both the
+                // seek and the play: the episode started at the beginning, or sat still until play
+                // was pressed on the phone. It is given the time to finish loading before it is
+                // asked for either.
+                awaitReady()
+                if (startMs > 0L) {
+                    renderer.seekTo(startMs)
+                    // A seek that was still dropped leaves the set at the beginning, so the position
+                    // it reports is read and the seek asked for once more.
+                    if (!reached(startMs)) renderer.seekTo(startMs)
+                }
+                if (!renderer.play()) {
+                    lastFailure = renderer.lastError
+                    false
+                } else {
+                    // The same for the play: a set that was still loading takes it later, so a set
+                    // that is not playing a moment later is asked again.
+                    if (!playing()) renderer.play()
+                    true
+                }
+            }
+        } finally {
+            switching = false
         }
-        // A set takes the link and then loads it, and while it loads it refuses both the seek and
-        // the play: the episode started at the beginning, or sat still until play was pressed on the
-        // phone. It is given the time to finish loading before it is asked for either.
-        awaitReady()
-        if (startMs > 0L) {
-            renderer.seekTo(startMs)
-            // A seek that was still dropped leaves the set at the beginning, so the position it
-            // reports is read and the seek asked for once more.
-            if (!reached(startMs)) renderer.seekTo(startMs)
-        }
-        if (!renderer.play()) {
-            lastFailure = renderer.lastError
-            return false
-        }
-        // The same for the play: a set that was still loading takes it later, so a set that is not
-        // playing a moment later is asked again.
-        if (!playing()) renderer.play()
+        if (!started) return false
         // A set takes a link and nothing else, so a subtitle can only reach it burned into the
         // picture. That is a copy of its own, made while the episode plays, and the set is moved onto
         // it when it is ready; a burn that fails leaves the cast exactly as it is and says so.
@@ -476,6 +490,10 @@ class DlnaSession(
                 LiveSwitch.PLAYING -> return Quiet.PHONE
                 LiveSwitch.NOT_TAKEN -> Unit
                 LiveSwitch.NOT_STARTED -> {
+                    // The stream this phone was making was stopped on the way here, so the set is
+                    // left on a playlist that no longer answers. It gets the link it had before,
+                    // at the second it is at, while the copy below is being made.
+                    restoreOriginalLink(pendingSeekMs ?: position()?.positionMs ?: 0L)
                     val copy = copyFor(level)
                     if (copy != null) {
                         launchCopy { switchToCopy(copy) }

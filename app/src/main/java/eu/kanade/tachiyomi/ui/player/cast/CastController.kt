@@ -1133,13 +1133,20 @@ object CastController : SessionManagerListener<CastSession> {
     suspend fun sendToConnected(newItem: CastItem, castQueue: CastQueue?): Result<Unit> {
         val dlna = dlnaSession
         if (dlna != null) {
+            // The set keeps what it is playing until the new episode is taken, and it stops on its
+            // way there: a refusal has to put that episode back, the same way the player's own path
+            // does, or the television is left on nothing while the bar still shows the old episode.
+            val previous = item?.let { PreviousCast(it, queue, castFromPlayer, lastDlnaPosition) }
             val started = withContext(Dispatchers.IO) {
                 runCatching {
                     dlna.start(newItem.video, newItem.animeTitle, newItem.positionMs)
                 }.getOrDefault(false)
             }
             if (!started) {
-                return Result.failure(CastRefusedException(dlnaRefusal(dlna)))
+                val refusal = dlnaRefusal(dlna)
+                lastRefusal = refusal
+                restorePrevious(dlna, previous, newItem.positionMs)
+                return Result.failure(CastRefusedException(refusal))
             }
             rememberCast(newItem, castQueue, fromPlayer = false)
             startDlnaPolling()
@@ -1185,6 +1192,16 @@ object CastController : SessionManagerListener<CastSession> {
         // played while the television sat on nothing.
         val refusal = dlnaRefusal(session)
         lastRefusal = refusal
+        restorePrevious(session, previous, newItem.positionMs)
+        if (fromPlayer) showRefusal(refusal)
+    }
+
+    /**
+     * Puts back what the set was playing before it refused the episode it was handed, or ends the
+     * cast when there was nothing on it. Both ways of handing a set an episode end up here, so the
+     * two agree on what a refusal leaves behind.
+     */
+    private suspend fun restorePrevious(session: DlnaSession, previous: PreviousCast?, newPositionMs: Long) {
         val before = previous
         val restored = before != null &&
             withContext(Dispatchers.IO) {
@@ -1206,10 +1223,9 @@ object CastController : SessionManagerListener<CastSession> {
             // than leaving a bar and a card for an episode the set never took.
             runCatching { Injekt.get<CastRecord>().clear() }
             // The phone comes back to where he cast from, not to the start of the episode.
-            lastDlnaPosition = newItem.positionMs
+            lastDlnaPosition = newPositionMs
             endDlna(session)
         }
-        if (fromPlayer) showRefusal(refusal)
     }
 
     /** Reads where the TV is and what it is doing, so the bar shows the set and not a guess. */
