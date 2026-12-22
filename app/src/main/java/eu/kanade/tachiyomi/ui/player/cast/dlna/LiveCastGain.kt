@@ -233,30 +233,52 @@ object LiveCastGain {
      */
     private fun run(context: Context, uri: Uri, level: Int, startMs: Long, live: Live) {
         val startUs = startMs * 1000L
-        val video = MediaExtractor().apply { setDataSource(context, uri, null) }
-        val audio = MediaExtractor().apply { setDataSource(context, uri, null) }
+        val video = MediaExtractor()
+        val audio = MediaExtractor()
 
-        val videoTrack = (0 until video.trackCount).firstOrNull { index ->
-            video.getTrackFormat(index).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/")
-        } ?: error("no picture track")
-        val audioTrack = (0 until audio.trackCount).firstOrNull { index ->
-            audio.getTrackFormat(index).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/")
-        } ?: error("no sound track")
+        // Everything up to the loop can fail on a file this phone cannot stream, and an MKV with no
+        // AVC picture is the ordinary case: the two extractors and the sound stage were opened
+        // before the try that releases them, so each of those failures left two extractors and
+        // their file descriptors open - and a codec when the decoder had already started. Casting
+        // again leaked again, until Android's ~32 codec instances ran out and no cast of any kind
+        // could start. They are opened and closed here instead.
+        var sound: Sound? = null
+        var encoderFormat: MediaFormat? = null
+        var pictureFormat: MediaFormat? = null
+        try {
+            video.setDataSource(context, uri, null)
+            audio.setDataSource(context, uri, null)
 
-        val videoFormat = video.getTrackFormat(videoTrack)
-        val audioFormat = audio.getTrackFormat(audioTrack)
-        val videoMime = videoFormat.getString(MediaFormat.KEY_MIME).orEmpty()
-        if (videoMime != MediaFormat.MIMETYPE_VIDEO_AVC) error("picture is $videoMime, not avc")
+            val videoTrack = (0 until video.trackCount).firstOrNull { index ->
+                video.getTrackFormat(index).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/")
+            } ?: error("no picture track")
+            val audioTrack = (0 until audio.trackCount).firstOrNull { index ->
+                audio.getTrackFormat(index).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/")
+            } ?: error("no sound track")
 
-        video.selectTrack(videoTrack)
-        video.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-        audio.selectTrack(audioTrack)
-        audio.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            val videoFormat = video.getTrackFormat(videoTrack)
+            pictureFormat = videoFormat
+            val audioFormat = audio.getTrackFormat(audioTrack)
+            val videoMime = videoFormat.getString(MediaFormat.KEY_MIME).orEmpty()
+            if (videoMime != MediaFormat.MIMETYPE_VIDEO_AVC) error("picture is $videoMime, not avc")
 
+            video.selectTrack(videoTrack)
+            video.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            audio.selectTrack(audioTrack)
+            audio.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+
+            sound = Sound(audioFormat, level) { live.stopped }
+            encoderFormat = sound.start(audio)
+        } catch (e: Throwable) {
+            runCatching { sound?.release() }
+            runCatching { video.release() }
+            runCatching { audio.release() }
+            throw e
+        }
+        val gain = sound ?: error("the sound stage did not start")
+        val soundFormat = encoderFormat ?: error("the encoder named no format")
+        val videoFormat = pictureFormat ?: error("no picture format")
         val baseUs = video.sampleTime.takeIf { it >= 0L } ?: startUs
-
-        val sound = Sound(audioFormat, level) { live.stopped }
-        val encoderFormat = sound.start(audio)
 
         val info = MediaCodec.BufferInfo()
         // A sample larger than the buffer makes readSampleData throw, and the throw ends the whole
@@ -286,7 +308,7 @@ object LiveCastGain {
         fun openSegment() {
             val target = MediaMuxer(live.segment(index).absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             videoOut = target.addTrack(videoFormat)
-            audioOut = target.addTrack(encoderFormat)
+            audioOut = target.addTrack(soundFormat)
             target.start()
             muxer = target
             samplesInSegment = 0
@@ -405,7 +427,7 @@ object LiveCastGain {
                         var catchUp = 0
                         while (lastSoundUs < pts && !soundDone && catchUp < SOUND_CATCHUP_STEPS) {
                             if (live.stopped) throw kotlinx.coroutines.CancellationException("stopped")
-                            soundDone = !sound.pump(baseUs, ::writeSound)
+                            soundDone = !gain.pump(baseUs, ::writeSound)
                             catchUp++
                         }
                         // The segment ends where the next one starts, so the playlist adds up to the
@@ -427,7 +449,7 @@ object LiveCastGain {
                     if (pts > segmentLastUs) segmentLastUs = pts
                     video.advance()
                 } else {
-                    soundDone = !sound.pump(baseUs, ::writeSound)
+                    soundDone = !gain.pump(baseUs, ::writeSound)
                 }
                 // Where the media itself starts, which is what the lead is measured against: the
                 // clock begins when the first segment has something in it, not when the codecs
@@ -446,7 +468,7 @@ object LiveCastGain {
         } finally {
             runCatching { muxer?.stop() }
             runCatching { muxer?.release() }
-            runCatching { sound.release() }
+            runCatching { gain.release() }
             runCatching { video.release() }
             runCatching { audio.release() }
         }
