@@ -113,10 +113,11 @@ internal fun LazyListScope.animeUpdatesUiItems(
                         ?.let {
                             stringResource(
                                 AYMR.strings.episode_progress,
-                                // The column is milliseconds, which is what the player writes; a
-                                // screen that prints it divides once, here.
-                                formatProgress(it / 1000L),
-                                formatProgress(updatesItem.update.totalSeconds / 1000L),
+                                // The column is milliseconds, which is what the player writes, and
+                                // formatProgress takes milliseconds. Dividing here divided by a
+                                // thousand twice, so a half-watched episode read "0:00 of 0:24".
+                                formatProgress(it),
+                                formatProgress(updatesItem.update.totalSeconds),
                             )
                         },
                     onLongClick = {

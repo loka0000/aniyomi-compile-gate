@@ -1853,10 +1853,14 @@ private fun LazyGridScope.sharedEpisodeItems(
                             formatTime(castingDurationMs),
                         )
                     !episodeItem.episode.seen && episodeItem.episode.lastSecondSeen > 0L ->
+                        // Both are milliseconds, which is what formatTime takes and what the player
+                        // writes; the casting line above is right for the same reason. Passing the
+                        // seconds properties here divided by a thousand twice, so eighteen minutes
+                        // into a twenty-four minute episode read "0:01 of 0:24".
                         stringResource(
                             AYMR.strings.episode_progress,
-                            formatTime(episodeItem.episode.watchedSeconds.toLong()),
-                            formatTime(episodeItem.episode.lengthSeconds.toLong()),
+                            formatTime(episodeItem.episode.lastSecondSeen),
+                            formatTime(episodeItem.episode.totalSeconds),
                         )
                     else -> null
                 }
