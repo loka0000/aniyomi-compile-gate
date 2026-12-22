@@ -1429,7 +1429,7 @@ object CastController : SessionManagerListener<CastSession> {
         try {
             val started = withContext(Dispatchers.IO) {
                 runCatching {
-                    session.start(newItem.video, newItem.animeTitle, newItem.positionMs)
+                    session.start(newItem.video, newItem.animeTitle, newItem.positionMs, newItem.episodeId)
                 }.getOrDefault(false)
             }
             if (!started) {
@@ -1479,7 +1479,7 @@ object CastController : SessionManagerListener<CastSession> {
             resetCastLevel()
             val started = withContext(Dispatchers.IO) {
                 runCatching {
-                    dlna.start(newItem.video, newItem.animeTitle, newItem.positionMs)
+                    dlna.start(newItem.video, newItem.animeTitle, newItem.positionMs, newItem.episodeId)
                 }.getOrDefault(false)
             }
             if (!started) {
@@ -1529,7 +1529,7 @@ object CastController : SessionManagerListener<CastSession> {
         CastStatusHolder.connecting.value = session.deviceName
         val started = withContext(Dispatchers.IO) {
             runCatching {
-                session.start(newItem.video, newItem.animeTitle, newItem.positionMs)
+                session.start(newItem.video, newItem.animeTitle, newItem.positionMs, newItem.episodeId)
             }.getOrDefault(false)
         }
         CastStatusHolder.connecting.value = null
@@ -1560,7 +1560,7 @@ object CastController : SessionManagerListener<CastSession> {
         val restored = before != null &&
             withContext(Dispatchers.IO) {
                 runCatching {
-                    session.start(before.item.video, before.item.animeTitle, before.positionMs)
+                    session.start(before.item.video, before.item.animeTitle, before.positionMs, before.item.episodeId)
                 }.getOrDefault(false)
             }
         if (before != null && restored) {

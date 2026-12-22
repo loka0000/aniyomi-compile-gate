@@ -102,6 +102,15 @@ class DlnaSession(
     private var currentTitle: String = ""
     private var currentVideo: Video? = null
 
+    /**
+     * Which episode this session is on.
+     *
+     * Part of the name of every copy this phone makes: the address a source signs is not an identity
+     * - two episodes can share the same cleaned address - and a copy made for one was handed to the
+     * set for the other.
+     */
+    private var currentEpisodeId: Long = 0L
+
     /** What the set said about the volume under its own floor, once it has answered. */
     private var support: DlnaVolumeSupport? = null
 
@@ -119,7 +128,7 @@ class DlnaSession(
         private set
 
     /** Hands [video] to the TV and starts it. False when the set refused the stream. */
-    suspend fun start(video: Video, title: String, startMs: Long): Boolean {
+    suspend fun start(video: Video, title: String, startMs: Long, episodeId: Long): Boolean {
         lastFailure = null
         lastFailureIsLocal = false
         // A level taken off the set's own volume belongs to the cast that took it. The next episode
@@ -145,6 +154,7 @@ class DlnaSession(
         }
         currentTitle = title
         currentVideo = video
+        currentEpisodeId = episodeId
         // A new episode is a new file: whatever copy the last one was playing is not this one.
         servedCopy = null
         pendingSeekMs = null
@@ -833,7 +843,13 @@ class DlnaSession(
         copyJob = copyScope.launch {
             // The level is handed to the burn, so the copy carries the sound he set as well as the
             // subtitle: the set moves onto this file and off the stream this phone was making.
-            val copy = SubtitleBurn.await(context, subtitle, headers, DlnaAudioGain.percent)
+            val copy = SubtitleBurn.await(
+                context,
+                subtitle,
+                headers,
+                DlnaAudioGain.percent,
+                currentEpisodeId,
+            )
             // A burn that fails leaves the cast exactly as it is. There was a note kept here for a
             // bar that never read it, in English; the cast already reports a failed start through
             // lastFailure, and a burn is not that, so nothing is claimed rather than claimed wrongly.
@@ -846,7 +862,7 @@ class DlnaSession(
     /** Whether a copy for [level] is already there, or is being made right now. */
     private fun copyFor(level: Int): File? {
         val video = currentVideo ?: return null
-        return ProgressiveAudioGain.cachedFile(context, video.videoUrl, level)
+        return ProgressiveAudioGain.cachedFile(context, video.videoUrl, level, currentEpisodeId)
     }
 
     /**
@@ -868,7 +884,7 @@ class DlnaSession(
         if (copyJob?.isActive == true) return
         val headers = video.headers
         copyJob = copyScope.launch {
-            val copy = ProgressiveAudioGain.await(context, video.videoUrl, headers, level)
+            val copy = ProgressiveAudioGain.await(context, video.videoUrl, headers, level, currentEpisodeId)
             if (copy == null) {
                 // Nothing took the level off: not the relay, not a stream from this phone, and not a
                 // copy. Without this the bar went on showing a level the set never had, with no word

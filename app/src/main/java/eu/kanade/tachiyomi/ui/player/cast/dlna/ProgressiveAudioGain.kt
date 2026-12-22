@@ -249,7 +249,7 @@ object ProgressiveAudioGain {
      */
     private fun dir(context: Context): File = File(context.filesDir, DIR).apply { mkdirs() }
 
-    private fun key(url: String, percent: Int): String {
+    private fun key(url: String, percent: Int, episodeId: Long): String {
         // The address the way the player's own buffer takes it: without the query and without a path
         // segment that is only a signature. Hashing the link as it stands meant a source that signs
         // its links gave a different key on every cast, so the copy made last time was never found
@@ -257,19 +257,29 @@ object ProgressiveAudioGain {
         val address = PlayerBufferCache.keyOf(url)
         val digest = MessageDigest.getInstance("SHA-1").digest(address.toByteArray())
         val hash = digest.joinToString("") { String.format(java.util.Locale.ROOT, "%02x", it) }.take(16)
-        return "$hash-$percent"
+        // The episode is part of the name. The cleaned address alone is not an identity: a source
+        // that serves single files as /media/<32-hex-token>/video.mp4 - an ordinary signed CDN -
+        // has every episode at the same cleaned address, so the copy made for one episode was
+        // handed to the set for the next one.
+        return "$hash-$percent-$episodeId"
     }
 
     /** The copy already made for [url] at [percent], or null. */
-    fun cachedFile(context: Context, url: String, percent: Int): File? {
-        val file = File(dir(context), "${key(url, percent)}.mp4")
+    fun cachedFile(context: Context, url: String, percent: Int, episodeId: Long): File? {
+        val file = File(dir(context), "${key(url, percent, episodeId)}.mp4")
         return file.takeIf { it.length() > 0L }?.also { touch(it) }
     }
 
     /** Waits for the copy of [url] at [percent], making it now when it is not there yet. */
-    suspend fun await(context: Context, url: String, headers: Headers?, percent: Int): File? {
-        cachedFile(context, url, percent)?.let { return it }
-        val id = key(url, percent)
+    suspend fun await(
+        context: Context,
+        url: String,
+        headers: Headers?,
+        percent: Int,
+        episodeId: Long,
+    ): File? {
+        cachedFile(context, url, percent, episodeId)?.let { return it }
+        val id = key(url, percent, episodeId)
         // The level he just asked for is the one worth the bandwidth: a copy for a level he has
         // moved on from is stopped rather than run beside it.
         jobs.forEach { (otherId, job) -> if (otherId != id) job.cancel() }
@@ -277,7 +287,7 @@ object ProgressiveAudioGain {
         // quickly could remove the entry before this thread put it there - leaving a finished job in
         // the map, so that link and level was never tried again for the life of the process.
         val job = jobs[id] ?: scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-            runCatching { prepare(context, url, headers, percent) }
+            runCatching { prepare(context, url, headers, percent, episodeId) }
                 .onFailure { logcat(LogPriority.WARN, it) { "cast gain: the copy was not made" } }
             jobs.remove(id)
         }.also {
@@ -285,7 +295,7 @@ object ProgressiveAudioGain {
             it.start()
         }
         job.join()
-        return cachedFile(context, url, percent)
+        return cachedFile(context, url, percent, episodeId)
     }
 
     /** Moves one copy's bar forward, never back, and only speaks for the copy being watched. */
@@ -354,84 +364,89 @@ object ProgressiveAudioGain {
         runCatching { file.setLastModified(System.currentTimeMillis()) }
     }
 
-    private suspend fun prepare(context: Context, url: String, headers: Headers?, percent: Int): File? =
-        withContext(Dispatchers.IO) {
-            val id = key(url, percent)
-            preparingUrl = url
-            publishedKey = id
-            reached[id] = 0
-            preparingPercent = 0
-            detail = ""
-            // A copy he has moved on from is cancelled, and everything below is blocking codec and
-            // muxer work with no suspension point to be cancelled at - cancel() marked the job and
-            // the encode ran to the end anyway, so pressing the level twice ran two full passes at
-            // once. This is what the loops check.
-            val job = coroutineContext[Job]
-            val alive: () -> Boolean = { job?.isActive != false }
-            // A file already on this phone is read where it is: nothing is pulled down and nothing
-            // is copied first, so only the sound is worked on.
-            val local = CastStreams.isLocal(url)
-            val source = File(dir(context), "$id.part")
-            val target = File(dir(context), "$id.mp4")
-            // The copy is muxed under a name the cache does not answer for, and renamed into place
-            // only once it has passed its own check. A copy killed mid-encode - the app killed in the
-            // background, the phone out of room - used to leave a non-empty MP4 at the final name,
-            // and cachedFile serves any file with bytes in it: that episode at that level then failed
-            // on the set for up to three days, with nothing in the app to clear it.
-            val building = File(dir(context), "$id.mp4.building")
-            // The copy goes on with the app in the background and the screen off, which is where
-            // the work used to freeze: the phone dozed and the codecs stopped being fed. The lock
-            // is held for this copy only, and it is never held past it.
-            val lock = holdAwake(context)
-            var downloadMs = 0L
-            try {
-                val startedAt = System.currentTimeMillis()
-                if (!local && !download(context, url, headers, source, id)) {
-                    detail = "download failed"
-                    return@withContext null
+    private suspend fun prepare(
+        context: Context,
+        url: String,
+        headers: Headers?,
+        percent: Int,
+        episodeId: Long,
+    ): File? = withContext(Dispatchers.IO) {
+        val id = key(url, percent, episodeId)
+        preparingUrl = url
+        publishedKey = id
+        reached[id] = 0
+        preparingPercent = 0
+        detail = ""
+        // A copy he has moved on from is cancelled, and everything below is blocking codec and
+        // muxer work with no suspension point to be cancelled at - cancel() marked the job and
+        // the encode ran to the end anyway, so pressing the level twice ran two full passes at
+        // once. This is what the loops check.
+        val job = coroutineContext[Job]
+        val alive: () -> Boolean = { job?.isActive != false }
+        // A file already on this phone is read where it is: nothing is pulled down and nothing
+        // is copied first, so only the sound is worked on.
+        val local = CastStreams.isLocal(url)
+        val source = File(dir(context), "$id.part")
+        val target = File(dir(context), "$id.mp4")
+        // The copy is muxed under a name the cache does not answer for, and renamed into place
+        // only once it has passed its own check. A copy killed mid-encode - the app killed in the
+        // background, the phone out of room - used to leave a non-empty MP4 at the final name,
+        // and cachedFile serves any file with bytes in it: that episode at that level then failed
+        // on the set for up to three days, with nothing in the app to clear it.
+        val building = File(dir(context), "$id.mp4.building")
+        // The copy goes on with the app in the background and the screen off, which is where
+        // the work used to freeze: the phone dozed and the codecs stopped being fed. The lock
+        // is held for this copy only, and it is never held past it.
+        val lock = holdAwake(context)
+        var downloadMs = 0L
+        try {
+            val startedAt = System.currentTimeMillis()
+            if (!local && !download(context, url, headers, source, id)) {
+                detail = "download failed"
+                return@withContext null
+            }
+            downloadMs = System.currentTimeMillis() - startedAt
+            val rebuildStartedAt = System.currentTimeMillis()
+            val sourceUri = if (local) Uri.parse(url) else null
+            val sourceFile = if (local) null else source
+            // A file on this phone has no download half: its bar is the rebuild alone, from the
+            // first byte of the file, not from the middle of a download that never happens.
+            val floor = if (local) 0 else 50
+            if (!remux(context, sourceFile, sourceUri, building, alive) { done ->
+                    // The rebuild's own half of the bar, spread over whatever the download left:
+                    // nothing of the bar is left over at the end.
+                    publish(id, floor + done * (100 - floor) / 100)
                 }
-                downloadMs = System.currentTimeMillis() - startedAt
-                val rebuildStartedAt = System.currentTimeMillis()
-                val sourceUri = if (local) Uri.parse(url) else null
-                val sourceFile = if (local) null else source
-                // A file on this phone has no download half: its bar is the rebuild alone, from the
-                // first byte of the file, not from the middle of a download that never happens.
-                val floor = if (local) 0 else 50
-                if (!remux(context, sourceFile, sourceUri, building, alive) { done ->
-                        // The rebuild's own half of the bar, spread over whatever the download left:
-                        // nothing of the bar is left over at the end.
-                        publish(id, floor + done * (100 - floor) / 100)
-                    }
-                ) {
-                    return@withContext null
-                }
-                // The two halves are logged apart: a copy that is slow on a file already on this
-                // phone has no download in it, so the numbers say which half to look at. Info, not
-                // debug: a log taken from the phone keeps info, and a number nobody can read is a
-                // number nobody has.
-                // Only a finished copy gets the name the cache answers to.
-                if (building.length() <= 0L || !building.renameTo(target)) {
-                    detail = "the copy could not be put in place"
-                    return@withContext null
-                }
-                val rebuildMs = System.currentTimeMillis() - rebuildStartedAt
-                val summary = "cast gain: ${target.length()} bytes, local=$local, road=$road, " +
-                    "download ${downloadMs}ms, rebuild ${rebuildMs}ms, level $percent%, " +
-                    "bitrate <= ${CAST_MAX_BITRATE / 1000}kbps"
-                detail = summary
-                logcat(LogPriority.INFO) { summary }
-                target.takeIf { it.length() > 0L }
-            } finally {
-                runCatching { lock?.let { if (it.isHeld) it.release() } }
-                runCatching { source.delete() }
-                runCatching { building.delete() }
-                if (publishedKey == id) {
-                    preparingPercent = null
-                    preparingUrl = null
-                    publishedKey = null
-                }
+            ) {
+                return@withContext null
+            }
+            // The two halves are logged apart: a copy that is slow on a file already on this
+            // phone has no download in it, so the numbers say which half to look at. Info, not
+            // debug: a log taken from the phone keeps info, and a number nobody can read is a
+            // number nobody has.
+            // Only a finished copy gets the name the cache answers to.
+            if (building.length() <= 0L || !building.renameTo(target)) {
+                detail = "the copy could not be put in place"
+                return@withContext null
+            }
+            val rebuildMs = System.currentTimeMillis() - rebuildStartedAt
+            val summary = "cast gain: ${target.length()} bytes, local=$local, road=$road, " +
+                "download ${downloadMs}ms, rebuild ${rebuildMs}ms, level $percent%, " +
+                "bitrate <= ${CAST_MAX_BITRATE / 1000}kbps"
+            detail = summary
+            logcat(LogPriority.INFO) { summary }
+            target.takeIf { it.length() > 0L }
+        } finally {
+            runCatching { lock?.let { if (it.isHeld) it.release() } }
+            runCatching { source.delete() }
+            runCatching { building.delete() }
+            if (publishedKey == id) {
+                preparingPercent = null
+                preparingUrl = null
+                publishedKey = null
             }
         }
+    }
 
     /** Keeps the processor awake for this copy, so a screen that goes off does not stop it. */
     private fun holdAwake(context: Context): PowerManager.WakeLock? = runCatching {

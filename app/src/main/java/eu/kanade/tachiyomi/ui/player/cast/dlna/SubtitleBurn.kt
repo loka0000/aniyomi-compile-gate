@@ -112,18 +112,26 @@ object SubtitleBurn {
      * takes it - without the query and without a segment that is only a signature - so both agree
      * on what the same file is.
      */
-    private fun key(subtitle: CastSubtitle, levelPercent: Int): String {
+    private fun key(subtitle: CastSubtitle, levelPercent: Int, episodeId: Long): String {
         val address = PlayerBufferCache.keyOf(subtitle.videoUrl)
         // The level is part of the name: a copy made at 50% is not the copy for 100%, and reusing it
         // would hand the set a file that is quiet at a level he has moved on from.
-        val raw = "$address|${subtitle.embeddedIndex}|${subtitle.filePath}|$levelPercent"
+        // The episode is part of the name for the same reason as the audio copy: the cleaned
+        // address is not an identity when a source signs its links in the path, and two episodes
+        // would then share one burned file.
+        val raw = "$address|${subtitle.embeddedIndex}|${subtitle.filePath}|$levelPercent|$episodeId"
         val digest = MessageDigest.getInstance("SHA-1").digest(raw.toByteArray())
         return digest.joinToString("") { String.format(java.util.Locale.ROOT, "%02x", it) }.take(16)
     }
 
     /** The copy already made for this subtitle, or null. */
-    fun cachedFile(context: Context, subtitle: CastSubtitle, levelPercent: Int = 100): File? {
-        val file = File(dir(context), "${key(subtitle, levelPercent)}.mp4")
+    fun cachedFile(
+        context: Context,
+        subtitle: CastSubtitle,
+        levelPercent: Int = 100,
+        episodeId: Long = 0L,
+    ): File? {
+        val file = File(dir(context), "${key(subtitle, levelPercent, episodeId)}.mp4")
         return file.takeIf { it.length() > 0L }?.also {
             runCatching { it.setLastModified(System.currentTimeMillis()) }
         }
@@ -142,11 +150,12 @@ object SubtitleBurn {
         subtitle: CastSubtitle,
         headers: Headers? = null,
         levelPercent: Int = 100,
+        episodeId: Long = 0L,
         onProgress: (Float) -> Unit = {},
     ): File? = withContext(Dispatchers.IO) {
         if (!subtitle.hasSomething) return@withContext null
         val level = levelPercent.coerceIn(1, 100)
-        cachedFile(context, subtitle, level)?.let { return@withContext it }
+        cachedFile(context, subtitle, level, episodeId)?.let { return@withContext it }
         // One burn at a time: a second one on a phone that is already encoding is what makes both
         // of them useless.
         // The flag belongs to this burn: the completion callback runs on ffmpeg's own thread and can
@@ -155,8 +164,8 @@ object SubtitleBurn {
         val burnId = takeRunning() ?: return@withContext null
         // The running burn, so a cast that ends can stop it: the flag below only stops the waiting.
         var burnSessionId: Long? = null
-        val target = File(dir(context), "${key(subtitle, level)}.mp4")
-        val partial = File(dir(context), "${key(subtitle, level)}.part.mp4")
+        val target = File(dir(context), "${key(subtitle, level, episodeId)}.mp4")
+        val partial = File(dir(context), "${key(subtitle, level, episodeId)}.part.mp4")
         try {
             // Where ffmpeg is told to read the video. A content:// address - a video in the
             // downloads folder is one - is not something ffmpeg can open at all, so it is handed a
