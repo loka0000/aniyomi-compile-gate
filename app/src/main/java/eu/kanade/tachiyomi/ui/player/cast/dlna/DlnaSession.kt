@@ -333,7 +333,8 @@ class DlnaSession(
         // open meant setPercent picked "ready", setQuiet answered "the phone is doing it", and the
         // bar showed a level nothing applied while the set played at full volume.
         val fromAddress = if (CastStreams.mimeOf(url) == HLS_MIME) true else null
-        val segmented = fromAddress ?: when (val type = server.probeType(published)) {
+        val probed = if (fromAddress == null) server.probeType(published) else null
+        val segmented = fromAddress ?: when (val type = probed) {
             null -> null
             else -> when {
                 type.contains("mpegurl") -> true
@@ -343,6 +344,9 @@ class DlnaSession(
             }
         }
         server.noteStream(segmented)
+        // What the answer itself said the stream is, so a link whose address has no extension is
+        // served as what it really is instead of the video/mp4 the address falls back to.
+        server.noteType(url, probed)
         return published
     }
 

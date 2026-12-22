@@ -59,6 +59,14 @@ class DlnaRelay(
     private val orderLock = Any()
 
     /**
+     * What the source itself said each published link is, by token.
+     *
+     * An address cannot say: a link with no extension - a stream behind .../master, or a query - is
+     * announced as video/mp4 by the address alone, and the answer said something else.
+     */
+    private val types = ConcurrentHashMap<String, String>()
+
+    /**
      * How many links are kept: the cap, raised to fit the largest playlist served.
      *
      * A playlist longer than the cap publishes more links than the cap holds, and those are exactly
@@ -91,6 +99,14 @@ class DlnaRelay(
 
     /** Tells the gain stage what kind of stream it is about to serve. */
     fun noteStream(isSegmented: Boolean?) = DlnaAudioGain.noteStream(isSegmented)
+
+    /** Records the type the source answered with for [url], when it said one. */
+    fun noteType(url: String, type: String?) {
+        val clean = type?.substringBefore(';')?.trim()?.lowercase()
+        if (clean.isNullOrEmpty()) return
+        val token = tokens[url] ?: return
+        types[token] = clean
+    }
 
     fun gainMode(): DlnaAudioGain.Mode = DlnaAudioGain.mode
 
@@ -162,6 +178,7 @@ class DlnaRelay(
     /** Forgets a published link: the set that asks for it now gets a 404. */
     private fun drop(token: String) {
         targets.remove(token)
+        types.remove(token)
         for (url in tokens.keys.toList()) {
             if (tokens[url] == token) tokens.remove(url)
         }
@@ -240,6 +257,7 @@ class DlnaRelay(
     fun clear() {
         targets.clear()
         tokens.clear()
+        types.clear()
         order.clear()
     }
 
@@ -317,7 +335,8 @@ class DlnaRelay(
         // application/octet-stream would hand that label on, and the link the relay published ends in
         // the fragment's own extension - the two have to agree, so a missing or generic type is read
         // off the address instead.
-        val contentType = if (upstreamType.isGenericType()) CastStreams.mimeOf(target.url) else upstreamType
+        val contentType = types[token]
+            ?: if (upstreamType.isGenericType()) CastStreams.mimeOf(target.url) else upstreamType
         val status = when (response.code) {
             206 -> Response.Status.PARTIAL_CONTENT
             200 -> Response.Status.OK
