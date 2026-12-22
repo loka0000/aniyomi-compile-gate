@@ -1162,7 +1162,18 @@ object CastController : SessionManagerListener<CastSession> {
         // cast() only says the load was asked for. The screen that called this says the episode was
         // sent, so it waits for the receiver's own answer first: "sent to the TV" followed by a
         // refusal was two things said about the same press.
-        val refusal = withTimeoutOrNull(LOAD_ANSWER_TIMEOUT_MS) { pendingLoad?.await() }
+        val answer = pendingLoad
+        // A receiver that never answers is not a receiver that took it. The timeout used to fold
+        // into the same null as a success, so a TV that said nothing at all was reported as sent.
+        val answered = answer != null &&
+            withTimeoutOrNull(LOAD_ANSWER_TIMEOUT_MS) {
+                answer.await()
+                true
+            } == true
+        if (!answered) {
+            return Result.failure(CastRefusedException(CastRefusal(CastRefusal.Reason.SET_REFUSED)))
+        }
+        val refusal = answer?.getCompleted()
         return if (refusal == null) {
             Result.success(Unit)
         } else {
