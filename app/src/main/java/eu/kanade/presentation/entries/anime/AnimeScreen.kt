@@ -738,7 +738,7 @@ private fun AnimeScreenSmallImpl(
                                 seasonLines = seasonLines(
                                     from = card,
                                     linked = ExtraTrackLink.get(state.anime.id),
-                                    currentSeason = currentSeason,
+                                    seriesSeasonNumber = state.anime.seasonNumber.toInt(),
                                     availableHere = availableEpisodesForCard(sourceEpisodeCount, card),
                                     nextAiringDay = if (state.airingTime > 0L) {
                                         formatAirDate(state.airingAtMillis)
@@ -1153,7 +1153,7 @@ fun AnimeScreenLargeImpl(
                                     seasonLines = seasonLines(
                                         from = card,
                                         linked = ExtraTrackLink.get(state.anime.id),
-                                        currentSeason = currentSeason,
+                                        seriesSeasonNumber = state.anime.seasonNumber.toInt(),
                                         availableHere = availableEpisodesForCard(sourceEpisodeCount, card),
                                         nextAiringDay = if (state.airingTime > 0L) {
                                             formatAirDate(state.airingAtMillis)
@@ -1450,7 +1450,12 @@ private fun availability(state: AnimeScreenModel.State.Success): Availability {
 private fun seasonLines(
     from: Availability?,
     linked: List<ExtraTrackLink.Entry>,
-    currentSeason: Int,
+    // The number the tracker uses for the season this page is about, which is what the line below
+    // compares against. It used to be handed the picker's index into the seasons on this page -
+    // 0-based, and not a season number - so the season he was looking at never matched its own line
+    // (index 0 is not season 1, so it read complete) and a page whose index happened to equal
+    // another season's number printed this series' count on that other season.
+    seriesSeasonNumber: Int,
     availableHere: Int,
     nextAiringDay: String?,
     today: String,
@@ -1514,7 +1519,7 @@ private fun seasonLines(
             }
             // Every season before the running one has finished: it counts itself out of itself.
             else -> {
-                val have = if (number == currentSeason) availableHere.coerceIn(0, total) else total
+                val have = if (number == seriesSeasonNumber) availableHere.coerceIn(0, total) else total
                 PartLineKey(number, 1) to PartLineText(
                     AnnotatedString(stringResource(AYMR.strings.season_progress_line, name, have, total)),
                 )
