@@ -152,6 +152,18 @@ object CastController : SessionManagerListener<CastSession> {
     private var positionOnEnd = 0L
     private var castFromPlayer = false
 
+    /**
+     * What a set was playing before the next episode was handed to it, kept for the moment that
+     * episode is refused: the set stops on its way onto the new one, so without this the cast that
+     * was on it is gone and the phone has nothing to put back.
+     */
+    private data class PreviousCast(
+        val item: CastItem,
+        val queue: CastQueue?,
+        val fromPlayer: Boolean,
+        val positionMs: Long,
+    )
+
     /** The DLNA TV that is connected right now; null when the cast is on Google Cast or nothing. */
     private var dlnaSession: DlnaSession? = null
     private var dlnaJob: Job? = null
@@ -411,8 +423,9 @@ object CastController : SessionManagerListener<CastSession> {
         if (session == null) {
             // No Google Cast session: a DLNA set that is already connected takes the episode.
             val dlna = dlnaSession ?: return false
+            val previous = item?.let { PreviousCast(it, queue, castFromPlayer, lastDlnaPosition) }
             rememberCast(newItem, castQueue, fromPlayer)
-            scope.launch { sendToDlna(dlna, newItem) }
+            scope.launch { sendToDlna(dlna, newItem, previous, fromPlayer) }
             return true
         }
         val client = session.remoteMediaClient ?: return false
@@ -525,23 +538,22 @@ object CastController : SessionManagerListener<CastSession> {
         return target.takeIf { it.length() > 0L }
     }
 
+    /** The cast written where a restarted app finds it, the same one [rememberCast] writes. */
+    private fun castRecordOf(castItem: CastItem): CastRecord.Last = CastRecord.Last(
+        animeId = castItem.animeId,
+        episodeId = castItem.episodeId,
+        animeTitle = castItem.animeTitle,
+        episodeName = castItem.episodeName,
+        position = castItem.positionMs,
+        at = System.currentTimeMillis(),
+    )
+
     /** What every cast remembers, whichever way it went out. */
     private fun rememberCast(newItem: CastItem, castQueue: CastQueue?, fromPlayer: Boolean) {
         item = newItem
         // What is on the TV now, written where a restarted app can still find it: the cast itself
         // cannot survive the process, but the fact that one was running can.
-        runCatching {
-            Injekt.get<CastRecord>().save(
-                CastRecord.Last(
-                    animeId = newItem.animeId,
-                    episodeId = newItem.episodeId,
-                    animeTitle = newItem.animeTitle,
-                    episodeName = newItem.episodeName,
-                    position = newItem.positionMs,
-                    at = System.currentTimeMillis(),
-                ),
-            )
-        }
+        runCatching { Injekt.get<CastRecord>().save(castRecordOf(newItem)) }
         queue = castQueue
         castFromPlayer = fromPlayer
         // A new episode on the TV may run past its own end; the previous one already did.
@@ -1050,7 +1062,12 @@ object CastController : SessionManagerListener<CastSession> {
         }
     }
 
-    private suspend fun sendToDlna(session: DlnaSession, newItem: CastItem) {
+    private suspend fun sendToDlna(
+        session: DlnaSession,
+        newItem: CastItem,
+        previous: PreviousCast?,
+        fromPlayer: Boolean,
+    ) {
         CastStatusHolder.connecting.value = session.deviceName
         val started = withContext(Dispatchers.IO) {
             runCatching {
@@ -1060,9 +1077,38 @@ object CastController : SessionManagerListener<CastSession> {
         CastStatusHolder.connecting.value = null
         if (started) {
             startDlnaPolling()
-        } else {
-            CastStatusHolder.state.value = null
+            return
         }
+        // The set took nothing, and it stopped what it was playing on its way here. The bar used to
+        // be blanked and the refusal never said, so the episode was left recorded as if it had
+        // played while the television sat on nothing.
+        val refusal = dlnaRefusal(session)
+        lastRefusal = refusal
+        val before = previous
+        val restored = before != null &&
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    session.start(before.item.video, before.item.animeTitle, before.positionMs)
+                }.getOrDefault(false)
+            }
+        if (before != null && restored) {
+            // The episode that was on the set is on it again, so the cast is that one, and the bar
+            // keeps showing what the television is really playing.
+            item = before.item
+            queue = before.queue
+            castFromPlayer = before.fromPlayer
+            lastDlnaPosition = before.positionMs
+            runCatching { Injekt.get<CastRecord>().save(castRecordOf(before.item)) }
+            startDlnaPolling()
+        } else {
+            // There was nothing to go back to: this cast ends here, with the record of it, rather
+            // than leaving a bar and a card for an episode the set never took.
+            runCatching { Injekt.get<CastRecord>().clear() }
+            // The phone comes back to where he cast from, not to the start of the episode.
+            lastDlnaPosition = newItem.positionMs
+            endDlna(session)
+        }
+        if (fromPlayer) showRefusal(refusal)
     }
 
     /** Reads where the TV is and what it is doing, so the bar shows the set and not a guess. */
