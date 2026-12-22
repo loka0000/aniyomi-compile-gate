@@ -286,14 +286,20 @@ object ProgressiveAudioGain {
         // Started after it is in the map: a launch starts on IO at once, and a prepare that failed
         // quickly could remove the entry before this thread put it there - leaving a finished job in
         // the map, so that link and level was never tried again for the life of the process.
-        val job = jobs[id] ?: scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-            runCatching { prepare(context, url, headers, percent, episodeId) }
-                .onFailure { logcat(LogPriority.WARN, it) { "cast gain: the copy was not made" } }
-            jobs.remove(id)
-        }.also {
-            jobs[id] = it
-            it.start()
+        // Looked up and put in one step: `jobs[id] ?: launch { ... }.also { jobs[id] = it }` let two
+        // callers - the bar and the notification service - both see no entry and both prepare the
+        // same .part and .building files, so a copy could be written from two HTTP bodies at once.
+        val job = jobs.computeIfAbsent(id) {
+            scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                runCatching { prepare(context, url, headers, percent, episodeId) }
+                    .onFailure { logcat(LogPriority.WARN, it) { "cast gain: the copy was not made" } }
+                jobs.remove(id)
+            }
         }
+        // Started after it is in the map: a launch starts on IO at once, and a prepare that failed
+        // quickly could remove the entry before this thread put it there - leaving a finished job in
+        // the map, so that link and level was never tried again for the life of the process.
+        job.start()
         job.join()
         return cachedFile(context, url, percent, episodeId)
     }
