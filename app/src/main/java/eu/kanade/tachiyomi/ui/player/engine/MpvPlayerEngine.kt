@@ -110,13 +110,18 @@ class MpvPlayerEngine(
     }
 
     override fun setVolume(volume: Float) {
-        MPVLib.setPropertyInt("volume", (volume.coerceIn(0f, 1f) * 100f).toInt())
-        refreshState()
+        val level = volume.coerceIn(0f, 1f)
+        MPVLib.setPropertyInt("volume", (level * 100f).toInt())
+        // What was just set is published here, as in setPaused: a slider drag calls this many times a
+        // second, and refreshState reads five properties through JNI, each taking mpv's core lock,
+        // on the main thread. The poller reports anything else that changed.
+        _state.update { it.copy(volume = level) }
     }
 
     override fun selectAudioTrack(trackId: String) {
         trackId.toIntOrNull()?.let { MPVLib.setPropertyInt("aid", it) }
-        refreshState()
+        // No read-back: the poller reports the track list and the selection, and this runs on the
+        // main thread from the track sheet.
     }
 
     override fun selectSubtitleTrack(trackId: String?) {
@@ -128,17 +133,14 @@ class MpvPlayerEngine(
         } else {
             MPVLib.setPropertyInt("sid", id)
         }
-        refreshState()
     }
 
     override fun addExternalSubtitle(uri: String, label: String, mimeType: String?) {
         MPVLib.command(arrayOf("sub-add", uri, "select", label))
-        refreshState()
     }
 
     override fun addExternalAudio(uri: String, label: String) {
         MPVLib.command(arrayOf("audio-add", uri, "select", label))
-        refreshState()
     }
 
     override fun setSubtitleDelay(delayMs: Long) {
