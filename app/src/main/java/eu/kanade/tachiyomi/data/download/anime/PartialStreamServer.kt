@@ -303,7 +303,13 @@ object PartialStreamServer {
 
         /** How far the file is fetched without a gap from [position]. */
         private fun frontier(): Long {
-            val state = store.load(key) ?: return position
+            // No state file means the download's own bookkeeping is gone: it finished (and the file
+            // on disk is complete) or it was cancelled. Answering `position` here made the player
+            // wait the whole idle timeout for a frontier that could never move, and then read EOF
+            // and treat the episode as finished - which is what happened in the moment a download
+            // completed under a playing episode. The bytes come from the file itself, so claiming
+            // the whole length is safe: a file that really is short still reads to its own end.
+            val state = store.load(key) ?: return total
             return state.coversFrom(position)
         }
 
