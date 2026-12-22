@@ -386,7 +386,7 @@ object CastController : SessionManagerListener<CastSession> {
     fun currentPlayerQueue(): CastQueue? = playerQueue
 
     /** The queue in use: the controller's own when it could be resolved, the caller's otherwise. */
-    private fun queueInUse(): CastQueue? = ownQueue ?: queue
+    private fun queueInUse(): CastQueue? = ownQueue?.takeIf { ownQueueAnimeId == item?.animeId } ?: queue
 
     /**
      * Builds the controller's own queue for [animeId], or null when the series cannot be resolved
@@ -783,7 +783,15 @@ object CastController : SessionManagerListener<CastSession> {
             ownQueue = null
             // The entry point's selection is taken here, while it is still there to ask.
             val selection = castQueue?.selection()
-            scope.launch { ownQueue = buildOwnQueue(newItem.animeId, selection) }
+            scope.launch {
+                val built = buildOwnQueue(newItem.animeId, selection)
+                // The cast can have moved to another series while this was resolving, and the queue
+                // of the series he left is not this cast's queue: assigning it anyway put A's next
+                // episode on the TV while the bar named B, and marked A's episodes watched.
+                if (ownQueueAnimeId == newItem.animeId && item?.animeId == newItem.animeId) {
+                    ownQueue = built
+                }
+            }
         }
         // A new episode on the TV may run past its own end; the previous one already did.
         advancedEpisodeId = null
