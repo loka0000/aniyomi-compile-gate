@@ -475,10 +475,12 @@ fun PlayerControls(
                 val mediaTitle by viewModel.mediaTitle.collectAsState()
                 val animeTitle by viewModel.animeTitle.collectAsState()
                 val playingEpisode by viewModel.currentEpisode.collectAsState()
+                val playingAnime by viewModel.currentAnime.collectAsState()
                 val tmdbEpisodeTitle by produceState<String?>(
                     initialValue = null,
                     animeTitle,
                     playingEpisode?.episode_number,
+                    playingAnime?.seasonNumber,
                 ) {
                     val preferences = Injekt.get<TmdbPreferences>()
                     val key = TmdbClient.key(preferences.apiKey().get())
@@ -486,7 +488,7 @@ fun PlayerControls(
                     value = if (key.isBlank() || number == null || !preferences.enabled().get()) {
                         null
                     } else {
-                        TmdbClient.episodeName(key, animeTitle, number)
+                        TmdbClient.episodeName(key, animeTitle, playingAnime?.seasonNumber?.toInt(), number)
                     }
                 }
                 val currentVideo by viewModel.currentVideo.collectAsState()

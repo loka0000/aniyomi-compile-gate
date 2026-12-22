@@ -153,11 +153,24 @@ object TmdbClient {
         trailer?.optString("key")?.takeIf { it.isNotBlank() }
     }
 
-    /** The TMDB name of one episode of a series, season 1 unless TMDB has no such episode. */
-    suspend fun episodeName(apiKey: String, seriesTitle: String, number: Float): String? {
+    /**
+     * The TMDB name of one episode of a series, in [seasonNumber] when the app knows it.
+     *
+     * The season used to be hardcoded to 1, so season 2 episode 5 was titled with season 1 episode
+     * 5's name - the wrong line in the player header for every season past the first. The first
+     * season is still the fallback, for a series the app has not numbered.
+     */
+    suspend fun episodeName(apiKey: String, seriesTitle: String, seasonNumber: Int?, number: Float): String? {
         val show = find(apiKey, seriesTitle) ?: return null
         if (show.kind != "tv") return null
         val wanted = number.toInt()
+        val season = seasonNumber?.takeIf { it > 0 } ?: 1
+        season(apiKey, show.id, season)
+            .firstOrNull { it.number == wanted }
+            ?.name
+            ?.takeIf { it.isNotBlank() }
+            ?.let { return it }
+        if (season == 1) return null
         return season(apiKey, show.id, 1)
             .firstOrNull { it.number == wanted }
             ?.name
