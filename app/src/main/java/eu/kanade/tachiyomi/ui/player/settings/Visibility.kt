@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.player.settings
 
+import eu.kanade.tachiyomi.animesource.model.Hoster
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.inSavedOrder
 import tachiyomi.core.common.preference.Preference
 
@@ -68,6 +69,11 @@ object Visibility {
                 Level.GLOBAL -> parts[3]
             }
         }
+        // The downloaded episode's row is named with this constant, which is the app's own marker
+        // and not a server. The eye used to be drawn on that row, so a rule against it can still be
+        // in his preferences - and it would hide the downloaded episode of every series, from the
+        // automatic choice as well as from the sheet.
+        names.remove(Hoster.NO_HOSTER_LIST)
         // A name shown at a more specific level is not hidden any more.
         return names.filterNot { name -> !isHidden(rules, kind, name, animeId, sourceId) }.toSet()
     }
