@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.ui.player.cast.dlna
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -63,15 +65,20 @@ object DlnaDiscovery {
             // Some sets only answer a general search, so a quiet network is asked once more.
             if (locations.isEmpty()) locations = search(listOf("ssdp:all"), timeoutMs)
             val deadline = System.currentTimeMillis() + DESCRIBE_BUDGET_MS
-            val found = mutableListOf<DlnaDevice>()
-            for (location in locations) {
-                // Dismissing the sheet cancels this, and it stops here rather than finishing the
-                // list first: runCatching stops an exception, not a wait.
-                currentCoroutineContext().ensureActive()
-                if (System.currentTimeMillis() > deadline) break
-                runCatching { describe(describeClient, location) }.getOrNull()?.let { found.add(it) }
-            }
-            found.distinctBy { it.udn }.sortedBy { it.friendlyName.lowercase() }
+            // The descriptions are fetched side by side, not one after another: a device that
+            // answers the search and then serves no description cost its full four second call
+            // timeout, and the old loop then broke on the budget - so one slow set, or two, and
+            // every television after them was never described and never appeared in the picker.
+            val described = locations.map { location ->
+                async {
+                    // Dismissing the sheet cancels this, and it stops here rather than finishing the
+                    // list first: runCatching stops an exception, not a wait.
+                    currentCoroutineContext().ensureActive()
+                    if (System.currentTimeMillis() > deadline) return@async null
+                    runCatching { describe(describeClient, location) }.getOrNull()
+                }
+            }.awaitAll().filterNotNull()
+            described.distinctBy { it.udn }.sortedBy { it.friendlyName.lowercase() }
         }
 
     /** The description addresses that answered [targets], in the order they arrived. */
