@@ -12,7 +12,8 @@
     <string name="pref_player_internal">مشغل داخلي</string>
     <string name="pref_player_internal_summary">التقدم، والتحكم، والإتجاه</string>
     <string name="pref_progress_mark_as_seen">في أي نسبة تحدد الحلقة كـ\"تم مشاهدتها\"</string>
-    <string name="pref_preserve_watching_position">الحفاظ على موضع المشاهدة على الحلقات التي تمت مشاهدتها</string>
+    <string name="pref_preserve_watching_position">حافظ على الموضع حتى لو الحلقة خلصت</string>
+    <string name="pref_preserve_watching_position_summary">إعادة فتح الحلقة بترجّعك للثانية اللي وقفت عندها، مهما كان علم المشاهدة. لو قفلت الإعداد ده، الحلقة اللي وصلت لآخرها بتبدأ من الأول.</string>
     <string name="pref_category_player_orientation">التوجيه</string>
     <string name="rotation_video">تدوير الفيديو</string>
     <string name="rotation_reverse_landscape">الوضع الأفقي العكسي</string>

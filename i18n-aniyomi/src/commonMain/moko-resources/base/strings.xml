@@ -56,7 +56,8 @@
     <string name="pref_progress_90" translatable="false">90%</string>
     <string name="pref_progress_95" translatable="false">95%</string>
     <string name="pref_progress_100" translatable="false">100%</string>
-    <string name="pref_preserve_watching_position">Preserve watch position on seen episodes</string>
+    <string name="pref_preserve_watching_position">Keep the position even at the end of an episode</string>
+    <string name="pref_preserve_watching_position_summary">Reopening an episode comes back to the second it stopped at, whatever its watched flag says. Turning this off restarts an episode that reached its end.</string>
     <string name="pref_category_player_orientation">Orientation</string>
     <string name="rotation_video">Video</string>
     <string name="rotation_reverse_landscape">Reverse landscape</string>

@@ -63,6 +63,7 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
             Preference.PreferenceItem.SwitchPreference(
                 preference = playerPreferences.preserveWatchingPosition(),
                 title = stringResource(AYMR.strings.pref_preserve_watching_position),
+                subtitle = stringResource(AYMR.strings.pref_preserve_watching_position_summary),
             ),
             Preference.PreferenceItem.ListPreference(
                 preference = playerPreferences.defaultPlayerOrientationType(),
