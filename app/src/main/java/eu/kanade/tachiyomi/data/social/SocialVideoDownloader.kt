@@ -215,8 +215,18 @@ object SocialVideoDownloader {
             // if creating the new one failed.
             val previous = folder.findFile(name)
             val created = folder.createFile(name) ?: return@withContext null
-            downloaded.inputStream().use { input ->
-                created.openOutputStream()?.use { output -> input.copyTo(output) }
+            val wrote = runCatching {
+                downloaded.inputStream().use { input ->
+                    // A stream that could not be opened used to leave an empty file behind and the
+                    // download was still reported as done.
+                    val output = created.openOutputStream() ?: return@runCatching false
+                    output.use { stream -> input.copyTo(stream) }
+                    true
+                }
+            }.getOrDefault(false)
+            if (!wrote) {
+                runCatching { created.delete() }
+                return@withContext null
             }
             if (previous != null && previous.uri != created.uri) runCatching { previous.delete() }
 
