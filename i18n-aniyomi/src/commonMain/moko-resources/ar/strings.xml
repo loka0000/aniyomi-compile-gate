@@ -919,6 +919,7 @@
     <string name="pref_player_torrents_proxy_url_invalid_uri">العنوان مش صحيح</string>
     <string name="pref_player_torrents_proxy_url_invalid_protocol">بروتوكول مش مدعوم: \"%s\"</string>
     <string name="player_chapter_type_mixedop">مقدمة مختلطة</string>
+    <string name="player_track_fallback_label">المسار %1$d</string>
     <string name="player_sheets_track_delay">تأخير</string>
     <string name="player_sheets_track_palette">الألوان</string>
     <string name="player_sheets_qualities_title">الجودات</string>

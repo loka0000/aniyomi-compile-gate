@@ -1067,19 +1067,30 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
         )
     }
 
-    private fun Tracks.toEngineTracks(type: Int): List<EngineTrack> = groups
-        .filter { it.type == type }
-        .flatMap { group ->
-            (0 until group.length).map { index ->
-                val format = group.mediaTrackGroup.getFormat(index)
-                EngineTrack(
-                    id = trackKey(group, index),
-                    label = format.label ?: format.language ?: "Track ${index + 1}",
-                    language = format.language,
-                    isSelected = group.isTrackSelected(index),
-                )
+    private fun Tracks.toEngineTracks(type: Int): List<EngineTrack> {
+        // Numbered across every group of this type, not within each one. Two groups each started at
+        // "Track 1", so the list showed the same name twice, and putting a chosen track back by name
+        // gave up on the duplicate instead of choosing it. The name is translated as well: it is
+        // read by him, not by the engine.
+        var number = 0
+        return groups
+            .filter { it.type == type }
+            .flatMap { group ->
+                (0 until group.length).map { index ->
+                    val format = group.mediaTrackGroup.getFormat(index)
+                    number += 1
+                    EngineTrack(
+                        id = trackKey(group, index),
+                        label = format.label ?: format.language ?: appContext.stringResource(
+                            AYMR.strings.player_track_fallback_label,
+                            number,
+                        ),
+                        language = format.language,
+                        isSelected = group.isTrackSelected(index),
+                    )
+                }
             }
-        }
+    }
 
     /** The caption size fraction for a scale, clamped to the range the slider offers. */
     private fun captionFraction(scale: Float): Float =
