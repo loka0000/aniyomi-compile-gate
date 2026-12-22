@@ -1641,8 +1641,22 @@ object CastController : SessionManagerListener<CastSession> {
                 stopped = if (!switching && state == "STOPPED") stopped + 1 else 0
                 if (stopped >= DLNA_STOPPED_LIMIT) {
                     stopped = 0
-                    val atTheEnd = knownDuration > 0L &&
-                        lastDlnaPosition >= knownDuration - END_TOLERANCE_MS
+                    // A stream this phone made knows when it has written its last segment, and that
+                    // is the episode's end whatever the set or the phone says the length is: an
+                    // episode never played before has no length here at all, and the set's own
+                    // length is a playlist that was still growing.
+                    val producerFinished = liveStream && session.liveFinished
+                    val atTheEnd = producerFinished ||
+                        (
+                            knownDuration > 0L &&
+                                lastDlnaPosition >= knownDuration - END_TOLERANCE_MS
+                            )
+                    if (atTheEnd && producerFinished) {
+                        // The set stopped at the end of the stream: the episode is over, so it is
+                        // marked and the next one is sent, instead of the cast ending as if the
+                        // television had gone away.
+                        advance()
+                    }
                     if (!atTheEnd) {
                         // The cast is over on the television: nothing here asked it to stop and it
                         // is not the end of the episode. The session ends with it, so the bar and the
