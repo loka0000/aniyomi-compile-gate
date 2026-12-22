@@ -55,6 +55,17 @@ class DlnaSession(
 
     /** The stream this phone is making for the set right now, if any. */
     private var liveGain: LiveCastGain.Live? = null
+
+    /**
+     * The second of the episode the stream this phone is making starts at.
+     *
+     * The stream is built from that second and numbers its own timeline from zero, so everything the
+     * set reports about it is shifted back by this before it leaves the session. Without the shift
+     * the bar showed 0:0x of a twenty-four minute episode, one press of "+10" sent the TV to ten
+     * seconds, and the position written to the episode every five seconds was a few seconds - which
+     * is where continue-watching restarted from.
+     */
+    private var liveStartMs: Long = 0L
     private var requestedLevel: Int = 100
     private var pendingSeekMs: Long? = null
 
@@ -213,7 +224,7 @@ class DlnaSession(
     /** Whether the set reports the position it was asked to start at. */
     private suspend fun reached(startMs: Long): Boolean {
         repeat(SEEK_CHECKS) {
-            val position = renderer.position()?.positionMs
+            val position = position()?.positionMs
             if (position != null && abs(position - startMs) <= SEEK_TOLERANCE_MS) return true
             delay(POLL_MS)
         }
@@ -298,7 +309,15 @@ class DlnaSession(
 
     suspend fun transportState(): String? = renderer.transportState()
 
-    suspend fun position(): DlnaPosition? = renderer.position()
+    /** Where the set is and what it is playing, in the episode's own timeline. */
+    suspend fun position(): DlnaPosition? {
+        val reported = renderer.position() ?: return null
+        val start = liveStartMs.takeIf { liveGain != null } ?: return reported
+        return DlnaPosition(
+            positionMs = reported.positionMs?.let { it + start },
+            durationMs = reported.durationMs?.let { it + start },
+        )
+    }
 
     suspend fun volume(): Float? = renderer.volume()?.also { lastVolume = it }
 
@@ -413,7 +432,7 @@ class DlnaSession(
             // television: it played on quiet while the bar read 100% and off. The set is put back on
             // the link it had, at the second it is at, the same way back the failed switch takes.
             if (liveGain != null || servedCopy != null) {
-                val position = pendingSeekMs ?: renderer.position()?.positionMs ?: 0L
+                val position = pendingSeekMs ?: position()?.positionMs ?: 0L
                 switching = true
                 val restored = try {
                     restoreOriginalLink(position)
@@ -579,8 +598,10 @@ class DlnaSession(
      */
     private suspend fun startLiveGain(video: Video, level: Int, atMs: Long? = null): LiveSwitch {
         val relay = relay ?: return LiveSwitch.NOT_STARTED
+        // Read before the stream it is playing is stopped: that stream numbers its own timeline from
+        // the second it was started at, and position() is what puts that second back.
+        val position = atMs ?: pendingSeekMs ?: position()?.positionMs ?: 0L
         stopLiveGain()
-        val position = atMs ?: pendingSeekMs ?: renderer.position()?.positionMs ?: 0L
         val live = LiveCastGain.start(context, Uri.parse(video.videoUrl), level, position)
             ?: return LiveSwitch.NOT_STARTED
         val url = relay.publishLive(live) ?: run {
@@ -588,6 +609,7 @@ class DlnaSession(
             return LiveSwitch.NOT_STARTED
         }
         liveGain = live
+        liveStartMs = position
         // Nothing is said to the set until the stream has something behind it. The set used to be
         // handed the address the moment it was published, and for the first seconds the relay
         // answered "not ready": a renderer told to play that stops, does not retry, and the cast
@@ -663,6 +685,7 @@ class DlnaSession(
     private fun stopLiveGain() {
         liveGain?.stop()
         liveGain = null
+        liveStartMs = 0L
         relay?.stopLive()
     }
 
@@ -731,7 +754,7 @@ class DlnaSession(
         val link = relay?.publishFile(Uri.fromFile(copy), "video/mp4") ?: return
         // Where he is, taken before the set is touched: the copy carries the same timeline, so the
         // second he was at is the second to come back to.
-        val position = pendingSeekMs ?: renderer.position()?.positionMs ?: 0L
+        val position = pendingSeekMs ?: position()?.positionMs ?: 0L
         switching = true
         val playing = try {
             if (!renderer.setStream(link, "video/mp4", currentTitle, copy.length())) return
