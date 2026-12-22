@@ -257,9 +257,23 @@ class DlnaRelay(
             val text = runCatching { playlist.readText() }.getOrDefault("")
             return newFixedLengthResponse(Response.Status.OK, hlsMime, text)
         }
+        // The name is the whole of what a set may ask for, and it is only ever a segment file this
+        // phone wrote: one plain name, no directory part, no "..", and it has to resolve inside the
+        // stream's own folder. A name was taken straight from the request URI - percent-decoded by
+        // the server - so "seg../../../../sdcard/Download/other.mp4" started with seg, ended with
+        // .mp4, and was served: any file the app could read went out over the LAN, and this relay
+        // answers on every interface over plain HTTP.
+        val plain = name.isNotEmpty() &&
+            !name.contains('/') &&
+            !name.contains('\\') &&
+            !name.contains("..")
+        val segment = if (plain) File(live.dir, name) else null
+        val inside = segment != null &&
+            runCatching {
+                segment.canonicalPath.startsWith(live.dir.canonicalPath + File.separator)
+            }.getOrDefault(false)
         // A segment is only named in the playlist once it is closed, so a file that exists is whole.
-        val segment = File(live.dir, name)
-        if (!name.startsWith("seg") || !name.endsWith(".mp4") || !segment.exists()) {
+        if (segment == null || !inside || !name.startsWith("seg") || !name.endsWith(".mp4") || !segment.exists()) {
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "not found")
         }
         return newFixedLengthResponse(
