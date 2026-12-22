@@ -61,9 +61,12 @@ import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import tachiyomi.domain.feature.service.FeaturePreferences
+import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import kotlin.math.abs
 
 /**
  * The band at the very top of the player that takes no gesture at all, so a pull on the notification
@@ -339,7 +342,13 @@ fun DoubleTapToSeekOvals(
     text: String?,
     modifier: Modifier = Modifier,
 ) {
-    val label = text ?: amount.takeIf { it != 0 }?.toString()
+    // The number says how far, the words say what it is: a bare "10" was a number with no unit, and
+    // the sign alone carried the direction. The overlay reads like "-10 ث" / "-10 seconds".
+    val seconds = abs(amount)
+    val label = text ?: seconds.takeIf { it != 0 }?.let { count ->
+        val spelled = stringResource(AYMR.strings.player_seek_n_seconds, count)
+        if (amount > 0) "+$spelled" else "\u2212$spelled"
+    }
     if (label != null) {
         // The side of the gesture is physical - a double tap on the right of the screen seeks
         // forward - so the number is placed physically too. End and Start follow the ambient
