@@ -42,9 +42,14 @@ import kotlin.math.abs
  * is decoded, multiplied by the gain and encoded back to AAC.
  *
  * The copy is a normal MP4 with a full index, so the set seeks in it exactly as it seeks in the
- * source. It is prepared in the background from the moment the cast starts, at the level the
- * volume button opens with, so it is usually ready before it is asked for. Each copy is kept per
- * link and level, and all of them go when the cast ends.
+ * source. It is made the first time a level is chosen for that link, in the background, and the set
+ * is moved onto it when it is ready - a level picked before the copy is ready waits for it rather
+ * than being dropped. A copy already made for the same link and level is reused instead of being
+ * made twice, and a copy for a level he has moved on from is stopped.
+ *
+ * Nothing is prepared at cast start, and nothing is thrown away when the cast ends: the copies
+ * outlive it, because making one is a full read and a full write of the file. The newest few are
+ * kept and the rest are pruned by count, age and the room the whole cache takes.
  *
  * Every failure here is silent by design: the original stream keeps being served and the bar says
  * the level cannot be taken off on this phone.
