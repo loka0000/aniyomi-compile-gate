@@ -354,6 +354,24 @@ class DlnaSession(
     /** What the set turned out to accept, or null before anything was asked of it. */
     fun quietMode(): Quiet? = quiet
 
+    /**
+     * Whether this phone has stopped being able to take the level off the stream.
+     *
+     * The relay's own mode is not the answer. A single file is deliberately not rebuilt there - it
+     * is asked for in ranges, and a range goes through untouched - because a copy or a stream of
+     * this phone's own is made for it instead. Reading that mode as a failure is what put "use the
+     * TV's volume" on the bar for the whole of a cast that was working, and on a single-file stream
+     * it is never anything but unsupported. Only a real failure counts: the set would not play what
+     * this phone made, a segment could not be rebuilt, or the phone was asked for the level and had
+     * nothing left to try.
+     */
+    fun gainGivenUp(): Boolean {
+        if (gainFellBack) return true
+        // What the set is playing came from this phone, so the level is already in it.
+        if (liveGain != null || servedCopy != null) return false
+        return DlnaAudioGain.mode == DlnaAudioGain.Mode.FAILED || quiet == Quiet.PHONE
+    }
+
     /** The feature's own switch, read where the copy is started: off means no copy is ever made. */
     private fun castGainProgressive(): Boolean = runCatching {
         Injekt.get<tachiyomi.domain.feature.service.FeaturePreferences>().castGainProgressive().get()

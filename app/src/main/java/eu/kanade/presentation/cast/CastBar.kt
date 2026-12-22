@@ -482,20 +482,21 @@ private fun CastBarContent(
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.55f),
                         )
+                    } else if (info.gainPreparing != null) {
+                        // A single-file stream is turned down in a copy made on the phone, and the
+                        // wait for it is said here rather than left as a button that seems not to
+                        // work. It is said instead of "use the TV's volume", not as well as: the
+                        // phone is doing the level, and telling him it cannot is the opposite.
+                        Text(
+                            text = stringResource(AYMR.strings.cast_volume_preparing, info.gainPreparing),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.7f),
+                        )
                     } else if (gainActive && info.gainUnsupported) {
                         Text(
                             text = stringResource(AYMR.strings.cast_volume_gain_unsupported),
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.55f),
-                        )
-                    }
-                    // A single-file stream is turned down in a copy made on the phone, and the wait
-                    // for it is said here rather than left as a button that seems not to work.
-                    info.gainPreparing?.let { percent ->
-                        Text(
-                            text = stringResource(AYMR.strings.cast_volume_preparing, percent),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.7f),
                         )
                     }
                 }

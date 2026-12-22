@@ -1048,6 +1048,10 @@ object CastController : SessionManagerListener<CastSession> {
         // The dB values are asked for less often than the position, so what is already known is kept
         // between those ticks instead of being blanked and put back.
         val known = CastStatusHolder.state.value?.takeIf { it.deviceName == session.deviceName }
+        // Only the stream being cast reports its own progress: a copy made for a link he has
+        // already moved on from is not this bar's business.
+        val preparing = ProgressiveAudioGain.preparingPercent
+            .takeIf { ProgressiveAudioGain.preparingUrl == current.video.videoUrl }
         CastStatusHolder.state.value = CastStatus(
             deviceName = session.deviceName,
             title = current.animeTitle,
@@ -1064,13 +1068,11 @@ object CastController : SessionManagerListener<CastSession> {
             lost = lost,
             gainPercent = known?.gainPercent ?: 100,
             gainMode = session.quietMode()?.name ?: "OFF",
-            gainUnsupported = session.gainFellBack ||
-                DlnaAudioGain.mode == DlnaAudioGain.Mode.UNSUPPORTED ||
-                DlnaAudioGain.Mode.FAILED == DlnaAudioGain.mode,
-            // Only the stream being cast reports its own progress: a copy made for a link he has
-            // already moved on from is not this bar's business.
-            gainPreparing = ProgressiveAudioGain.preparingPercent
-                .takeIf { ProgressiveAudioGain.preparingUrl == current.video.videoUrl },
+            // Asked of the session, which knows whether a copy or a stream of this phone's is what
+            // the set is playing. The relay's mode said "unsupported" for every single-file stream
+            // by design, so the bar told him to use the TV's volume while the copy was being made.
+            gainUnsupported = session.gainGivenUp(),
+            gainPreparing = preparing,
         )
     }
 
