@@ -1,8 +1,10 @@
 package eu.kanade.tachiyomi.util.system
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -52,6 +54,18 @@ fun Context.copyToClipboard(label: String, content: String) {
         logcat(LogPriority.ERROR, e)
         toast(MR.strings.clipboard_copy_error)
     }
+}
+
+/**
+ * The activity this context is running in, however many wrappers it is inside.
+ *
+ * A composable's own context is not always the activity: a themed screen hands its content a
+ * [ContextThemeWrapper], which is a context and not an activity, so one cast is not enough.
+ */
+tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 /**

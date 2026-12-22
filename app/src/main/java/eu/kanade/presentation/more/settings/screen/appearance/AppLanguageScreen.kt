@@ -13,7 +13,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,7 +25,9 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.LocaleHelper
+import eu.kanade.tachiyomi.util.system.findActivity
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import org.xmlpull.v1.XmlPullParser
@@ -47,13 +48,31 @@ class AppLanguageScreen : Screen() {
             mutableStateOf(AppCompatDelegate.getApplicationLocales().get(0)?.toLanguageTag() ?: "")
         }
 
-        LaunchedEffect(currentLanguage) {
-            val locale = if (currentLanguage.isEmpty()) {
+        /**
+         * Puts the app in [langTag] and rebuilds what is on screen in it.
+         *
+         * Setting the locales changes what the next screen is built with and nothing else: every
+         * screen already open was composed in the old language and does not recompose because a
+         * locale changed, so only the parts that happened to recompose for another reason ever
+         * showed the new one. The activity is recreated here, which is what builds all of them
+         * again. The language is only set when it is not the language already in use, so the
+         * composition the recreate produces does not call this again.
+         */
+        fun setLanguage(langTag: String) {
+            val locale = if (langTag.isEmpty()) {
                 LocaleListCompat.getEmptyLocaleList()
             } else {
-                LocaleListCompat.forLanguageTags(currentLanguage)
+                LocaleListCompat.forLanguageTags(langTag)
             }
+            if (AppCompatDelegate.getApplicationLocales().toLanguageTags() == locale.toLanguageTags()) {
+                return
+            }
+            currentLanguage = langTag
             AppCompatDelegate.setApplicationLocales(locale)
+            // The channels are named once and kept by the system, and the application outlives the
+            // activity, so they are written again here or they keep the language they were made in.
+            Notifications.createChannels(context)
+            context.findActivity()?.takeUnless { it.isFinishing }?.recreate()
         }
 
         Scaffold(
@@ -71,7 +90,7 @@ class AppLanguageScreen : Screen() {
                 items(langs) {
                     ListItem(
                         modifier = Modifier.clickable {
-                            currentLanguage = it.langTag
+                            setLanguage(it.langTag)
                         },
                         headlineContent = { Text(it.displayName) },
                         supportingContent = {
