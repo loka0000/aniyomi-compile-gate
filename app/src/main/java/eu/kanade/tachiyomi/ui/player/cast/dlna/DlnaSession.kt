@@ -139,6 +139,14 @@ class DlnaSession(
         pendingSeekMs = null
         copyJob?.cancel()
         copyJob = null
+        // The stream the last episode was making is not this one's either. It was never stopped
+        // here, so its encode kept running into cache/cast-live for a television that had stopped
+        // reading it, and liveStartMs kept being added to every position the set reported for the
+        // new episode: the bar started at the old episode's second, that second was written into
+        // the new episode's record, and the shifted position passed the new episode's length almost
+        // at once - so the cast walked forward through episodes by itself.
+        stopLiveGain()
+        requestedLevel = 100
         val mimeType = file?.mimeType ?: CastStreams.mimeOf(video.videoUrl)
         // A level he set before casting is in the stream from its first link, so nothing is swapped
         // under the set while it plays. A single file cannot be turned down as it is served, so the
