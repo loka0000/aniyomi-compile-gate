@@ -1372,7 +1372,10 @@ class AnimeDownloader(
     }
 
     fun updateQueue(downloads: List<AnimeDownload>) {
-        if (queueState == downloads) return
+        // The state flow, not the flow itself: `queueState == downloads` compared a StateFlow with a
+        // list, which is never true, so every reorder paused the queue, cleared it and refilled it -
+        // killing the transfer in flight even when nothing had moved.
+        if (queueState.value == downloads) return
 
         if (downloads.isEmpty()) {
             clearQueue()
