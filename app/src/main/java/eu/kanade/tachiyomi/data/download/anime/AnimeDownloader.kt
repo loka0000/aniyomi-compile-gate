@@ -538,6 +538,12 @@ class AnimeDownloader(
                 getOrDownloadVideoFile(download, tmpDir)
             }
 
+            // A hand-off to an external download manager ends here: that branch deletes the folder
+            // and takes the row out of the queue, so the success test below would fail on a folder
+            // that is gone and the ERROR write would put a phantom row back that a restart then
+            // offered as a download again. Nothing is left to verify for a row that is not ours.
+            if (queueState.value.none { it === download }) return
+
             if (!isDownloadSuccessful(download, tmpDir)) {
                 download.status = AnimeDownload.State.ERROR
                 store.update(listOf(download))
