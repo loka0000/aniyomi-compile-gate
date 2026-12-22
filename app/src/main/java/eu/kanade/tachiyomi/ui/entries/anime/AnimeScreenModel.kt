@@ -191,7 +191,11 @@ class AnimeScreenModel(
     var autoTrackState = trackPreferences.autoUpdateTrackOnMarkRead().get()
 
     val showNextEpisodeAirTime = trackPreferences.showNextEpisodeAiringTime().get()
-    val alwaysUseExternalPlayer = playerPreferences.alwaysUseExternalPlayer().get()
+
+    // Followed, not read once: the selection bar decides which play button to draw from the same
+    // preference, so a snapshot taken when the screen was built disagreed with it after the setting
+    // changed, and the bar could end up with no play button at all.
+    val alwaysUseExternalPlayer by playerPreferences.alwaysUseExternalPlayer().asState(screenModelScope)
 
     // Follows the setting while the screen is open: it was read once when the screen was built,
     // so the related row kept the mode it was opened with.
