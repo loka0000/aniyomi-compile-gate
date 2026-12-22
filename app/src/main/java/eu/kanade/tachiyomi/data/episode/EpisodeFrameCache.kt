@@ -136,6 +136,9 @@ object EpisodeFrameCache {
 
     private fun fileFor(context: Context, episodeId: Long): File = File(dir(context), "$episodeId.jpg")
 
+    /** Frames known to be on disk, so showing one costs no stat per composition. */
+    private val known: MutableSet<Long> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
+
     /** Marks an episode that was asked for and gave no frame, so the next start does not ask again. */
     private fun noneFileFor(context: Context, episodeId: Long): File = File(dir(context), "$episodeId.none")
 
@@ -148,7 +151,13 @@ object EpisodeFrameCache {
     /** The frame already made for this episode, as a link the image loader can read. */
     fun cached(context: Context, episodeId: Long): String? {
         val file = fileFor(context, episodeId)
-        if (file.length() <= 0L) return null
+        // The stat is what a composition per row was paying for, and it only has to be paid once:
+        // a frame that is known to be on disk stays there until the pruning removes it, and the
+        // pruning is what empties this set.
+        if (episodeId !in known) {
+            if (file.length() <= 0L) return null
+            known.add(episodeId)
+        }
         // The touch only feeds the cache's own pruning, and it was a stat and a write on the main
         // thread for every row on every composition. Once an hour is plenty for a timestamp that
         // decides what to delete days from now.
@@ -275,6 +284,7 @@ object EpisodeFrameCache {
         }.isSuccess
         if (scaled !== bitmap) scaled.recycle()
         if (saved) {
+            known.add(episodeId)
             prune(context)
             _version.update { it + 1 }
         }
@@ -544,6 +554,8 @@ object EpisodeFrameCache {
                 val old = now - file.lastModified() > limit
                 if (old || index >= KEEP_FILES || kept + file.length() > KEEP_BYTES) {
                     file.delete()
+                    // Whatever it removed is no longer known to be there, so the next look stats.
+                    known.clear()
                 } else {
                     kept += file.length()
                 }
