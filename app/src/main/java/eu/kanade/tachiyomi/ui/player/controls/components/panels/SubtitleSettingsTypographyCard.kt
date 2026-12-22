@@ -346,8 +346,8 @@ fun SubtitleSettingsTypographyCard(
                 }
             }
             SliderItem(
+                label = stringResource(AYMR.strings.player_sheets_sub_typography_border_size),
                 enabled = !mpvOnly,
-                stringResource(AYMR.strings.player_sheets_sub_typography_border_size),
                 value = borderSize,
                 valueText = borderSize.toString(),
                 onChange = {
@@ -359,8 +359,8 @@ fun SubtitleSettingsTypographyCard(
                 icon = { Icon(Icons.Default.BorderColor, null) },
             )
             SliderItem(
+                label = stringResource(AYMR.strings.player_sheets_subtitles_shadow_offset),
                 enabled = !mpvOnly,
-                stringResource(AYMR.strings.player_sheets_subtitles_shadow_offset),
                 value = shadowOffset,
                 valueText = shadowOffset.toString(),
                 onChange = {

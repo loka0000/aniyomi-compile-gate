@@ -214,12 +214,16 @@ data object AnimeLibraryTab : Tab {
                             Unit
                         }.takeIf { state.showAnimeContinueButton },
                         onContinueWatchingItemClicked = { item ->
-                            MainActivity.startPlayerActivity(
-                                context = context,
-                                animeId = item.animeId,
-                                episodeId = item.episodeId,
-                                extPlayer = playerPreferences.alwaysUseExternalPlayer().get(),
-                            )
+                            // Opening the player is suspend work: it is started from the screen's
+                            // scope, not from the click handler, which cannot suspend.
+                            scope.launchIO {
+                                MainActivity.startPlayerActivity(
+                                    context = context,
+                                    animeId = item.animeId,
+                                    episodeId = item.episodeId,
+                                    extPlayer = playerPreferences.alwaysUseExternalPlayer().get(),
+                                )
+                            }
                         },
                         onToggleSelectionById = screenModel::toggleSelectionById,
                         onToggleSelection = screenModel::toggleSelection,

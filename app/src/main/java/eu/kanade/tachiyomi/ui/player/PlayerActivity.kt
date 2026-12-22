@@ -1796,7 +1796,9 @@ class PlayerActivity : BaseActivity() {
         if (player.isExiting) return
         setMpvOptions()
         setMpvMediaTitle()
-        onItemLoaded(player.duration)
+        // The player reports no length until the file is open. A missing one is left out rather
+        // than handed on as a zero, which would be stored as a zero-length episode.
+        player.duration?.let { onItemLoaded(it) }
     }
 
     /** The item the work below was last run for, so it runs once per episode and not per state push. */

@@ -2789,7 +2789,11 @@ class PlayerViewModel @JvmOverloads constructor(
         // unhide it; but tapping it does not play it. Hidden means not this one, and the order he
         // set says so everywhere else already.
         if (isHiddenSelection(hosterIndex, videoIndex)) {
-            withUIContext { Injekt.get<Application>().toast(AYMR.strings.hidden_video_refused) }
+            // A toast is shown on the UI context, which is suspend work: it is started from the
+            // scope rather than called straight out of this function.
+            viewModelScope.launchIO {
+                withUIContext { Injekt.get<Application>().toast(AYMR.strings.hidden_video_refused) }
+            }
             return
         }
 

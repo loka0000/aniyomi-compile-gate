@@ -772,7 +772,9 @@ fun PlayerControls(
             onEpisodeClicked = {
                 viewModel.showDialog(Dialogs.None)
                 // Routed through the player, so an episode picked while it casts goes to the TV.
-                viewModel.changeEpisodeTo(it)
+                // The list hands no episode when there is nothing to open, and that is not an id
+                // to change to.
+                it?.let { episodeId -> viewModel.changeEpisodeTo(episodeId) }
             },
             onDismissRequest = { viewModel.showDialog(Dialogs.None) },
         )
