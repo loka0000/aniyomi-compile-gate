@@ -94,6 +94,27 @@ private fun applyGainTo(buffer: ByteBuffer, offset: Int, size: Int, gain: Float)
 /** How long a feed may wait for an encoder input buffer before it gives up. */
 private const val FEED_STALL_MS = 10_000L
 
+/** The decoder's float samples as 16 bit, scaled by [gain], written into [into]. */
+private fun floatsToSixteen(
+    source: ByteBuffer,
+    offset: Int,
+    size: Int,
+    gain: Float,
+    into: ByteBuffer,
+): ByteBuffer {
+    val floats = source.order(ByteOrder.nativeOrder()).asFloatBuffer()
+    val start = offset / 4
+    val available = (floats.limit() - start).coerceAtLeast(0)
+    val count = minOf(size / 4, available, into.capacity() / 2)
+    val shorts = into.order(ByteOrder.nativeOrder()).asShortBuffer()
+    for (i in 0 until count) {
+        shorts.put(i, (floats.get(start + i) * gain * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+    }
+    into.position(0)
+    into.limit(count * 2)
+    return into
+}
+
 private fun feedEncoderWith(
     encoder: MediaCodec,
     pcm: ByteBuffer,
@@ -978,6 +999,12 @@ object ProgressiveAudioGain {
             var outputDone = false
             var lastProgress = 0
             var eosQueued = false
+            // What the decoder actually answers in, read from its own format rather than assumed:
+            // this road is the fallback the one-pass path takes when it fails, and it used to feed
+            // float samples to the encoder as if they were 16-bit integers - noise at the right
+            // time. The one-pass path already read this.
+            var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
+            val converted = ByteBuffer.allocateDirect(AUDIO_BUFFER * 4).order(ByteOrder.nativeOrder())
 
             /**
              * Takes whatever the encoder has finished and writes it, so its buffers can be used
@@ -1043,11 +1070,25 @@ object ProgressiveAudioGain {
                 }
 
                 val outIndex = decode.dequeueOutputBuffer(info, TIMEOUT_US)
+                if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    pcmEncoding = pcmEncodingOf(decode.outputFormat)
+                    if (pcmEncoding != AudioFormat.ENCODING_PCM_16BIT &&
+                        pcmEncoding != AudioFormat.ENCODING_PCM_FLOAT
+                    ) {
+                        throw IllegalStateException("the decoder answered in PCM encoding $pcmEncoding")
+                    }
+                    continue
+                }
                 if (outIndex >= 0) {
                     val pcm = decode.getOutputBuffer(outIndex)
                     if (pcm != null && info.size > 0) {
-                        applyGain(pcm, info.offset, info.size, gain)
-                        feedEncoder(encode, pcm, info.presentationTimeUs, ::drainEncoder, alive)
+                        if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
+                            val sixteenBit = floatsToSixteen(pcm, info.offset, info.size, gain, converted)
+                            feedEncoder(encode, sixteenBit, info.presentationTimeUs, ::drainEncoder, alive)
+                        } else {
+                            applyGain(pcm, info.offset, info.size, gain)
+                            feedEncoder(encode, pcm, info.presentationTimeUs, ::drainEncoder, alive)
+                        }
                     }
                     decode.releaseOutputBuffer(outIndex, false)
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 && !decoderDone) {
