@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.safeGestures
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -46,8 +47,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.kanade.tachiyomi.ui.player.Panels
@@ -338,17 +341,22 @@ fun DoubleTapToSeekOvals(
 ) {
     val label = text ?: amount.takeIf { it != 0 }?.toString()
     if (label != null) {
-        Box(
-            modifier = modifier.fillMaxSize(),
-            contentAlignment = if (amount > 0) Alignment.CenterEnd else Alignment.CenterStart,
-        ) {
-            Text(
-                text = label,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center,
-                color = Color.White,
-                modifier = Modifier.padding(horizontal = 32.dp),
-            )
+        // The side of the gesture is physical - a double tap on the right of the screen seeks
+        // forward - so the number is placed physically too. End and Start follow the ambient
+        // direction, and in an Arabic layout the number appeared on the opposite side of the tap.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Box(
+                modifier = modifier.fillMaxSize(),
+                contentAlignment = if (amount > 0) Alignment.CenterEnd else Alignment.CenterStart,
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 32.dp),
+                )
+            }
         }
     }
 }
