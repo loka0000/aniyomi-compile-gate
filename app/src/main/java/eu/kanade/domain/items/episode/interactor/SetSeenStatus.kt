@@ -47,7 +47,12 @@ class SetSeenStatus(
         }
 
         if (seen && downloadPreferences.removeAfterMarkedAsRead().get()) {
+            // The downloader's rule is «delete what has been seen», and these objects still say
+            // seen = false: the write went to the database, not to them. So a series in a category
+            // excluded from deletion was still deleted on this path while the setting promised it
+            // would not be. The state the write just produced is what the rule is given.
             episodesToUpdate
+                .map { it.copy(seen = true) }
                 .groupBy { it.animeId }
                 .forEach { (animeId, episodes) ->
                     deleteDownload.awaitAll(
