@@ -580,7 +580,12 @@ fun VideoTrack(
         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
     ) {
         // A quality is hidden from the same eye a server is: the same three choices, the same rule.
-        VisibilityButton(name = video.videoTitle, kind = Visibility.QUALITIES)
+        // The downloaded episode is the exception: its title is one constant for every download of
+        // every series, so hiding it wrote a rule that hid the downloaded episode of the whole
+        // series - and, chosen at the global level, of every series.
+        if (video.videoTitle != DOWNLOADED_TITLE) {
+            VisibilityButton(name = video.videoTitle, kind = Visibility.QUALITIES)
+        }
         if (noHoster) {
             VideoText(
                 video = video,
