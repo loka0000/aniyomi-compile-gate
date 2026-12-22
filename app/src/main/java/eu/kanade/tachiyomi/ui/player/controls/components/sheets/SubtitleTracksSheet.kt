@@ -94,10 +94,18 @@ fun SubtitlesSheet(
             )
         },
         track = { track ->
+            // «Off» is chosen when nothing else is: indexOf(-1) used to find the empty second slot
+            // of the pair and drew the Off row ticked with «#2» beside a subtitle that was playing.
+            val selected = if (track.id < 0) {
+                if (selectedTracks.none { it >= 0 }) 0 else -1
+            } else {
+                selectedTracks.indexOf(track.id)
+            }
             SubtitleTrackRow(
                 title = getTrackTitle(track),
                 source = SubtitleSources.of(track.name) ?: SubtitleSources.EMBEDDED,
-                selected = selectedTracks.indexOf(track.id),
+                selected = selected,
+                showIndex = track.id >= 0,
                 onClick = { onSelect(track.id) },
             )
         },
@@ -123,6 +131,8 @@ fun SubtitleTrackRow(
     selected: Int, // -1 unselected, otherwise return 0 and 1 for the selected indices
     onClick: () -> Unit,
     source: String? = null,
+    /** Whether to print the track's place («#1», «#2»). The Off row has no place. */
+    showIndex: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -149,7 +159,7 @@ fun SubtitleTrackRow(
             )
         }
         Spacer(modifier = Modifier.weight(1f))
-        if (selected != -1) {
+        if (selected != -1 && showIndex) {
             Text(
                 text = "#${selected + 1}",
                 fontStyle = if (selected > -1) FontStyle.Italic else FontStyle.Normal,
