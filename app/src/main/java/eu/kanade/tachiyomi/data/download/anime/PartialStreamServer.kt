@@ -246,7 +246,10 @@ object PartialStreamServer {
             val response = newFixedLengthResponse(
                 if (range != null) Response.Status.PARTIAL_CONTENT else Response.Status.OK,
                 "video/mp4",
-                PartialInputStream(store, key, file, from, total),
+                // A request for the tail of a file that is still arriving is answered with what is
+                // there: waiting for the whole download inside the body would hold the set's index
+                // read until the last byte landed.
+                PartialInputStream(store, key, file, from, total, waitForGrowth = !suffix),
                 to - from + 1,
             )
             if (range != null) response.addHeader("Content-Range", "bytes $from-$to/$total")
@@ -311,6 +314,8 @@ object PartialStreamServer {
         private val file: File,
         private var position: Long,
         private val total: Long,
+        /** False for a read of the file's tail, which is answered with what is already here. */
+        private val waitForGrowth: Boolean = true,
     ) : InputStream() {
 
         private val access = RandomAccessFile(file, "r")
@@ -331,6 +336,7 @@ object PartialStreamServer {
             if (position >= total) return -1
             var available = frontier()
             if (available <= position) {
+                if (!waitForGrowth) return -1
                 available = awaitFrontier()
                 if (available <= position) {
                     // The download stood still and the episode is not over. That is a stall, not an
