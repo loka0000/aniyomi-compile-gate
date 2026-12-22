@@ -332,6 +332,10 @@ class AnimeDownloadCache(
             return
         }
 
+        // Whether this run got as far as building the index. A run that gave up waiting for the
+        // extensions is not a renewal: recording one would keep the empty result for the whole
+        // interval instead of trying again on the next change.
+        var built = false
         renewalJob = scope.launchIO {
             if (lastRenew == 0L) {
                 _isInitializing.emit(true)
@@ -339,11 +343,21 @@ class AnimeDownloadCache(
 
             // Try to wait until extensions and sources have loaded
             var sources = emptyList<AnimeSource>()
-            withTimeoutOrNull(30.seconds) {
+            val loaded = withTimeoutOrNull(30.seconds) {
                 extensionManager.isInitialized.first { it }
                 sourceManager.isInitialized.first { it }
 
                 sources = getSources()
+                true
+            } ?: false
+            if (!loaded) {
+                // Extensions that took longer than the wait leave nothing to map a folder to, so the
+                // index built here was empty - written to disk, and kept for the whole hour before
+                // the next renew. Nothing is replaced when they are not there yet: the index he has
+                // stands, the disk copy stays as it was, and the next renew tries again.
+                logcat(LogPriority.WARN) { "Extensions did not load in time; keeping the download index" }
+                _isInitializing.emit(false)
+                return@launchIO
             }
 
             val sourceMap = sources.associate {
@@ -394,12 +408,18 @@ class AnimeDownloadCache(
             }
 
             _isInitializing.emit(false)
+            built = true
         }.also {
             it.invokeOnCompletion(onCancelling = true) { exception ->
                 if (exception != null && exception !is CancellationException) {
                     logcat(LogPriority.ERROR, exception) { "Failed to create download cache" }
                 }
-                lastRenew = System.currentTimeMillis()
+                // Only a run that reached the end is a renewal. One that gave up on the extensions,
+                // or that was cancelled, leaves lastRenew where it was so the next change tries
+                // again rather than waiting out the hour.
+                if (built || (exception != null && exception !is CancellationException)) {
+                    lastRenew = System.currentTimeMillis()
+                }
                 notifyChanges()
             }
         }
