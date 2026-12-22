@@ -107,24 +107,27 @@ fun AddTrackRow(
 
 @Composable
 fun getTrackTitle(track: VideoTrack): String {
+    // Counted from one, as a viewer counts tracks and as libmpv numbers them: the id here is the
+    // engine's own zero-based index, so Media3 read «Track 0» where mpv said «Track 1».
+    val number = track.id + 1
     return when {
         track.id == -1 -> {
             track.name
         }
 
         track.language.isNullOrBlank() && track.name.isNotBlank() -> {
-            stringResource(AYMR.strings.player_sheets_track_title_wo_lang, track.id, track.name)
+            stringResource(AYMR.strings.player_sheets_track_title_wo_lang, number, track.name)
         }
 
         !track.language.isNullOrBlank() && track.name.isNotBlank() -> {
-            stringResource(AYMR.strings.player_sheets_track_title_w_lang, track.id, track.name, track.language)
+            stringResource(AYMR.strings.player_sheets_track_title_w_lang, number, track.name, track.language)
         }
 
         !track.language.isNullOrBlank() && track.name.isBlank() -> {
-            stringResource(AYMR.strings.player_sheets_track_lang_wo_title, track.id, track.language)
+            stringResource(AYMR.strings.player_sheets_track_lang_wo_title, number, track.language)
         }
 
-        else -> stringResource(AYMR.strings.player_sheets_track_title_wo_lang, track.id, track.name)
+        else -> stringResource(AYMR.strings.player_sheets_track_title_wo_lang, number, track.name)
     }
 }
 
