@@ -473,6 +473,9 @@ object CastController : SessionManagerListener<CastSession> {
             .apply { if (tracks.isNotEmpty()) setMediaTracks(tracks) }
             .build()
 
+        // The receiver answers the load, and its answer is the cast: the phone used to remember the
+        // episode and say it was sent before that answer came back, so a TV that refused the stream
+        // was left with a bar at 0:00/0:00, a saved cast and nothing playing.
         client.load(
             mediaInfo,
             MediaLoadOptions.Builder()
@@ -481,14 +484,25 @@ object CastController : SessionManagerListener<CastSession> {
                 .setAutoplay(true)
                 .setPlayPosition(newItem.positionMs.coerceAtLeast(0L))
                 .build(),
-        )
-        if (tracks.isNotEmpty()) {
-            // Listed is not the same as shown: a receiver draws a text track once it is the active
-            // one, and nothing on the TV's own remote is going to pick it for him. It is asked for
-            // after the load, because a track is chosen on media the receiver already has.
-            runCatching { client.setActiveMediaTracks(longArrayOf(SUBTITLE_TRACK_ID)) }
+        ).setResultCallback { result ->
+            if (!result.status.isSuccess) {
+                val said = result.status.statusMessage?.takeIf { it.isNotBlank() }
+                val refusal = CastRefusal(CastRefusal.Reason.SET_REFUSED, said)
+                lastRefusal = refusal
+                // Nothing else on screen knows the load was refused: the sheet has already said the
+                // episode was sent, so it is said here.
+                showRefusal(refusal)
+                return@setResultCallback
+            }
+            if (tracks.isNotEmpty()) {
+                // Listed is not the same as shown: a receiver draws a text track once it is the
+                // active one, and nothing on the TV's own remote is going to pick it for him. It is
+                // asked for after the load, because a track is chosen on media the receiver has.
+                runCatching { client.setActiveMediaTracks(longArrayOf(SUBTITLE_TRACK_ID)) }
+            }
+            rememberCast(newItem, castQueue, fromPlayer)
+            publishStatus()
         }
-        rememberCast(newItem, castQueue, fromPlayer)
         return true
     }
 
