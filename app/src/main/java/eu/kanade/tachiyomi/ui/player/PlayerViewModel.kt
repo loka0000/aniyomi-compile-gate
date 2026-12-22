@@ -1309,10 +1309,12 @@ class PlayerViewModel @JvmOverloads constructor(
      * Counting only the real tracks is what makes the two agree - with the Off row counted, a file
      * with one subtitle stream burned nothing and a file with two burned the second.
      */
-    private fun subtitleOrdinal(trackId: Int): Int {
+    private fun subtitleOrdinal(trackId: Int): Int? {
         val tracks = subtitleTracks.value
         val position = tracks.indexOfFirst { it.id == trackId }
-        if (position < 0) return trackId
+        // Not in the list: nothing to name. Returning the id here handed ffmpeg mpv's global track
+        // number as if it were an index among the file's subtitle streams.
+        if (position < 0) return null
         return tracks.take(position).count { it.id >= 0 }
     }
 
