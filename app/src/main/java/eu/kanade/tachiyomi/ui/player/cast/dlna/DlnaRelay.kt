@@ -672,17 +672,72 @@ private fun isRelayable(url: String): Boolean = runCatching {
         host != "localhost" &&
         host != "::1" &&
         host != "0.0.0.0" &&
-        !host.startsWith("127.") &&
-        !isPrivateAddress(host)
+        !isThisNetwork(host)
 }.getOrDefault(false)
+
+/** Resolved names, so a playlist that names the same host on every line costs one lookup. */
+private val resolvedHosts = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+/**
+ * True for a host that is this phone or the network it sits on.
+ *
+ * Every spelling counts, because a playlist is written by someone else: 127.0.0.1, an IPv4-mapped
+ * IPv6 address (::ffff:192.168.1.1), the integer and hex forms of the same address (3232235777,
+ * 0xC0A80001), and a plain name that resolves to a private address. The name is resolved once and
+ * remembered; a name that cannot be resolved is not refused, because the fetch will fail on its own.
+ */
+private fun isThisNetwork(host: String): Boolean {
+    if (host.isEmpty()) return true
+    if (host.startsWith("127.")) return true
+    val literal = ipv4Literal(host)
+    if (literal != null) return isPrivateAddress(literal)
+    if (host.contains(':')) return isPrivateAddress(host)
+    // Not an address at all: a name. Anything it resolves to decides.
+    return resolvedHosts.getOrPut(host) {
+        runCatching {
+            java.net.InetAddress.getAllByName(host).any { address ->
+                isPrivateAddress(address.hostAddress.orEmpty().trim('[', ']'))
+            }
+        }.getOrDefault(false)
+    }
+}
+
+/**
+ * The dotted form of an address written as an integer or in hex, or null when [host] is neither.
+ *
+ * A URL may carry http://3232235777/ for 192.168.0.1, and http://0xC0A80001/ for the same thing.
+ */
+private fun ipv4Literal(host: String): String? {
+    val number = when {
+        host.startsWith("0x") -> host.substring(2).toLongOrNull(16)
+        host.all { it.isDigit() } -> host.toLongOrNull()
+        else -> null
+    }
+    if (number != null) {
+        if (number !in 0L..0xFFFFFFFFL) return null
+        return "${(number shr 24) and 0xFF}.${(number shr 16) and 0xFF}.${(number shr 8) and 0xFF}.${number and 0xFF}"
+    }
+    // Four numeric labels are the dotted form. Four labels that are not numbers are a name with four
+    // parts - router.home.arpa.lan - and are resolved like any other name rather than read as an
+    // address that is not private.
+    val parts = host.split('.')
+    if (parts.size == 4 && parts.all { part -> part.isNotEmpty() && part.all(Char::isDigit) }) return host
+    return null
+}
 
 /** True for a private or link-local address: this phone's own network, not the internet. */
 private fun isPrivateAddress(host: String): Boolean {
-    // IPv6 link-local, and the unique-local range: both are this network.
     if (host.contains(':')) {
-        return host.startsWith("fe80:") ||
-            host.startsWith("fc") ||
-            host.startsWith("fd")
+        val lower = host.lowercase()
+        // An IPv4 address carried inside IPv6 is the same address: ::ffff:192.168.1.1.
+        val mapped = lower.substringAfterLast(':', "")
+        if (mapped.contains('.')) return isPrivateAddress(mapped)
+        // Link-local, the unique-local range, and the unspecified address.
+        return lower.startsWith("fe80:") ||
+            lower.startsWith("fc") ||
+            lower.startsWith("fd") ||
+            lower == "::" ||
+            lower == "::1"
     }
     val parts = host.split('.')
     if (parts.size != 4) return false
