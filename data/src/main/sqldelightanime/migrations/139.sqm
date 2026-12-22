@@ -15,6 +15,15 @@
 -- milliseconds it is 60,000 to 14,400,000. A length of 14,400 or less read as milliseconds would be
 -- an episode shorter than fifteen seconds, which is not a thing a series has, so such a row is
 -- seconds. A length above it is milliseconds and is left exactly as it is.
+--
+-- The gap between those two ranges is what makes the guess safe, not exact, and the one shape it
+-- gets wrong is worth naming. A genuine millisecond row whose length is under 14,400 - a clip of
+-- under fifteen seconds, which no episode of a series is but a local video saved in the «Aniyomi
+-- videos» folder can be - is read as seconds and multiplied: its percentage survives, but a ten
+-- second clip comes out two hours and forty-six minutes long and its resume point lands past the
+-- end of the file. Converting nothing would leave every row written before 1.9.10 reading 0:00 of
+-- 0:01 for ever, which is by far the larger harm, so the trade is taken - and a length of zero, the
+-- one case with nothing to measure, is left alone entirely (see below).
 
 -- Both columns in seconds: the ordinary row of a pre-1.9.10 install, with a position inside its
 -- length.

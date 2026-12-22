@@ -230,6 +230,14 @@ class AnimeRestorer(
      * milliseconds. A length above 14,400 read as milliseconds would be an episode shorter than
      * fifteen seconds, so a row at or below it is seconds and both columns come up together.
      *
+     * The gap between those two ranges is what makes the guess safe rather than exact, and the one
+     * shape it gets wrong is worth naming: a genuine millisecond row for a clip under 14,400 ms -
+     * under fifteen seconds, which no episode of a series is but a local video saved in the «Aniyomi
+     * videos» folder can be - is read as seconds and multiplied, so a ten second clip comes out two
+     * hours and forty-six minutes long with its resume point past the end of the file. Converting
+     * nothing would leave every pre-1.9.10 row reading 0:00 of 0:01 for ever, which is the larger
+     * harm, so the trade is taken.
+     *
      * A row with no length, or a position that does not fit inside its own length, is left exactly
      * as the backup has it: a wrong guess in a restore is worse than a number he can still fix by
      * seeking.
