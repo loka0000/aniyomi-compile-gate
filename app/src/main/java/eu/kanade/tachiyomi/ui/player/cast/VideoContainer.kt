@@ -32,6 +32,9 @@ object VideoContainer {
     /** The cache is written from a screen and read from the cast coroutines, so it has one lock. */
     private val sniffLock = Any()
 
+    /** How many files' answers are kept before the map is emptied. */
+    private const val SNIFF_KEEP = 64
+
     /**
      * The container of [url]: what its bytes say when they say something, otherwise what its name
      * says. Null when neither does.
@@ -53,7 +56,15 @@ object VideoContainer {
                 identify(header, fill(stream, header))
             }
         }.getOrNull()
-        synchronized(sniffLock) { sniffed[url] = kind }
+        // Only an answer is kept. A file that could not be read - still being written, a stream
+        // that was not there yet - used to be remembered as "nothing", so that file was sniffed
+        // never again and the name decided for the rest of the process.
+        if (kind != null) {
+            synchronized(sniffLock) {
+                if (sniffed.size > SNIFF_KEEP) sniffed.clear()
+                sniffed[url] = kind
+            }
+        }
         return kind
     }
 
