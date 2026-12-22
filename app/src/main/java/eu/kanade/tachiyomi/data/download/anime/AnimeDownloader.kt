@@ -563,7 +563,7 @@ class AnimeDownloader(
                             download.video = download.video?.copyHttpServer(httpServer?.listeningPort ?: 0)
                         }
 
-                        downloadVideoWithFreshLink(download, tmpDir, filename)
+                        downloadVideoWithFreshLink(download, tmpDir, filename, httpServer?.listeningPort ?: 0)
                     } else {
                         if (download.video!!.usesHttpServer()) {
                             val (success, port) = MainActivity.startHttpServerService(context, download.source.id)
@@ -664,6 +664,8 @@ class AnimeDownloader(
         download: AnimeDownload,
         tmpDir: UniFile,
         filename: String,
+        /** The port of the source's own local server, when it uses one: 0 otherwise. */
+        serverPort: Int,
     ): UniFile {
         var refreshes = 0
         while (true) {
@@ -677,6 +679,15 @@ class AnimeDownloader(
                 }
                 download.video = null
                 resolveBestVideo(download)
+                // A source that serves through its own local server hands out a path, not an
+                // address: the rewrite to http://localhost:<port> is what makes it downloadable at
+                // all, and the freshly resolved video is a new object without it. Without this the
+                // retry asked for the extension's own path, which is not a file on this phone, and
+                // the episode failed after two refreshes - on exactly the signed-link sources this
+                // path exists for.
+                if (serverPort > 0) {
+                    download.video = download.video?.copyHttpServer(serverPort)
+                }
             }
         }
     }
