@@ -171,33 +171,33 @@ object DlnaAudioGain {
      */
     fun rebuild(body: ByteArray): ByteArray? {
         if (!active() || !transportStream) return null
-        // One rebuild at a time. NanoHTTPD answers segment requests on several threads, so two
-        // arrivals rebuilt at once on two codec pairs - on a phone whose decoder usually has one -
-        // while `mode` and `detail` below were written from both. A segment that arrives while
-        // another is being rebuilt is served exactly as it came: it plays, at the set's own volume
-        // for those three seconds, instead of two rebuilds fighting over the codec.
-        if (!rebuilding.compareAndSet(false, true)) return null
-        return try {
-            val result = doRebuild(body, gain())
-            if (result == null) {
-                if (mode == Mode.READY) mode = Mode.UNSUPPORTED
-                if (mode == Mode.REMUX) mode = Mode.FAILED
-            } else {
-                mode = Mode.REMUX
+        // One rebuild at a time, and the second request waits for the first rather than being served
+        // as it came. NanoHTTPD answers segment requests on several threads: two rebuilds at once
+        // meant two codec pairs on a phone that usually has one, and `mode`/`detail` written from
+        // both. Serving the second untouched avoided that but made the loudness alternate on a set
+        // that prefetches, which is worse than waiting - the wait is bounded by the rebuild's own
+        // deadline.
+        synchronized(rebuildLock) {
+            return try {
+                val result = doRebuild(body, gain())
+                if (result == null) {
+                    if (mode == Mode.READY) mode = Mode.UNSUPPORTED
+                    if (mode == Mode.REMUX) mode = Mode.FAILED
+                } else {
+                    mode = Mode.REMUX
+                }
+                result
+            } catch (t: Throwable) {
+                logcat(LogPriority.ERROR, t) { "cast audio gain" }
+                detail = t.message.orEmpty()
+                mode = Mode.FAILED
+                null
             }
-            result
-        } catch (t: Throwable) {
-            logcat(LogPriority.ERROR, t) { "cast audio gain" }
-            detail = t.message.orEmpty()
-            mode = Mode.FAILED
-            null
-        } finally {
-            rebuilding.set(false)
         }
     }
 
-    /** True while one segment is being rebuilt, so a second request does not start a second codec. */
-    private val rebuilding = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** One rebuild at a time: two at once meant two codec pairs and shared state written twice. */
+    private val rebuildLock = Any()
 
     // ---------------------------------------------------------------- the rebuild
 
