@@ -20,7 +20,6 @@ import tachiyomi.core.common.util.system.logcat
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The sound of a cast file, taken down as it is played instead of before.
@@ -87,10 +86,18 @@ object LiveCastGain {
 
     /** One live stream: the folder of segments that grows as it is played, and the job filling it. */
     class Live internal constructor(val dir: File) {
-        /** True once every sample of the file has been written and nothing went wrong. */
-        val finished = AtomicBoolean(false)
+        /**
+         * True once the producer has read and written every sample of the file.
+         *
+         * This is the end of the episode, and it is recorded the moment the producer loop ends - not
+         * after the flush. A stream that wrote everything and then failed while closing its last
+         * segment is still a stream that reached the end of the file, and it used to be
+         * indistinguishable from one that died at minute three.
+         */
+        @Volatile
+        var reachedEnd = false
 
-        /** When [finished] was set, or 0 while it has not been. */
+        /** When [reachedEnd] was set, or 0 while it has not been. */
         @Volatile
         var finishedAtMs = 0L
 
@@ -150,8 +157,7 @@ object LiveCastGain {
          * reaches the end: a stop inside that window is a stop, not the end of the episode.
          */
         fun settled(): Boolean =
-            finished.get() &&
-                failed == null &&
+            reachedEnd &&
                 finishedAtMs > 0L &&
                 System.currentTimeMillis() - finishedAtMs >= LEAD_MS
 
@@ -209,12 +215,12 @@ object LiveCastGain {
             } finally {
                 // The playlist says the stream is over, so a set that is still reading ends by itself.
                 runCatching { writePlaylist(live, live.ready, finished = true) }
-                // Only a producer that walked the file to its end without failing is finished. This
+                // Nothing is recorded here: [Live.reachedEnd] is set by the producer the moment its
+                // loop ends, which is the only place that knows the file was walked to its end. This
                 // block runs on every way out, including a codec that died and a cast that was
                 // stopped, and "the loop exited" is not "the episode ended".
-                if (wroteEverything && live.failed == null) {
-                    live.finishedAtMs = System.currentTimeMillis()
-                    live.finished.set(true)
+                if (wroteEverything && live.failed != null) {
+                    logcat(LogPriority.INFO) { "cast live: the stream finished but reported ${live.failed}" }
                 }
             }
         }
@@ -484,6 +490,12 @@ object LiveCastGain {
                     live.writtenMs = ((segmentLastUs - firstMediaUs) / 1_000L).coerceAtLeast(0L)
                 }
             }
+            // The loop ends only when the picture and the sound are both done: every sample of the
+            // file has been read and written. That is the end of the episode, recorded before the
+            // flush, so a failure while closing the last segment cannot turn it into a stream that
+            // stopped early.
+            live.reachedEnd = true
+            live.finishedAtMs = System.currentTimeMillis()
             closeSegment()
             // The playlist's own total, so the published figure includes the last frame: the loop's
             // last write came from the last sample's start, one frame short of where the segment
