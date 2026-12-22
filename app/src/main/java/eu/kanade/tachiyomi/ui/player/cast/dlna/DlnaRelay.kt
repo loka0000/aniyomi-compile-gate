@@ -52,6 +52,9 @@ class DlnaRelay(
 
     private val targets = ConcurrentHashMap<String, Target>()
 
+    /** The tokens in the order they were published, so the oldest can be dropped first. */
+    private val order = java.util.concurrent.ConcurrentLinkedQueue<String>()
+
     /** Streams this phone is still making: the file grows while the set reads it. */
     private val lives = ConcurrentHashMap<String, LiveCastGain.Live>()
 
@@ -95,16 +98,29 @@ class DlnaRelay(
         if (!own && !isRelayable(url)) return null
         val host = lanAddress() ?: return null
         if (!ensureStarted()) return null
-        // A long live cast publishes a segment per refresh, and nothing removed them: the two maps
-        // grew for the whole cast. They are emptied rather than trimmed - a token that is dropped
-        // only costs the set a re-resolve if it asks for it again, and the cast re-publishes.
-        if (targets.size > KEEP_TARGETS) {
-            targets.clear()
-            tokens.clear()
-        }
         val token = tokens[url] ?: UUID.randomUUID().toString().replace("-", "").also { tokens[url] = it }
         targets[token] = Target(url, headers)
+        trimPublished(token)
         return "http://$host:$listeningPort/s/$token.${CastStreams.extensionOf(CastStreams.mimeOf(url))}"
+    }
+
+    /**
+     * Keeps the published links bounded, oldest first, and never the one just published.
+     *
+     * A long live cast publishes a segment per refresh and nothing removed them, so both maps grew
+     * for the whole cast. Emptying them when they got big was worse: it dropped the links the set
+     * was playing from, and the copy a level had just published. The oldest go, the newest stay.
+     */
+    private fun trimPublished(keep: String) {
+        order.add(keep)
+        while (order.size > KEEP_TARGETS) {
+            val oldest = order.poll() ?: break
+            if (oldest == keep) continue
+            targets.remove(oldest)
+            for (url in tokens.keys.toList()) {
+                if (tokens[url] == oldest) tokens.remove(url)
+            }
+        }
     }
 
     /**
@@ -117,6 +133,7 @@ class DlnaRelay(
         val key = uri.toString()
         val token = tokens[key] ?: UUID.randomUUID().toString().replace("-", "").also { tokens[key] = it }
         targets[token] = Target(key, null, mimeType)
+        trimPublished(token)
         // The path ends in the file's own extension: a set picks its decoder from the link it is
         // given, and a link with no extension is one many sets will not take at all.
         return "http://$host:$listeningPort/s/$token.${CastStreams.extensionOf(mimeType)}"
@@ -179,6 +196,7 @@ class DlnaRelay(
     fun clear() {
         targets.clear()
         tokens.clear()
+        order.clear()
     }
 
     private fun serveLive(session: IHTTPSession): Response {
