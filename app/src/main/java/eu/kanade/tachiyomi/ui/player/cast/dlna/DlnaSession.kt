@@ -739,7 +739,7 @@ class DlnaSession(
         // the second it was started at, and position() is what puts that second back.
         val position = atMs ?: pendingSeekMs ?: position()?.positionMs ?: lastReportedMs
         stopLiveGain()
-        val live = LiveCastGain.start(context, Uri.parse(video.videoUrl), level, position)
+        val live = LiveCastGain.start(context, Uri.parse(video.videoUrl), level, position, video.headers)
             ?: return LiveSwitch.NOT_STARTED
         val url = relay.publishLive(live) ?: run {
             live.stop()

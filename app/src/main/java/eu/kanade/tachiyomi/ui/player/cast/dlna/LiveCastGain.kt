@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import logcat.LogPriority
+import okhttp3.Headers
 import tachiyomi.core.common.util.system.logcat
 import java.io.File
 import java.nio.ByteBuffer
@@ -180,7 +181,13 @@ object LiveCastGain {
      * answer was always the same: a stream. The first segment is waited for here, and a stream that
      * failed before it is null, which is what the caller has always been told it would get.
      */
-    suspend fun start(context: Context, uri: Uri, level: Int, startMs: Long): Live? {
+    suspend fun start(
+        context: Context,
+        uri: Uri,
+        level: Int,
+        startMs: Long,
+        headers: Headers? = null,
+    ): Live? {
         val root = File(context.cacheDir, "cast-live").apply { mkdirs() }
         // One stream at a time: the segments of the last one are not a stream any more.
         root.listFiles()?.forEach { it.deleteRecursively() }
@@ -193,7 +200,7 @@ object LiveCastGain {
         live.job = scope.launch {
             var wroteEverything = false
             try {
-                run(context, uri, level, startMs, live)
+                run(context, uri, level, startMs, live, headers)
                 wroteEverything = true
             } catch (e: Throwable) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -231,7 +238,14 @@ object LiveCastGain {
      * full, which gives it an index of its own, and the playlist names it at that moment - so the
      * set plays segment by segment while the rest is still being made.
      */
-    private fun run(context: Context, uri: Uri, level: Int, startMs: Long, live: Live) {
+    private fun run(
+        context: Context,
+        uri: Uri,
+        level: Int,
+        startMs: Long,
+        live: Live,
+        headers: Headers?,
+    ) {
         val startUs = startMs * 1000L
         val video = MediaExtractor()
         val audio = MediaExtractor()
@@ -245,9 +259,15 @@ object LiveCastGain {
         var sound: Sound? = null
         var encoderFormat: MediaFormat? = null
         var pictureFormat: MediaFormat? = null
+        // The source's own headers, the same ones the copy path and the player use. Opened without
+        // them, every source behind a referer or a cookie check failed this path - which is most
+        // extension sources - and the cast fell back to the full copy this feature exists to avoid.
+        val sourceHeaders: Map<String, String>? = headers
+            ?.toMultimap()
+            ?.mapValues { (_, values) -> values.firstOrNull().orEmpty() }
         try {
-            video.setDataSource(context, uri, null)
-            audio.setDataSource(context, uri, null)
+            video.setDataSource(context, uri, sourceHeaders)
+            audio.setDataSource(context, uri, sourceHeaders)
 
             val videoTrack = (0 until video.trackCount).firstOrNull { index ->
                 video.getTrackFormat(index).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/")
