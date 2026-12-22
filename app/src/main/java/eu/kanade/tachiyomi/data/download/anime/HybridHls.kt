@@ -21,9 +21,10 @@ import java.util.concurrent.ConcurrentHashMap
  * An HLS download keeps every segment as its own file, so the part that has arrived is not a file
  * to stream but a playlist to write: the segments that are here are served from this phone, the
  * ones that are not yet keep their own address, and the playlist is written again on every request
- * so the player picks up each segment as it lands. `#EXT-X-ENDLIST` is left out until the download
- * is complete, which is what makes the player come back for the list again instead of deciding the
- * episode has ended.
+ * so the player picks up each segment as it lands. `#EXT-X-ENDLIST` is kept exactly as the origin
+ * wrote it: every segment is listed either way - the ones that are here are served from this phone
+ * and the rest from the source - so dropping it would tell the player the episode is live and leave
+ * it waiting at the end for segments that will never be listed.
  *
  * Everything else is left exactly as it was: no switch, no download, a playlist that cannot be read
  * or a segment that cannot be served all fall back to the stream the source gave.

@@ -220,7 +220,9 @@ object SubtitleBurn {
             }
             burnSessionId = session.sessionId
             var waited = 0L
-            while (running.get() && waited < BURN_TIMEOUT_MS) {
+            // Its own burn, not the process-wide flag: a later burn taking the flag while this one
+            // was still waiting ended this wait and returned null for a burn that was still running.
+            while (holderId == burnId && waited < BURN_TIMEOUT_MS) {
                 kotlinx.coroutines.delay(1_000)
                 waited += 1_000
                 val done = if (totalMs > 0L) {
@@ -232,7 +234,7 @@ object SubtitleBurn {
                 }
                 if (done in 0f..1f) onProgress(done.coerceIn(0f, 0.99f))
             }
-            if (running.get()) {
+            if (holderId == burnId) {
                 FFmpegKit.cancel(session.sessionId)
                 releaseRunning(burnId)
                 runCatching { partial.delete() }
