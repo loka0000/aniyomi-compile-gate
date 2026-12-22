@@ -1401,6 +1401,13 @@ class PlayerActivity : BaseActivity() {
 
             val pipEpisodeToasts = playerPreferences.pipEpisodeToasts().get()
             val switchMethod = viewModel.loadEpisode(episodeId)
+            // The flags are read from the playlist the player is on now. Computed before this
+            // coroutine ran, they described the episode that was being left, so on episode 2 the
+            // previous button was hidden and on the last episode next only toasted.
+            viewModel.updateHasPreviousEpisode(viewModel.getCurrentEpisodeIndex() != 0)
+            viewModel.updateHasNextEpisode(
+                viewModel.getCurrentEpisodeIndex() != viewModel.currentPlaylist.value.size - 1,
+            )
 
             viewModel.updateIsLoadingHosters(false)
 
@@ -1440,13 +1447,6 @@ class PlayerActivity : BaseActivity() {
                 }
             }
         }
-
-        viewModel.updateHasPreviousEpisode(
-            viewModel.getCurrentEpisodeIndex() != 0,
-        )
-        viewModel.updateHasNextEpisode(
-            viewModel.getCurrentEpisodeIndex() != viewModel.currentPlaylist.value.size - 1,
-        )
     }
 
     fun setVideo(video: Video?, position: Long? = null) {
