@@ -27,6 +27,7 @@ import eu.kanade.tachiyomi.data.cache.AnimeCoverCache
 import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadCache
 import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadManager
 import eu.kanade.tachiyomi.data.track.TrackerManager
+import eu.kanade.tachiyomi.source.anime.isVideosFolder
 import eu.kanade.tachiyomi.util.episode.getEpisodeHeIsOn
 import eu.kanade.tachiyomi.util.removeBackgrounds
 import eu.kanade.tachiyomi.util.removeCovers
@@ -597,7 +598,16 @@ class AnimeLibraryScreenModel(
                     // nothing at all.
                     val source = sourceManager.get(anime.source)
                     if (source != null) {
-                        downloadManager.deleteAnime(anime, source)
+                        if (anime.isVideosFolder()) {
+                            // ...and its files are not the download provider's: deleteAnime asks
+                            // findAnimeDir, which knows nothing about that folder, so the checkbox
+                            // in the dialog removed nothing at all. The manager's folder road takes
+                            // the file, its picture and its details, and drops the rows.
+                            val episodes = getEpisodesByAnimeId.await(anime.id)
+                            downloadManager.deleteEpisodes(episodes, anime, source)
+                        } else {
+                            downloadManager.deleteAnime(anime, source)
+                        }
                     }
                 }
             }
