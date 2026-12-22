@@ -1540,7 +1540,7 @@ class PlayerActivity : BaseActivity() {
         ) {
             launchIO {
                 TorrentServerService.start()
-                torrentLinkHandler(video.videoUrl, video.videoTitle, videoOptions)
+                torrentLinkHandler(video.videoUrl, video.videoTitle, videoOptions, video)
             }
         } else {
             launchIO {
@@ -1687,7 +1687,12 @@ class PlayerActivity : BaseActivity() {
             .show()
     }
 
-    private suspend fun torrentLinkHandler(videoUrl: String, title: String, videoOptions: String) {
+    private suspend fun torrentLinkHandler(
+        videoUrl: String,
+        title: String,
+        videoOptions: String,
+        video: Video,
+    ) {
         var index = 0
 
         // check if link is from localSource
@@ -1696,15 +1701,7 @@ class PlayerActivity : BaseActivity() {
             val torrent = torrentServerApi.uploadTorrent(videoInputStream!!, title, false)
             val torrentUrl = torrentServerUtils.getTorrentPlayLink(torrent, 0)
 
-            MPVLib.command(
-                arrayOf(
-                    "loadfile",
-                    torrentUrl,
-                    "replace",
-                    "0",
-                    videoOptions,
-                ),
-            )
+            playTorrentLink(torrentUrl, videoOptions, video)
             return
         }
 
@@ -1722,15 +1719,49 @@ class PlayerActivity : BaseActivity() {
         val currentTorrent = torrentServerApi.addTorrent(videoUrl, title, "", "", false)
         val videoTorrentUrl = torrentServerUtils.getTorrentPlayLink(currentTorrent, index)
 
-        MPVLib.command(
-            arrayOf(
-                "loadfile",
-                videoTorrentUrl,
-                "replace",
-                "0",
-                videoOptions,
-            ),
-        )
+        playTorrentLink(videoTorrentUrl, videoOptions, video)
+    }
+
+    /**
+     * Plays a torrent's play link on the engine that is actually in front.
+     *
+     * This road called MPVLib directly, and the libmpv view is hidden whenever Media3 renders
+     * (`setupPlayerEngine`): with the default engine and TorrServer on, the torrent had sound and no
+     * picture at all. The link is TorrServer's own address, so it is opened as it is.
+     */
+    private fun playTorrentLink(url: String, videoOptions: String, video: Video) {
+        val engine = viewModel.playerEngine
+        if (engine != null && engine.type == PlayerEngineType.MEDIA3) {
+            val headers = (video.headers ?: (viewModel.currentSource.value as? AnimeHttpSource)?.headers)
+                ?.toMultimap()
+                ?.mapValues { it.value.firstOrNull() ?: "" }
+                .orEmpty()
+            val bufferKey = PlayerBufferCache.itemKey(
+                episodeId = viewModel.currentEpisode.value?.id ?: -1L,
+                fromPhone = PartialStreamServer.isServing(url),
+                server = viewModel.currentHosterName
+                    .ifBlank { PlayerBufferCache.serverOf(video.videoUrl) },
+                quality = video.videoTitle.ifBlank { video.resolution?.toString() ?: "?" },
+            )
+            launchUI {
+                engine.setMedia(
+                    uri = url,
+                    headers = headers,
+                    autoPlay = !CastController.isCastingFromPlayer(),
+                    audioUri = video.audioTracks.firstOrNull()?.url,
+                    cacheKey = bufferKey,
+                )
+            }
+            return
+        }
+        // libmpv starts a file the moment it is loaded, so a cast's local load opens paused - the
+        // same rule the non-torrent branch below follows.
+        val options = if (CastController.isCastingFromPlayer()) {
+            if (videoOptions.isBlank()) "pause=yes" else "$videoOptions,pause=yes"
+        } else {
+            videoOptions
+        }
+        MPVLib.command(arrayOf("loadfile", url, "replace", "0", options))
     }
 
     /**
