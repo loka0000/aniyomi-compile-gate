@@ -812,9 +812,6 @@ class DlnaSession(
 /** The type a link has to have to arrive as segments this phone can rebuild. */
 private const val HLS_MIME = "application/vnd.apple.mpegurl"
 
-/** Where the level starts when it is turned on: the same step the volume row's button opens with. */
-/** How long the set is given to fill its own buffer before a copy of the file is pulled as well. */
-
 /** How many presses the dB range is worth, so a narrow range still moves in visible steps. */
 private const val DB_STEPS_ACROSS_RANGE = 20
 
