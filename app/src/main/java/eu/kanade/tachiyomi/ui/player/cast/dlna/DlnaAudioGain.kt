@@ -399,7 +399,14 @@ object DlnaAudioGain {
                 } else {
                     packet[3] = (0x30 or cc).toByte()
                     packet[4] = stuffing.toByte()
-                    for (k in 0 until stuffing) packet[5 + k] = 0xFF.toByte()
+                    // The adaptation field's first byte is its flags, not stuffing. Filling it with
+                    // 0xFF made every one of these packets claim a discontinuity, a PCR, an OPCR, a
+                    // splice point and a private-data block it has no room for - and this branch is
+                    // the last packet of nearly every audio PES. A demuxer that checks drops the
+                    // packet (a click at every PES boundary); one that does not reads stuffing as a
+                    // PCR. No flags, then stuffing.
+                    packet[5] = 0
+                    for (k in 1 until stuffing) packet[5 + k] = 0xFF.toByte()
                     System.arraycopy(pes, offset, packet, 5 + stuffing, chunk)
                 }
             } else {
