@@ -198,15 +198,21 @@ object PartialStreamServer {
                 return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "no")
             }
             val range = session.headers["range"]
-            val start = range?.substringAfter("bytes=")?.substringBefore('-')?.toLongOrNull() ?: 0L
+            val spec = range?.substringAfter("bytes=", "")
+            val start = spec?.substringBefore('-')?.toLongOrNull() ?: 0L
+            val requestedEnd = spec?.substringAfter('-', "")?.toLongOrNull()
             val from = start.coerceIn(0L, total - 1)
+            // A range has two ends. Only the first was read, so a player asking for the first
+            // megabyte was answered with the whole rest of the file: an index read pulled gigabytes
+            // through the phone and the player waited for bytes it never asked for.
+            val to = (requestedEnd ?: (total - 1)).coerceIn(from, total - 1)
             val response = newFixedLengthResponse(
                 if (range != null) Response.Status.PARTIAL_CONTENT else Response.Status.OK,
                 "video/mp4",
                 PartialInputStream(store, key, file, from, total),
-                total - from,
+                to - from + 1,
             )
-            if (range != null) response.addHeader("Content-Range", "bytes $from-${total - 1}/$total")
+            if (range != null) response.addHeader("Content-Range", "bytes $from-$to/$total")
             response.addHeader("Accept-Ranges", "bytes")
             return response
         }
