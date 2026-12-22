@@ -548,6 +548,19 @@ class AnimeScreenModel(
      */
     private fun deleteDownloads() {
         val state = successState ?: return
+        if (state.anime.isVideosFolder()) {
+            // The «Aniyomi videos» folder is not the download provider's: deleteAnime looked for a
+            // directory that source never has, so unfavouriting with «delete downloads» ticked
+            // deleted nothing and said nothing. Its files go the way the library's delete takes them.
+            screenModelScope.launchNonCancellable {
+                downloadManager.deleteEpisodes(
+                    getEpisodesByAnimeId.await(state.anime.id),
+                    state.anime,
+                    state.source,
+                )
+            }
+            return
+        }
         downloadManager.deleteAnime(state.anime, state.source)
     }
 
