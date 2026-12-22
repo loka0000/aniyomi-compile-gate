@@ -582,13 +582,17 @@ class AnimeDownloadManager(
      * selection, and a mark-seen that deletes nothing asks nothing.
      */
     suspend fun episodesThatWouldBeDeleted(episodes: List<Episode>, anime: Anime): List<Episode> {
+        // The filters come first, for both folders. The folder rule used to return every episode
+        // before them, so the library and updates confirmations counted bookmarked videos and
+        // videos in an excluded category - which the deletion keeps - while the series page
+        // deleted them anyway: two entry points, two numbers.
+        val filtered = getEpisodesToDelete(episodes, anime)
         // The «Aniyomi videos» folder is a download store as far as deletion goes and not as far as
         // the cache goes: asking the cache about it answers zero, so every caller - the series page,
         // the library, the updates screen - skipped the confirmation while the files went anyway.
         // The rule lives here so all three agree.
-        if (anime.isVideosFolder()) return episodes
-        return getEpisodesToDelete(episodes, anime)
-            .filter { isEpisodeDownloaded(it.name, it.scanlator, anime.title, anime.source) }
+        if (anime.isVideosFolder()) return filtered
+        return filtered.filter { isEpisodeDownloaded(it.name, it.scanlator, anime.title, anime.source) }
     }
 
     private suspend fun getEpisodesToDelete(episodes: List<Episode>, anime: Anime): List<Episode> {
