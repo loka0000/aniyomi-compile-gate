@@ -833,8 +833,17 @@ class PlayerViewModel @JvmOverloads constructor(
                     val type = getTrackType(i)
                     if (!possibleTrackTypes.contains(type) || type == null) continue
                     when (type) {
-                        "sub" -> subTracks.add(VideoTrack(getTrackMPVId(i), getTrackTitle(i), getTrackLanguage(i)))
-                        "audio" -> audioTracks.add(VideoTrack(getTrackMPVId(i), getTrackTitle(i), getTrackLanguage(i)))
+                        "sub" -> {
+                            // mpv's own id is already the number a viewer counts: the sheet adds
+                            // one for the engine's zero-based index, and on this engine that read
+                            // «Track 2» for the first track.
+                            val id = getTrackMPVId(i)
+                            subTracks.add(VideoTrack(id, getTrackTitle(i), getTrackLanguage(i), number = id))
+                        }
+                        "audio" -> {
+                            val id = getTrackMPVId(i)
+                            audioTracks.add(VideoTrack(id, getTrackTitle(i), getTrackLanguage(i), number = id))
+                        }
                         else -> error("Unrecognized track type")
                     }
                 }
@@ -918,6 +927,14 @@ class PlayerViewModel @JvmOverloads constructor(
         val id: Int,
         val name: String,
         val language: String?,
+        /**
+         * The number the sheets print beside the track.
+         *
+         * The engines number tracks differently: a Media3 id is a zero-based index, so its number
+         * is the id plus one, while an mpv id is the track's own number and already starts at one.
+         * Adding one to the id everywhere read «Track 2» for the first track on the mpv engine.
+         */
+        val number: Int = id + 1,
     )
 
     fun loadChapters() {

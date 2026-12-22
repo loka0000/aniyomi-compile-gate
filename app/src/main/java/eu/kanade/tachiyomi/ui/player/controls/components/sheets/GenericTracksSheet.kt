@@ -107,9 +107,9 @@ fun AddTrackRow(
 
 @Composable
 fun getTrackTitle(track: VideoTrack): String {
-    // Counted from one, as a viewer counts tracks and as libmpv numbers them: the id here is the
-    // engine's own zero-based index, so Media3 read «Track 0» where mpv said «Track 1».
-    val number = track.id + 1
+    // The number the engine gave the track, not the id plus one: a Media3 id is a zero-based
+    // index and an mpv id is the track's own number, which already starts at one.
+    val number = track.number
     return when {
         track.id == -1 -> {
             track.name
