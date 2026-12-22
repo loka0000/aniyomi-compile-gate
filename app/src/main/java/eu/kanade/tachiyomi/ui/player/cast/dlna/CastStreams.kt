@@ -86,6 +86,7 @@ object CastStreams {
         "video/avi" -> "avi"
         "video/quicktime" -> "mov"
         "video/x-m4v" -> "m4v"
+        "text/vtt" -> "vtt"
         else -> "mp4"
     }
 }

@@ -9,6 +9,7 @@ import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadOptions
 import com.google.android.gms.cast.MediaMetadata
 import com.google.android.gms.cast.MediaStatus
+import com.google.android.gms.cast.MediaTrack
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
@@ -20,6 +21,7 @@ import eu.kanade.presentation.util.formatEpisodeNumber
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.ui.player.cast.dlna.CastSubtitleSource
 import eu.kanade.tachiyomi.ui.player.cast.dlna.DlnaAudioGain
 import eu.kanade.tachiyomi.ui.player.cast.dlna.DlnaDevice
 import eu.kanade.tachiyomi.ui.player.cast.dlna.DlnaDiscovery
@@ -57,6 +59,7 @@ import tachiyomi.domain.items.episode.model.EpisodeUpdate
 import tachiyomi.i18n.aniyomi.AYMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.File
 import java.util.Date
 import kotlin.math.abs
 
@@ -435,10 +438,12 @@ object CastController : SessionManagerListener<CastSession> {
             if (subtitle.isNotEmpty()) putString(MediaMetadata.KEY_SUBTITLE, subtitle)
             newItem.posterUrl?.takeIf { it.isNotBlank() }?.let { addImage(WebImage(it.toUri())) }
         }
+        val tracks = castTracks(context, newItem)
         val mediaInfo = MediaInfo.Builder(url)
             .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
             .setContentType(contentType)
             .setMetadata(metadata)
+            .apply { if (tracks.isNotEmpty()) setMediaTracks(tracks) }
             .build()
 
         client.load(
@@ -450,8 +455,74 @@ object CastController : SessionManagerListener<CastSession> {
                 .setPlayPosition(newItem.positionMs.coerceAtLeast(0L))
                 .build(),
         )
+        if (tracks.isNotEmpty()) {
+            // Listed is not the same as shown: a receiver draws a text track once it is the active
+            // one, and nothing on the TV's own remote is going to pick it for him. It is asked for
+            // after the load, because a track is chosen on media the receiver already has.
+            runCatching { client.setActiveMediaTracks(longArrayOf(SUBTITLE_TRACK_ID)) }
+        }
         rememberCast(newItem, castQueue, fromPlayer)
         return true
+    }
+
+    /**
+     * The subtitle the cast is asked to carry, in the one form a receiver can take it.
+     *
+     * A DLNA set is handed a copy of the picture with the subtitle burned into it, because a set
+     * reads nothing but the link it is given. A Chromecast reads a subtitle of its own: a WebVTT
+     * file, named in the media's track list and fetched from this phone. The switch was only read on
+     * the DLNA path, so on a Chromecast it did nothing at all.
+     *
+     * Only a subtitle that exists as a file is handed over. A track inside the episode is the
+     * receiver's own business - it is in the manifest it reads - and pulling it out here would mean
+     * a second copy of the episode for a subtitle it already has.
+     */
+    private fun castTracks(context: Context, newItem: CastItem): List<MediaTrack> {
+        if (!Injekt.get<FeaturePreferences>().castSubtitles().get()) return emptyList()
+        val subtitle = CastSubtitleSource.current
+            ?.takeIf { it.videoUrl == newItem.video.videoUrl && it.hasSomething }
+            ?: return emptyList()
+        val file = subtitle.filePath
+            ?.let { File(it) }
+            ?.takeIf { it.length() > 0L }
+            ?: return emptyList()
+        val vtt = runCatching { webVttOf(context, file) }.getOrNull() ?: return emptyList()
+        // Served from this phone like a downloaded episode is: the receiver cannot read a file on it,
+        // and the link it is given has to be one on the network.
+        val url = relayedFileUrl(context, Uri.fromFile(vtt).toString(), WEB_VTT_MIME) ?: return emptyList()
+        return listOf(
+            MediaTrack.Builder(SUBTITLE_TRACK_ID, MediaTrack.TYPE_TEXT)
+                .setContentId(url)
+                .setContentType(WEB_VTT_MIME)
+                .setName(file.nameWithoutExtension)
+                .setSubtype(MediaTrack.SUBTYPE_SUBTITLE)
+                .build(),
+        )
+    }
+
+    /**
+     * The subtitle file as WebVTT, which is what a receiver reads.
+     *
+     * An .srt carries the same cues with a header of its own and a comma before the milliseconds,
+     * so the conversion is those two things: a WEBVTT line in front, and the commas on the cue
+     * timing lines turned into points. A file that is already WebVTT is used as it is. Nothing is
+     * converted when the text looks like neither, so a subtitle the receiver could not read is left
+     * off instead of shown as its own markup.
+     */
+    private fun webVttOf(context: Context, file: File): File? {
+        val text = file.readText()
+        val body = if (text.startsWith("WEBVTT")) {
+            text
+        } else {
+            if (!text.contains("-->")) return null
+            val converted = text.lineSequence().joinToString("\n") { line ->
+                if (line.contains("-->")) line.replace(',', '.') else line
+            }
+            "WEBVTT\n\n$converted"
+        }
+        val target = File(context.cacheDir, "cast-subtitle.vtt")
+        target.writeText(body)
+        return target.takeIf { it.length() > 0L }
     }
 
     /** What every cast remembers, whichever way it went out. */
@@ -1172,6 +1243,12 @@ object CastController : SessionManagerListener<CastSession> {
     private const val END_TOLERANCE_MS = 2_000L
 
     private const val DLNA_UNANSWERED_LIMIT = 10
+
+    /** The id the subtitle track is given, so it can be made the active one after the load. */
+    private const val SUBTITLE_TRACK_ID = 1L
+
+    /** The only subtitle format a receiver reads from a link. */
+    private const val WEB_VTT_MIME = "text/vtt"
 
     /** How many polls in a row a set may report STOPPED before the cast counts as ended on the TV. */
     private const val DLNA_STOPPED_LIMIT = 5
