@@ -1240,6 +1240,18 @@ class PlayerViewModel @JvmOverloads constructor(
             media3Engine()?.selectSubtitleTrack(engineSubtitleTrackIds.getOrNull(next))
             return
         }
+        if (id < 0) {
+            // The sheet's «Off» row, which is new in this fork for both engines: on the mpv road it
+            // fell into the «second subtitle» branch below and either changed nothing at all or
+            // dropped only the second line, so the row did nothing. The audio sheet's Off works on
+            // both engines, and this is the same thing for the subtitle.
+            subtitlesOffByUser = true
+            _selectedSubtitles.update { _ -> Pair(-1, -1) }
+            publishCastSubtitle()
+            activity.player.secondarySid = -1
+            activity.player.sid = -1
+            return
+        }
         val selectedSubs = selectedSubtitles.value
         _selectedSubtitles.update {
             when (id) {
