@@ -55,6 +55,8 @@ fun PlayerSheets(
     subtitleDelaySupported: Boolean = true,
     audioDelaySupported: Boolean = true,
     decoderSupported: Boolean = true,
+    /** Pitch correction is the Media3 engine's: on mpv the switch did nothing when it was drawn. */
+    pitchCorrectionSupported: Boolean = true,
     engineState: PlayerEngineState? = null,
     onPitchCorrectionChange: (Boolean) -> Unit = {},
 
@@ -213,7 +215,7 @@ fun PlayerSheets(
 
         Sheets.PlaybackSpeed -> {
             PlaybackSpeedSheet(
-                pitchCorrectionSupported = true,
+                pitchCorrectionSupported = pitchCorrectionSupported,
                 onPitchCorrectionChange = onPitchCorrectionChange,
                 speed,
                 onSpeedChange = onSpeedChange,

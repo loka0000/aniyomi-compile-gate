@@ -692,6 +692,7 @@ fun PlayerControls(
             subtitleDelaySupported = true,
             audioDelaySupported = !viewModel.isMedia3Engine,
             decoderSupported = !viewModel.isMedia3Engine,
+            pitchCorrectionSupported = viewModel.isMedia3Engine,
             engineState = engineState,
             onPitchCorrectionChange = viewModel::setPitchCorrection,
             onOpenSpeedSheet = { viewModel.showSheet(Sheets.PlaybackSpeed) },
