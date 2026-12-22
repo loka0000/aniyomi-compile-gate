@@ -908,10 +908,10 @@ class MangaScreenModel(
         val manga = successState?.manga ?: return emptyList()
         val candidates = if (thenMarkRead) chapters.filterNot { it.read } else chapters
         if (candidates.isEmpty()) return emptyList()
-        // A local series is not in the download cache, so asking it would answer zero and the
-        // deletion would run with no confirmation at all. Every chapter of such a series is a file
-        // on this phone, so the candidates are the files that will go.
-        if (manga.isLocal()) return candidates
+        // A local library series is not a download store: marking read writes the flag and deletes
+        // nothing (the same reason DeleteLibraryEntryDialog hides its delete checkbox for local
+        // entries), so asking here would promise a deletion that never happens.
+        if (manga.isLocal()) return emptyList()
         return downloadManager.chaptersThatWouldBeDeleted(candidates, manga)
     }
 
