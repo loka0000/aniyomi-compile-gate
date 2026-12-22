@@ -158,9 +158,12 @@ object HybridHls {
             when {
                 line.isEmpty() -> out.append('\n')
                 line.startsWith("#EXT-X-ENDLIST") -> {
-                    // An HLS download counts its segments in totalBytes, so this is "every segment
-                    // is here": the only time the playlist may say it is finished.
-                    if (state.segments.size >= state.totalBytes) out.append(line).append('\n')
+                    // The end marker is the origin's own, and it stays: every segment is listed here
+                    // either way - the ones that are here are served from this phone and the rest
+                    // from the source - so a playlist without it says the episode is live, and a
+                    // player waits at the end for segments that will never be listed. Where the
+                    // bytes come from must not change where the episode starts or ends.
+                    out.append(line).append('\n')
                 }
                 line.startsWith("#EXT-X-MAP") -> {
                     out.append(
