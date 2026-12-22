@@ -131,11 +131,13 @@ class AnimeStatsScreenModel(
         var watchTime = 0L
         libraryAnimeList.forEach { libraryAnime ->
             getEpisodesByAnimeId.await(libraryAnime.anime.id).forEach { episode ->
-                // Seconds for the totals, from a column that holds milliseconds.
+                // Milliseconds, which is the unit the column holds and the unit the screen renders
+                // with DurationUnit.MILLISECONDS. Summing the seconds helpers here made the total
+                // a thousandth of the real watch time: a thousand hours read as one.
                 watchTime += if (episode.seen) {
-                    episode.lengthSeconds.toLong()
+                    episode.totalSeconds
                 } else {
-                    episode.watchedSeconds.toLong()
+                    episode.lastSecondSeen
                 }
             }
         }
