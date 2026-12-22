@@ -50,7 +50,7 @@
     </plurals>
     <plurals name="anime_num_episodes">
         <item quantity="zero">حلقة</item>
-        <item quantity="one">أول حلقة</item>
+        <item quantity="one">%1$s حلقة</item>
         <item quantity="two">حلقتان</item>
         <item quantity="few">%1$s حلقات</item>
         <item quantity="many">%1$s حلقة</item>
@@ -76,9 +76,9 @@
         <item quantity="zero">لا يوجد</item>
         <item quantity="one">الحلقة التالية</item>
         <item quantity="two">الحلقتان التالية</item>
-        <item quantity="few">الحلقات التالية</item>
-        <item quantity="many">الحلقات التالية</item>
-        <item quantity="other">الحلقات التالية</item>
+        <item quantity="few">الحلقات %d التالية</item>
+        <item quantity="many">الحلقات %d التالية</item>
+        <item quantity="other">الحلقات %d التالية</item>
     </plurals>
     <plurals name="notification_new_episodes_summary">
         <item quantity="zero">لعنوان واحد</item>
