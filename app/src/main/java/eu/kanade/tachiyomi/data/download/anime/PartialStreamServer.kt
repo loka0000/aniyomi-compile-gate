@@ -10,6 +10,7 @@ import tachiyomi.domain.feature.service.FeaturePreferences
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
 
@@ -295,7 +296,14 @@ object PartialStreamServer {
             var available = frontier()
             if (available <= position) {
                 available = awaitFrontier()
-                if (available <= position) return -1
+                if (available <= position) {
+                    // The download stood still and the episode is not over. That is a stall, not an
+                    // end: a clean end of stream here made the player treat a paused download as a
+                    // finished episode - marked watched, and the next one sent - instead of falling
+                    // back to the online stream the way it does for any other read error.
+                    if (position < total) throw IOException("the download is not moving")
+                    return -1
+                }
             }
             val want = minOf(len.toLong(), available - position).toInt()
             fillBuffer(want)
