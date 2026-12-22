@@ -41,6 +41,13 @@ internal object DownloadSchedule {
         val start = preferences.downloadNightStart().get()
         val end = preferences.downloadNightEnd().get()
         // A window that starts and ends on the same side of midnight is still a window.
-        return if (start <= end) minute in start until end else minute >= start || minute < end
+        return when {
+            // Both ends on the same minute is not a window at all: `in start until end` is empty,
+            // so "only at night" waited for a night that never came and downloads never ran. It is
+            // read as the whole day, which is what turning the switch off would do.
+            start == end -> true
+            start < end -> minute in start until end
+            else -> minute >= start || minute < end
+        }
     }
 }
