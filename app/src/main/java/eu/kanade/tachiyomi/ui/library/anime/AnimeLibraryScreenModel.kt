@@ -526,7 +526,7 @@ class AnimeLibraryScreenModel(
                     }
                 }
                 if (count > 0) {
-                    updateState {
+                    mutableState.update {
                         it.copy(
                             dialog = Dialog.ConfirmMarkSeen(
                                 anime = animes.map { it.anime },
@@ -556,7 +556,7 @@ class AnimeLibraryScreenModel(
 
     /** Marks the selection watched after the confirmation, and clears it. */
     fun confirmMarkSeen(dialog: Dialog.ConfirmMarkSeen) {
-        updateState { it.copy(dialog = null) }
+        mutableState.update { it.copy(dialog = null) }
         clearSelection()
         screenModelScope.launchNonCancellable { markSeenNow(dialog.anime, seen = true) }
     }
