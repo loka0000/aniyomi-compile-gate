@@ -542,6 +542,9 @@ class PlayerActivity : BaseActivity() {
         viewModel.currentVideo.value?.let { setVideo(it, position = positionMs) }
         // The speed is a player setting, not a media one: it is put back on the engine that now runs.
         viewModel.setPlaybackSpeed(speed)
+        // So is the volume. Media3 starts at 1.0, so a switch made at half volume came back at full;
+        // the player's own volume is the number both engines read.
+        viewModel.changeMPVVolumeTo(viewModel.currentMPVVolume.value)
         // Opening a video starts it; a viewer who was paused stays paused.
         if (!wasPlaying) viewModel.playerEngine?.pause()
     }
