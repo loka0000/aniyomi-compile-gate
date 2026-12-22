@@ -18,12 +18,16 @@ import tachiyomi.source.local.entries.anime.LocalAnimeSource
 import tachiyomi.source.local.io.anime.LocalAnimeSourceFileSystem
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Loader used to retrieve the hosters for a given episode.
  */
 class EpisodeLoader {
     companion object {
+
+        /** How many resolved hoster lists are kept before the cache is dropped. */
+        private const val MAX_CACHED_LISTS = 64
 
         /**
          * Returns a list of hosters of an [episode] based on the type of [source] used.
@@ -206,13 +210,49 @@ class EpisodeLoader {
             }
         }
 
+        /**
+         * Video lists already resolved in this session, so a source is asked once for a hoster.
+         *
+         * The servers sheet reads every server's qualities to label them, and the player read the
+         * one he picked all over again: two full resolves of the same hoster for one press, each one
+         * a request to the source through its own Cloudflare path.
+         */
+        private val resolvedVideos = ConcurrentHashMap<String, List<Video>>()
+
+        /**
+         * What identifies one hoster's video list, or null when nothing does.
+         *
+         * The hoster's own address and the links it already carries are both per episode for a
+         * source that has a server list or hands back every quality at once. A hoster that carries
+         * neither says nothing about which episode it belongs to, and is not cached: handing the
+         * next episode's list to this one is worse than asking twice.
+         */
+        private fun cacheKey(source: AnimeSource, hoster: Hoster): String? {
+            val address = hoster.hosterUrl.trim()
+            val videos = hoster.videoList?.joinToString("|") { it.videoUrl }.orEmpty()
+            if (address.isEmpty() && videos.isEmpty()) return null
+            return "${source.id}|${hoster.hosterName}|$address|${hoster.internalData}|$videos"
+        }
+
         suspend fun loadHosterVideos(source: AnimeSource, hoster: Hoster, force: Boolean = false): HosterState {
             if (!force && hoster.lazy) {
                 return HosterState.Idle(hoster.hosterName)
             }
+            val key = cacheKey(source, hoster)
+            if (!force && key != null) {
+                resolvedVideos[key]?.let { videos ->
+                    return HosterState.Ready(hoster.hosterName, videos, List(videos.size) { Video.State.QUEUE })
+                }
+            }
 
             return try {
                 val videos = getVideos(source, hoster)
+                if (key != null) {
+                    // A list per episode and server is small, but a long session adds up: the cache
+                    // is dropped rather than trimmed, and the next ask refills what it needs.
+                    if (resolvedVideos.size > MAX_CACHED_LISTS) resolvedVideos.clear()
+                    resolvedVideos[key] = videos
+                }
                 HosterState.Ready(hoster.hosterName, videos, List(videos.size) { Video.State.QUEUE })
             } catch (e: Exception) {
                 if (e is CancellationException) {
