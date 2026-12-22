@@ -152,27 +152,44 @@ object SubtitleBurn {
                 addAll(listOf("-movflags", "+faststart"))
                 add(partial.absolutePath)
             }
-            val session = FFmpegKit.executeAsync(command.joinToString(" ")) { session ->
-                val failed = session.returnCode?.isValueSuccess != true
-                if (!failed) {
-                    runCatching {
-                        if (target.exists()) target.delete()
-                        partial.renameTo(target)
+
+            // How far the burn has got, as ffmpeg itself reports it: the encode writes a file whose
+            // size says nothing about when it will end, and for a streamed or content:// video there
+            // is no file to measure at all - the bar sat at zero for the whole burn.
+            @Volatile var doneMs = 0L
+            val totalMs = durationMsOf(context, subtitle, headers)
+            val session = FFmpegKit.executeAsync(
+                command.joinToString(" "),
+                { session ->
+                    val failed = session.returnCode?.isValueSuccess != true
+                    if (!failed) {
+                        runCatching {
+                            if (target.exists()) target.delete()
+                            partial.renameTo(target)
+                        }
+                    } else {
+                        // The code and nothing else: the command carries the link, and a link with a
+                        // token in it has no place in a log.
+                        logcat(LogPriority.WARN) { "cast subtitles: the burn failed (${session.returnCode?.value})" }
+                        runCatching { partial.delete() }
                     }
-                } else {
-                    // The code and nothing else: the command carries the link, and a link with a
-                    // token in it has no place in a log.
-                    logcat(LogPriority.WARN) { "cast subtitles: the burn failed (${session.returnCode?.value})" }
-                    runCatching { partial.delete() }
-                }
-                running.set(false)
+                    running.set(false)
+                },
+                null,
+            ) { statistics ->
+                doneMs = statistics.time
             }
             var waited = 0L
             while (running.get() && waited < BURN_TIMEOUT_MS) {
                 kotlinx.coroutines.delay(1_000)
                 waited += 1_000
-                if (!partial.exists()) continue
-                val done = partial.length().toFloat() / expectedBytes(subtitle)
+                val done = if (totalMs > 0L) {
+                    doneMs.toFloat() / totalMs
+                } else if (partial.exists()) {
+                    partial.length().toFloat() / expectedBytes(subtitle)
+                } else {
+                    -1f
+                }
                 if (done in 0f..1f) onProgress(done.coerceIn(0f, 0.99f))
             }
             if (running.get()) {
@@ -235,6 +252,29 @@ object SubtitleBurn {
     /** A value as one word of the command: quoted only when it holds a space. */
     private fun tokenOf(value: String): String =
         if (value.any { it == ' ' }) "'${value.replace("'", "")}'" else value
+
+    /**
+     * How long the video is, so the burn's own clock can be read as a fraction of it.
+     *
+     * Read from the file or the stream itself, which is the only thing that knows: the bytes on the
+     * phone are a size, not a length.
+     */
+    private fun durationMsOf(context: Context, subtitle: CastSubtitle, headers: Headers?): Long {
+        val retriever = android.media.MediaMetadataRetriever()
+        return runCatching {
+            val url = subtitle.videoUrl
+            when {
+                url.startsWith("content://") -> retriever.setDataSource(context, Uri.parse(url))
+                url.startsWith("file://") -> retriever.setDataSource(url.removePrefix("file://"))
+                else -> retriever.setDataSource(
+                    url,
+                    (0 until (headers?.size ?: 0)).associate { headers!!.name(it) to headers.value(it) },
+                )
+            }
+            retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+        }.getOrDefault(0L).also { runCatching { retriever.release() } }
+    }
 
     /** A rough size to measure the encode against, so the bar can move while it runs. */
     private fun expectedBytes(subtitle: CastSubtitle): Float {
