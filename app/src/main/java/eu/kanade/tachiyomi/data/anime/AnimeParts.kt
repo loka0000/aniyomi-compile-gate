@@ -802,7 +802,10 @@ object AnimeParts {
     /** The part a title names: «Part 2», «Cour 3», «2nd Cour», «الجزء ٢». */
     private fun partInTitle(title: String): Int? {
         val text = digitsToLatin(normalise(title))
-        Regex("""(?:^|\s)(?:part|cour|جزء)\s*(\d+)""").find(text)?.let {
+        // «الجزء ٢» carries the article, and the old pattern required whitespace or the start of
+        // the string right before «جزء» - so the Arabic half never matched while the season half,
+        // which allows «الموسم», did. The article is optional here the same way.
+        Regex("""(?:^|\s)ال?(?:part|cour|جزء)\s*(\d+)""").find(text)?.let {
             return it.groupValues[1].toIntOrNull()
         }
         Regex("""(?:^|\s)(\d+)(?:st|nd|rd|th)\s+cour""").find(text)?.let {
