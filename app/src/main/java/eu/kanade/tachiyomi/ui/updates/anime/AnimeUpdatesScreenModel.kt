@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadCache
 import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadManager
 import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
 import eu.kanade.tachiyomi.data.library.anime.AnimeLibraryUpdateJob
+import eu.kanade.tachiyomi.source.anime.AnimeVideosSource
 import eu.kanade.tachiyomi.util.lang.toLocalDate
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.mutate
@@ -183,7 +184,12 @@ class AnimeUpdatesScreenModel(
                 // The cache is dropped when the download cache itself changes, which is when a file
                 // appears or goes.
                 val stored = downloadStates.getOrPut(update.episodeId) {
-                    if (downloadManager.isEpisodeDownloaded(
+                    // A video in the «Aniyomi videos» folder is a file on this phone that the
+                    // download cache does not index: asking it answered NOT_DOWNLOADED, so this
+                    // screen was the one place that still said a folder video was not downloaded.
+                    // Same rule as the library and the series page.
+                    if (update.sourceId == AnimeVideosSource.ID ||
+                        downloadManager.isEpisodeDownloaded(
                             update.episodeName,
                             update.scanlator,
                             update.animeTitle,
