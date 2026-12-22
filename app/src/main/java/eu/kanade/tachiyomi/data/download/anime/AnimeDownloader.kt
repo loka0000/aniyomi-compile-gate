@@ -237,18 +237,21 @@ class AnimeDownloader(
             reason == null -> listOf(AnimeDownload.State.DOWNLOADING, AnimeDownload.State.QUEUE)
             else -> listOf(AnimeDownload.State.DOWNLOADING)
         }
-        val paused = queueState.value
+        val changed = queueState.value
             .filter { it.status in toStop }
             .onEach { it.status = if (failed) AnimeDownload.State.ERROR else AnimeDownload.State.PAUSED }
-            .filter { it.status == AnimeDownload.State.PAUSED }
+            // A failed row is written down too. Filtering to PAUSED kept the red row in memory
+            // only, so an episode that failed mid-transfer came back QUEUE after a restart and was
+            // retried from the start. Only a pause is his own; an error is the downloader's.
+            .filter { it.status == AnimeDownload.State.PAUSED || it.status == AnimeDownload.State.ERROR }
             // A stop with a reason is the world's: the network went, the wifi-only rule, or the
             // schedule's gate. Those rows carry on by themselves when the condition comes back. A
             // stop with no reason is his own pause-all, and stays.
-            .onEach { it.pausedByUser = reason == null }
+            .onEach { it.pausedByUser = it.status == AnimeDownload.State.PAUSED && reason == null }
         // Written down where the rows are, the same way a pause from the row itself is: a stop that
         // only lived in memory came back queued after a restart while the page still offered
         // "resume all", and the next start - including the one when the player closes - ran it.
-        if (paused.isNotEmpty()) store.update(paused)
+        if (changed.isNotEmpty()) store.update(changed)
 
         if (reason != null) {
             notifier.onWarning(reason)
@@ -514,6 +517,7 @@ class AnimeDownloader(
             val availSpace = DiskUtil.getAvailableStorageSpace(animeDir)
             if (availSpace != -1L && availSpace < MIN_DISK_SPACE) {
                 download.status = AnimeDownload.State.ERROR
+                store.update(listOf(download))
                 notifier.onError(
                     context.stringResource(AYMR.strings.download_insufficient_space),
                     download.episode.name,
@@ -537,6 +541,7 @@ class AnimeDownloader(
 
             if (!isDownloadSuccessful(download, tmpDir)) {
                 download.status = AnimeDownload.State.ERROR
+                store.update(listOf(download))
                 return
             }
 
@@ -597,6 +602,8 @@ class AnimeDownloader(
             // If the video threw, it will resume here
             logcat(LogPriority.ERROR, error)
             download.status = AnimeDownload.State.ERROR
+            // Where the row says it failed, so a restart does not offer it as waiting again.
+            store.update(listOf(download))
             notifier.onError(
                 error.message,
                 download.episode.name,
