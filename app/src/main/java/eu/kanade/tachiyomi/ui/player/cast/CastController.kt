@@ -770,13 +770,9 @@ object CastController : SessionManagerListener<CastSession> {
         val dlna = dlnaSession
         if (dlna == null) {
             // A Chromecast fetches the link itself, so the bytes never pass through this phone and
-            // there is nothing here to re-encode. The level is still kept and published: without it
-            // the status below left gainPercent at its default, so every status tick put the bar
-            // back to 100% and a press flickered to 90% and snapped back a second later.
-            DlnaAudioGain.setPercent(level)
-            CastStatusHolder.state.value = CastStatusHolder.state.value?.let {
-                it.copy(gainPercent = level, gainMode = DlnaAudioGain.mode.name, gainUnsupported = true)
-            }
+            // there is nothing here to re-encode. Nothing is taken, kept or published: the row is
+            // not offered on this cast, and a level that changed a number and nothing else is what
+            // this used to do.
             return
         }
         scope.launch {
@@ -966,12 +962,13 @@ object CastController : SessionManagerListener<CastSession> {
             muted = googleMuted,
             posterUrl = current.posterUrl,
             // The sound is only ever taken down on the way through this phone's relay, and a
-            // Chromecast fetches the link itself: the level cannot be applied here, and the line
-            // under the row says so. What he set is still published, because a status that says 100%
-            // is what made the row snap back on every tick.
-            gainPercent = DlnaAudioGain.percent,
-            gainMode = DlnaAudioGain.mode.name,
+            // Chromecast fetches the link itself: no level can be applied here at all. The row is
+            // not offered on this cast and the number stays at 100, so nothing moves a value that
+            // does nothing. What a DLNA cast set is not shown here either: it belongs to that cast.
+            gainPercent = 100,
+            gainMode = "OFF",
             gainUnsupported = true,
+            gainAvailable = false,
         )
 
         val finished = status.playerState == MediaStatus.PLAYER_STATE_IDLE &&

@@ -39,6 +39,12 @@ data class CastStatus(
     val gainMode: String = "OFF",
     /** The phone cannot re-encode this stream, so nothing below the set's steps is possible. */
     val gainUnsupported: Boolean = false,
+    /**
+     * Whether a level below the set's own floor can be asked for at all. A Chromecast fetches the
+     * link itself, so the bytes never pass through this phone and nothing here can be re-encoded:
+     * the row was still drawn, moved a number that did nothing and published it on every tick.
+     */
+    val gainAvailable: Boolean = true,
     /** How far a copy of a single-file stream has got, or null when none is being made. */
     val gainPreparing: Int? = null,
 )

@@ -502,7 +502,7 @@ private fun CastBarContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        CastBarButton(text = "\u2212") { stepGain(-1) }
+                        CastBarButton(text = "\u2212", enabled = info.gainAvailable) { stepGain(-1) }
                         Text(
                             text = "$gainPercent%",
                             style = MaterialTheme.typography.labelSmall,
@@ -510,15 +510,24 @@ private fun CastBarContent(
                             textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f),
                         )
-                        CastBarButton(text = "+") { stepGain(1) }
+                        CastBarButton(text = "+", enabled = info.gainAvailable) { stepGain(1) }
                         CastBarButton(
                             text = stringResource(AYMR.strings.cast_volume_below_floor),
                             active = gainActive,
+                            enabled = info.gainAvailable,
                         ) {
                             setGain(if (gainActive) 100 else GAIN_START)
                         }
                     }
-                    if (volumeUnsupported) {
+                    if (!info.gainAvailable) {
+                        // Said where the row is, not after a press: on this cast there is no level
+                        // to set at all.
+                        Text(
+                            text = stringResource(AYMR.strings.cast_volume_gain_unsupported),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.55f),
+                        )
+                    } else if (volumeUnsupported) {
                         Text(
                             text = stringResource(AYMR.strings.cast_volume_fixed),
                             style = MaterialTheme.typography.labelSmall,
@@ -575,7 +584,7 @@ private const val VOLUME_CONFIRM_TIMEOUT_MS = 5_000L
 private const val VOLUME_EPSILON = 0.004f
 
 @Composable
-private fun CastBarButton(text: String, active: Boolean = false, onClick: () -> Unit) {
+private fun CastBarButton(text: String, active: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(4.dp),
         color = if (active) {
@@ -583,12 +592,13 @@ private fun CastBarButton(text: String, active: Boolean = false, onClick: () -> 
         } else {
             Color.White.copy(alpha = 0.12f)
         },
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.clickable(enabled = enabled, onClick = onClick),
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelMedium,
-            color = Color.White,
+            // A control that cannot do anything here is drawn faded and does not take a press.
+            color = if (enabled) Color.White else Color.White.copy(alpha = 0.4f),
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         )
     }
