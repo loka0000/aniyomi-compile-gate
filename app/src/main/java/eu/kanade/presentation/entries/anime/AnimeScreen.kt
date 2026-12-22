@@ -738,11 +738,6 @@ private fun AnimeScreenSmallImpl(
                                 // joined by a dot: «الحلقة الجاية 31 · الأحد 27/12».
                                 nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
                                 nextEpisodeDay = null,
-                                nextEpisodeCountdown = if (showAiring && !state.nextAiringDateOnly) {
-                                    countdownLine(state.airingAtMillis)
-                                } else {
-                                    null
-                                },
                                 scheduleLine = if (state.airingTime > 0L) null else airDayLine(state.airDropDays),
                                 scheduleNext = if (state.airingTime > 0L) null else airDayNext(state.airDropDays),
                                 seasonLines = seasonLines(
@@ -1157,11 +1152,6 @@ fun AnimeScreenLargeImpl(
                                     guideLines = guide.asPartLines(),
                                     nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
                                     nextEpisodeDay = null,
-                                    nextEpisodeCountdown = if (showAiring && !state.nextAiringDateOnly) {
-                                        countdownLine(state.airingAtMillis)
-                                    } else {
-                                        null
-                                    },
                                     scheduleLine = if (state.airingTime > 0L) null else airDayLine(state.airDropDays),
                                     scheduleNext = if (state.airingTime > 0L) null else airDayNext(state.airDropDays),
                                     seasonLines = seasonLines(
@@ -2068,7 +2058,9 @@ private fun nextEpisodeLine(
         tmdbDate != null -> tmdbDate
         else -> null
     }
-    val countdown = countdownLine(airsAt)
+    // A date-only airing is a day, not a moment: the card showed no countdown for one, and the
+    // countdown that now rides on this line keeps that.
+    val countdown = if (state.nextAiringDateOnly) null else countdownLine(airsAt)
     val head = when {
         number != null && day != null -> stringResource(AYMR.strings.next_episode_line, number, day)
         number != null -> stringResource(AYMR.strings.display_mode_episode, number)

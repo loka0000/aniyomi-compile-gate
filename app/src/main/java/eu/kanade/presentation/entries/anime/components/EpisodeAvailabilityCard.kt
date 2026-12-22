@@ -73,7 +73,6 @@ fun EpisodeAvailabilityCard(
     onSeasonPick: ((Int) -> Unit)? = null,
     nextEpisode: String? = null,
     nextEpisodeDay: String? = null,
-    nextEpisodeCountdown: String? = null,
     scheduleLine: String? = null,
     scheduleNext: String? = null,
     seasonLines: List<PartLineText> = emptyList(),
@@ -155,7 +154,9 @@ fun EpisodeAvailabilityCard(
                 canPickSeasons = canPickSeasons,
                 onPickSeasons = { openSeasons.value = true },
                 secondLine = if (index == 0) {
-                    listOfNotNull(nextEpisode, nextEpisodeDay, nextEpisodeCountdown, scheduleLine, scheduleNext)
+                    // The countdown is already the last part of nextEpisode (nextEpisodeLine adds
+                    // it after the dot), so it is not joined a second time here.
+                    listOfNotNull(nextEpisode, nextEpisodeDay, scheduleLine, scheduleNext)
                         .joinToString(FACT_SEPARATOR)
                         .takeIf { it.isNotEmpty() }
                 } else {
