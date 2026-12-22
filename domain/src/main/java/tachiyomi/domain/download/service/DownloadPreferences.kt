@@ -1,5 +1,6 @@
 package tachiyomi.domain.download.service
 
+import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 
 class DownloadPreferences(
@@ -19,9 +20,27 @@ class DownloadPreferences(
 
     /** The first minute of the night window, counted from midnight (22:00 by default). */
     fun downloadNightStart() = preferenceStore.getInt("pref_download_night_start", 22 * 60)
+        .also { nightMinutes(it) }
 
     /** The last minute of the night window, counted from midnight (06:00 by default). */
     fun downloadNightEnd() = preferenceStore.getInt("pref_download_night_end", 6 * 60)
+        .also { nightMinutes(it) }
+
+    /**
+     * A night end stored as the hour itself, read and written back as minutes.
+     *
+     * An earlier build offered 0 to 23 and stored the hour, while the rows are keyed by minutes now:
+     * a stored 22 is not one of the keys, so the row showed "null", and "only at night" read the
+     * window as starting twenty-two minutes past midnight - which is the whole day minus a slice. The
+     * rows only ever offer whole hours, so a value below a day cannot be a minute the user chose.
+     */
+    private fun nightMinutes(preference: Preference<Int>): Int {
+        val value = preference.get()
+        if (value !in 1..23) return value
+        val minutes = value * 60
+        preference.set(minutes)
+        return minutes
+    }
 
     fun useExternalDownloader() = preferenceStore.getBoolean("use_external_downloader", false)
 
