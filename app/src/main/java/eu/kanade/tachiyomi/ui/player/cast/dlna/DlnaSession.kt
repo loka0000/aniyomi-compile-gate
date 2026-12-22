@@ -351,10 +351,16 @@ class DlnaSession(
     val liveFinished: Boolean get() = liveGain?.settled() == true
 
     /**
-     * How much of the live stream the producer has written, in the stream's own timeline, or 0 when
-     * this cast is not a live one. The set's reported position is on the same timeline.
+     * How much of the episode the producer has written, in the episode's own timeline, or 0 when
+     * this cast is not a live one.
+     *
+     * [LiveCastGain.Live.writtenMs] counts from the first sample the stream wrote, which is the
+     * second the stream was started at; [position] adds that same second to what the set reports. The
+     * shift is applied here, once, so the number the end test compares is in the same timeline as
+     * the set's own position - comparing the two raw figures made the test pass from the first poll
+     * of any cast whose stream did not start at zero.
      */
-    val liveWrittenMs: Long get() = liveGain?.writtenMs ?: 0L
+    val liveWrittenMs: Long get() = liveGain?.let { liveStartMs + it.writtenMs } ?: 0L
 
     /**
      * What the set itself is doing, from the cast's own poll.
