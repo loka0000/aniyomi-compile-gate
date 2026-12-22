@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.player.cast
 import android.content.Context
 import android.net.Uri
 import java.io.File
+import java.io.InputStream
 
 /**
  * What a video file really is, read from its own first bytes.
@@ -45,11 +46,25 @@ object VideoContainer {
         val kind = runCatching {
             openHeader(context, url)?.use { stream ->
                 val header = ByteArray(HEADER_BYTES)
-                identify(header, stream.read(header))
+                // One read can return a handful of bytes - a content:// stream often does - and a
+                // header that was never filled says nothing, so the name was used instead: every
+                // download is named .mkv, and an MP4 was refused on a Chromecast as a Matroska.
+                identify(header, fill(stream, header))
             }
         }.getOrNull()
         synchronized(sniffLock) { sniffed[url] = kind }
         return kind
+    }
+
+    /** Reads into [buffer] until it is full or the stream ends, and answers how much was read. */
+    private fun fill(stream: InputStream, buffer: ByteArray): Int {
+        var total = 0
+        while (total < buffer.size) {
+            val read = stream.read(buffer, total, buffer.size - total)
+            if (read <= 0) break
+            total += read
+        }
+        return total
     }
 
     /** What a container is by name, for a file whose bytes were not read. */
