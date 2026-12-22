@@ -276,6 +276,14 @@ class AnimeDownloadQueueScreenModel(
                 onUpdateProgress(download)
                 onUpdateDownloadedPages(download)
             }
+            AnimeDownload.State.PAUSED -> {
+                // A pause stops the progress subscription the same way an error does, and the row is
+                // refreshed: without this it kept the last percentage and the «pause» icon, so a
+                // paused row still read as one that is downloading.
+                cancelProgressJob(download)
+                onUpdateProgress(download)
+                onUpdateDownloadedPages(download)
+            }
             AnimeDownload.State.ERROR -> cancelProgressJob(download)
             else -> {
                 /* unused */
