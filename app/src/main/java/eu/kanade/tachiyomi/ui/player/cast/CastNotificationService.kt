@@ -169,7 +169,6 @@ class CastNotificationService : Service() {
                     if (status.playing) CastController.pause() else CastController.resume()
                 }
             }
-            ACTION_MUTE -> toggleMute()
             ACTION_VOLUME_UP -> stepVolume(1)
             ACTION_VOLUME_DOWN -> stepVolume(-1)
         }
@@ -291,14 +290,6 @@ class CastNotificationService : Service() {
         val target = (from + direction * VOLUME_STEP).coerceIn(0f, 1f)
         commandedVolume = target
         CastController.setVolume(target)
-    }
-
-    /** The set's own mute, so the shade can silence a TV whose volume never reaches zero. */
-    private fun toggleMute() {
-        val status = CastStatusHolder.state.value ?: return
-        val target = !(commandedMute ?: status.muted)
-        commandedMute = target
-        CastController.setMuted(target)
     }
 
     private fun publish(mediaSession: MediaSessionCompat, status: CastStatus) {
@@ -567,7 +558,6 @@ private const val ACTION_TOGGLE = "eu.kanade.tachiyomi.CAST_TOGGLE"
 private const val ACTION_PREVIOUS = "eu.kanade.tachiyomi.CAST_PREVIOUS"
 private const val ACTION_NEXT = "eu.kanade.tachiyomi.CAST_NEXT"
 private const val ACTION_STOP = "eu.kanade.tachiyomi.CAST_STOP"
-private const val ACTION_MUTE = "eu.kanade.tachiyomi.CAST_MUTE"
 private const val ACTION_VOLUME_UP = "eu.kanade.tachiyomi.CAST_VOLUME_UP"
 private const val ACTION_VOLUME_DOWN = "eu.kanade.tachiyomi.CAST_VOLUME_DOWN"
 private const val ACTION_KEEP = "eu.kanade.tachiyomi.CAST_KEEP"
@@ -576,7 +566,6 @@ private const val REQUEST_PREVIOUS = 1
 private const val REQUEST_TOGGLE = 2
 private const val REQUEST_NEXT = 3
 private const val REQUEST_STOP = 4
-private const val REQUEST_MUTE = 5
 private const val REQUEST_VOLUME_DOWN = 6
 private const val REQUEST_VOLUME_UP = 7
 private const val REQUEST_KEEP = 10
