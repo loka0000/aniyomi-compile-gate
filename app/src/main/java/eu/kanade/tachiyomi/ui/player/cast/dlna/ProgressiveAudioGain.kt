@@ -80,7 +80,12 @@ private const val AUDIO_FEED_PER_PULL = 16
 /** Multiplies 16 bit PCM in [buffer] by [gain], clipping instead of wrapping. */
 private fun applyGainTo(buffer: ByteBuffer, offset: Int, size: Int, gain: Float) {
     if (gain >= 1f || size < 2) return
-    val shorts = buffer.order(ByteOrder.nativeOrder()).asShortBuffer()
+    // The view is made over a copy put back to the buffer's start: [offset] counts from there, while
+    // asShortBuffer() starts at the buffer's own position. A decoder that hands its output back with
+    // a non-zero position would otherwise leave the first offset/2 samples at full volume and shift
+    // the rest, which is quiet rather than loud and fails nothing. DlnaAudioGain.attenuate does the
+    // same for the playlist path.
+    val shorts = buffer.duplicate().apply { position(0) }.order(ByteOrder.nativeOrder()).asShortBuffer()
     val start = offset / 2
     val count = size / 2
     for (i in 0 until count) {
@@ -109,7 +114,8 @@ private fun floatsToSixteen(
     gain: Float,
     into: ByteBuffer,
 ): ByteBuffer {
-    val floats = source.order(ByteOrder.nativeOrder()).asFloatBuffer()
+    // Same as [applyGainTo]: [offset] is measured from the start of the buffer, not from its position.
+    val floats = source.duplicate().apply { position(0) }.order(ByteOrder.nativeOrder()).asFloatBuffer()
     val start = offset / 4
     val available = (floats.limit() - start).coerceAtLeast(0)
     val count = minOf(size / 4, available, into.capacity() / 2)
@@ -700,7 +706,8 @@ object ProgressiveAudioGain {
          * What leaves this is always 16 bit, which is what the encoder was configured for.
          */
         private fun toSixteenBit(source: ByteBuffer, offset: Int, size: Int, gain: Float): ByteBuffer {
-            val floats = source.order(ByteOrder.nativeOrder()).asFloatBuffer()
+            // As [applyGainTo]: the view starts at the buffer's start, where [offset] is measured from.
+            val floats = source.duplicate().apply { position(0) }.order(ByteOrder.nativeOrder()).asFloatBuffer()
             val start = offset / 4
             val available = (floats.limit() - start).coerceAtLeast(0)
             val count = minOf(size / 4, available, converted.capacity() / 2)
