@@ -152,18 +152,11 @@ class DlnaSession(
         originalUrl = url
         originalMime = mimeType
         originalLength = file?.sizeBytes
-        val startLevel = DlnaAudioGain.percent
-        if (startLevel < 100) {
-            relay?.setGain(startLevel)
-            if (mimeType != HLS_MIME && startLiveGain(video, startLevel, startMs) == LiveSwitch.PLAYING) {
-                logcat(LogPriority.INFO) { "cast gain: the cast starts at $startLevel%" }
-                // The subtitle is asked for on this path too: a cast that starts at a level used to
-                // return here, before the burn below, so a subtitle he had picked was silently left
-                // out of a cast that otherwise worked.
-                carrySubtitle(video)
-                return true
-            }
-        }
+        // A cast always starts at the stream as it came: the level belongs to the cast that set it,
+        // and every caller resets it before it gets here. The branch that started a cast already
+        // turned down was therefore never taken - it asked for a stream this phone makes before the
+        // set had been given the link it can fall back to - so it is gone rather than kept as code
+        // that reads like a feature.
         // The set is stopped on its way onto the link, and while it loads the new one it answers
         // STOPPED and nothing else. Without this the poll counted those answers as a set that had
         // gone and ended the whole cast - record, session and relay - a few seconds into every
