@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.download.anime
 
 import android.content.Context
+import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -355,10 +356,28 @@ object PartialStreamServer {
                     lastFrontier = now
                     idleSince = System.currentTimeMillis()
                 }
+                // A download that is paused or gone is not going to move, whatever the timeout says:
+                // waiting the full minute there is a minute of spinner in front of a fallback that
+                // was already decided. The player's own stall check takes another twenty seconds
+                // after this returns, so every second held here is a second he watches a circle.
+                if (downloadIsHeld()) return now
                 if (System.currentTimeMillis() - idleSince > WAIT_MS) return now
                 runBlocking { delay(200L) }
             }
         }
+
+        /**
+         * Whether the downloader is not fetching this episode at all right now - paused, stopped,
+         * failed, or no longer in the queue - so the frontier cannot move.
+         */
+        private fun downloadIsHeld(): Boolean = runCatching {
+            val entry = Injekt.get<AnimeDownloadManager>().queueState.value
+                .firstOrNull { it.episode.id.toString() == key }
+            when (entry?.status) {
+                AnimeDownload.State.QUEUE, AnimeDownload.State.DOWNLOADING -> false
+                else -> true
+            }
+        }.getOrDefault(false)
 
         private fun fillBuffer(size: Int) {
             if (buffer.size < size) buffer = ByteArray(maxOf(size, 64 * 1024))
