@@ -289,11 +289,16 @@ class AnimeDownloadManager(
      * @param anime the anime to check.
      */
     fun getDownloadCount(anime: Anime): Int {
-        return if (anime.source == LocalAnimeSource.ID) {
-            LocalAnimeSourceFileSystem(storageManager).getFilesInAnimeDirectory(anime.url)
-                .count { ArchiveAnime.isSupported(it) }
-        } else {
-            cache.getDownloadCount(anime)
+        return when {
+            anime.source == LocalAnimeSource.ID -> {
+                LocalAnimeSourceFileSystem(storageManager).getFilesInAnimeDirectory(anime.url)
+                    .count { ArchiveAnime.isSupported(it) }
+            }
+            // The «Aniyomi videos» folder is not in the download cache, so it answered zero while
+            // the series page and the updates screen read every one of its episodes as downloaded:
+            // the library badge and the Downloaded filter said a series full of videos had none.
+            anime.isVideosFolder() -> AnimeVideosSource(context).videoFiles().size
+            else -> cache.getDownloadCount(anime)
         }
     }
 

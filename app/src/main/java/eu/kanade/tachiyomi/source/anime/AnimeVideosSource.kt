@@ -155,7 +155,7 @@ class AnimeVideosSource(
     )
 
     /** The videos in the folder, oldest name first. */
-    private fun videoFiles(): List<UniFile> {
+    fun videoFiles(): List<UniFile> {
         val dir = folder(create = false) ?: return emptyList()
         return dir.listFiles()
             ?.filter { it.isFile && it.name?.substringAfterLast('.')?.lowercase() in VIDEO_EXTENSIONS }
