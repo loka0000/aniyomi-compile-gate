@@ -218,7 +218,15 @@ object PartialStreamServer {
             val spec = range?.substringAfter("bytes=", "")
             val start = spec?.substringBefore('-')?.toLongOrNull() ?: 0L
             val requestedEnd = spec?.substringAfter('-', "")?.toLongOrNull()
-            val from = start.coerceIn(0L, total - 1)
+            // "bytes=-500" asks for the last five hundred bytes, not for the first five hundred and
+            // one: a suffix range has no start, and reading the missing number as zero answered a
+            // legal request with the wrong bytes.
+            val suffix = spec != null && spec.startsWith("-") && requestedEnd != null
+            val from = if (suffix) {
+                (total - requestedEnd!!).coerceIn(0L, total - 1)
+            } else {
+                start.coerceIn(0L, total - 1)
+            }
             // A range has two ends. Only the first was read, so a player asking for the first
             // megabyte was answered with the whole rest of the file: an index read pulled gigabytes
             // through the phone and the player waited for bytes it never asked for.
