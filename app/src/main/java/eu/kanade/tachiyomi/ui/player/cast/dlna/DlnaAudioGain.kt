@@ -551,6 +551,11 @@ object DlnaAudioGain {
 
             val frames = ArrayList<ByteArray>()
             val info = MediaCodec.BufferInfo()
+            // The encoder's own description. It shared [info] with the decoder, and draining the
+            // encoder overwrote the flags of the decoder buffer being handled - so the decoder's
+            // end-of-stream could be read as the encoder's and missed, and the loop then ran to the
+            // 60 second rebuild timeout before failing a segment that was fine.
+            val encInfo = MediaCodec.BufferInfo()
             val pcm = ByteBuffer.allocateDirect(64 * 1024)
             // What the decoder actually answers in, filled in when it says.
             var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
@@ -568,20 +573,20 @@ object DlnaAudioGain {
              * job wait and drain instead.
              */
             fun drainEncoder() {
-                var encIndex = encoder.dequeueOutputBuffer(info, 0)
+                var encIndex = encoder.dequeueOutputBuffer(encInfo, 0)
                 while (encIndex >= 0) {
                     val buffer = encoder.getOutputBuffer(encIndex)!!
-                    if (info.size > 0) {
-                        buffer.position(info.offset)
-                        buffer.limit(info.offset + info.size)
-                        val data = ByteArray(info.size)
+                    if (encInfo.size > 0) {
+                        buffer.position(encInfo.offset)
+                        buffer.limit(encInfo.offset + encInfo.size)
+                        val data = ByteArray(encInfo.size)
                         buffer.get(data)
                         frames.add(data)
                     }
-                    val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                    val eos = encInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                     encoder.releaseOutputBuffer(encIndex, false)
                     if (eos) encoderDone = true
-                    encIndex = encoder.dequeueOutputBuffer(info, 0)
+                    encIndex = encoder.dequeueOutputBuffer(encInfo, 0)
                 }
             }
 
@@ -626,6 +631,11 @@ object DlnaAudioGain {
                     }
                     if (index >= 0) {
                         val buffer = decoder.getOutputBuffer(index)!!
+                        // Read before anything else touches [info]: the wait for an encoder input
+                        // buffer below drains the encoder, and the PTS and the end-of-stream flag of
+                        // this decoder buffer are what the encoder has to be given.
+                        val pts = info.presentationTimeUs
+                        val decEos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                         if (info.size > 0) {
                             pcm.clear()
                             if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
@@ -652,16 +662,22 @@ object DlnaAudioGain {
                                     encIndex,
                                     0,
                                     pcm.limit(),
-                                    info.presentationTimeUs,
+                                    pts,
                                     0,
                                 )
                             }
                         }
-                        val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                         decoder.releaseOutputBuffer(index, false)
-                        if (eos) {
+                        if (decEos) {
                             decoderDone = true
-                            val encIndex = encoder.dequeueInputBuffer(5_000)
+                            // Waited for, not taken if it happens to be free: an encoder with every
+                            // input buffer in use would otherwise never be told the sound ended, and
+                            // the loop would run to the rebuild timeout with nothing to do.
+                            var encIndex = encoder.dequeueInputBuffer(5_000)
+                            while (encIndex < 0 && System.currentTimeMillis() < deadline) {
+                                drainEncoder()
+                                encIndex = encoder.dequeueInputBuffer(5_000)
+                            }
                             if (encIndex >= 0) {
                                 encoder.queueInputBuffer(
                                     encIndex,
