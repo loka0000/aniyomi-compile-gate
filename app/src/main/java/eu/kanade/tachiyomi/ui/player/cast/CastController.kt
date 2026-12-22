@@ -160,6 +160,20 @@ object CastController : SessionManagerListener<CastSession> {
     private var item: CastItem? = null
     private var queue: CastQueue? = null
 
+    /**
+     * The queue the controller resolves itself, for the series being cast.
+     *
+     * The queue used to be whatever screen started the cast - the player's, which reaches into the
+     * activity and is dropped when it closes, or the series page's, which is not. So closing the
+     * player stopped next/previous and auto-advance while the cast played on. This one is the same
+     * [EpisodeCastQueue] the series page builds, resolved from the database and the source, so both
+     * entry points end on one path and no screen has to be alive for the cast to move on.
+     */
+    private var ownQueue: CastQueue? = null
+
+    /** The series [ownQueue] belongs to, so it is not rebuilt for every episode. */
+    private var ownQueueAnimeId: Long? = null
+
     private var bridge: CastPlayerBridge? = null
     private var playerQueue: CastQueue? = null
 
@@ -302,7 +316,7 @@ object CastController : SessionManagerListener<CastSession> {
 
     private fun switchEpisode(forward: Boolean) {
         val current = item ?: return
-        val castQueue = queue
+        val castQueue = queueInUse()
         scope.launch {
             // The queue can have no neighbour: the last episode, the first one, or a next episode
             // whose source gives no video. The press used to be dropped in silence - a button that
@@ -343,12 +357,32 @@ object CastController : SessionManagerListener<CastSession> {
     /** The player's own queue, so a cast started from the player still marks and advances episodes. */
     fun currentPlayerQueue(): CastQueue? = playerQueue
 
+    /** The queue in use: the controller's own when it could be resolved, the caller's otherwise. */
+    private fun queueInUse(): CastQueue? = ownQueue ?: queue
+
+    /**
+     * Builds the controller's own queue for [animeId], or null when the series cannot be resolved
+     * here - a source that is no longer installed, an anime that is gone, no episodes.
+     */
+    private suspend fun buildOwnQueue(animeId: Long): CastQueue? = withContext(Dispatchers.IO) {
+        runCatching {
+            val anime = Injekt.get<tachiyomi.domain.entries.anime.interactor.GetAnime>().await(animeId)
+                ?: return@runCatching null
+            val source = Injekt.get<tachiyomi.domain.source.anime.service.AnimeSourceManager>().get(anime.source)
+                ?: return@runCatching null
+            val episodes = Injekt.get<tachiyomi.domain.items.episode.interactor.GetEpisodesByAnimeId>()
+                .await(animeId)
+            if (episodes.isEmpty()) return@runCatching null
+            EpisodeCastQueue(anime, source, episodes) as CastQueue
+        }.getOrNull()
+    }
+
     fun detachPlayer(playerBridge: CastPlayerBridge) {
         if (bridge === playerBridge) {
             // The queue in use can be the player's own object, which reaches into an activity that is
-            // being destroyed. It is dropped with the bridge, so the end of an episode after the
-            // player was closed no longer calls into a dead screen: the mark is still written by
-            // advance(), and only the move to the next episode needs a player that is still there.
+            // being destroyed. It is dropped with the bridge, so nothing calls into a dead screen.
+            // The cast does not lose its queue with it: ownQueue is resolved by the controller, and
+            // it is what next/previous and auto-advance use once the player is gone.
             val wasPlayerQueue = queue != null && queue === playerQueue
             bridge = null
             playerQueue = null
@@ -704,6 +738,13 @@ object CastController : SessionManagerListener<CastSession> {
         }
         queue = castQueue
         castFromPlayer = fromPlayer
+        // Resolved in the background: nothing needs it until the episode ends or a button is
+        // pressed, and building it here would hold up the cast itself.
+        if (ownQueueAnimeId != newItem.animeId) {
+            ownQueueAnimeId = newItem.animeId
+            ownQueue = null
+            scope.launch { ownQueue = buildOwnQueue(newItem.animeId) }
+        }
         // A new episode on the TV may run past its own end; the previous one already did.
         advancedEpisodeId = null
         CastStatusHolder.connecting.value = null
@@ -900,6 +941,9 @@ object CastController : SessionManagerListener<CastSession> {
         CastStatusHolder.connecting.value = null
         item = null
         queue = null
+        // The series the queue belonged to goes with the cast: the next one resolves its own.
+        ownQueue = null
+        ownQueueAnimeId = null
         castFromPlayer = false
         val context = appContext ?: return
         // The other side is ended as well. The app keeps one target, but a session that was left
@@ -937,6 +981,9 @@ object CastController : SessionManagerListener<CastSession> {
         lastDlnaDuration = 0L
         item = null
         queue = null
+        // The series the queue belonged to goes with the cast: the next one resolves its own.
+        ownQueue = null
+        ownQueueAnimeId = null
         castFromPlayer = false
         if (resumeOnPhone && episodeOnTv != null) bridge?.resumeLocalAt(episodeOnTv, position)
         googleMuted = false
@@ -987,6 +1034,9 @@ object CastController : SessionManagerListener<CastSession> {
         val episodeOnTv = item?.episodeId
         item = null
         queue = null
+        // The series the queue belonged to goes with the cast: the next one resolves its own.
+        ownQueue = null
+        ownQueueAnimeId = null
         castFromPlayer = false
         if (resumeOnPhone && episodeOnTv != null) bridge?.resumeLocalAt(episodeOnTv, position)
     }
@@ -1051,7 +1101,7 @@ object CastController : SessionManagerListener<CastSession> {
             subtitle = subtitleOf(context, current),
             positionMs = client.approximateStreamPosition,
             durationMs = duration,
-            canSwitch = queue != null,
+            canSwitch = queueInUse() != null,
             playing = status.playerState == MediaStatus.PLAYER_STATE_PLAYING,
             volume = session.volume.toFloat(),
             muted = googleMuted,
@@ -1105,7 +1155,7 @@ object CastController : SessionManagerListener<CastSession> {
         // The queue belongs to the player that started the cast and may be gone: the player can be
         // closed while the TV keeps playing. The episode on the TV ended either way, so the mark is
         // written without it; only moving on to the next episode needs the player.
-        val castQueue = queue
+        val castQueue = queueInUse()
         advancedEpisodeId = current.episodeId
         advancing = true
         // Incognito keeps nothing: the watched flag and the history line the end of an episode
@@ -1578,7 +1628,7 @@ object CastController : SessionManagerListener<CastSession> {
             subtitle = subtitleOf(context, current),
             positionMs = positionMs,
             durationMs = durationMs,
-            canSwitch = queue != null,
+            canSwitch = queueInUse() != null,
             playing = playing,
             volume = volume ?: session.cachedVolume() ?: 0f,
             muted = muted ?: session.cachedMuted() ?: false,
@@ -1621,6 +1671,9 @@ object CastController : SessionManagerListener<CastSession> {
         lastDlnaDuration = 0L
         item = null
         queue = null
+        // The series the queue belonged to goes with the cast: the next one resolves its own.
+        ownQueue = null
+        ownQueueAnimeId = null
         castFromPlayer = false
         if (resumeOnPhone && episodeOnTv != null) bridge?.resumeLocalAt(episodeOnTv, position)
         scope.launch {
