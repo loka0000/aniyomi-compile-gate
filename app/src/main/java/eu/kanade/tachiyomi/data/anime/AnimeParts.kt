@@ -1742,10 +1742,17 @@ object AnimeParts {
         return result
     }
 
+    /**
+     * One MAL entry.
+     *
+     * It throws on a failed read instead of answering null: null here means "this entry says
+     * nothing", and a swallowed exception made a chain cut by failures look complete - which kept it
+     * in the six hour cache and let the guide save it as the catalogue's last word.
+     */
     private suspend fun readMal(
         api: eu.kanade.tachiyomi.data.track.myanimelist.MyAnimeListApi,
         id: Long,
-    ): Node? = runCatching {
+    ): Node? {
         val details = api.getAnimeDetails(id.toInt())
         val relations = api.getAnimeRelations(id)
         val start = details.start_date.takeIf { it.isNotBlank() }
@@ -1768,5 +1775,5 @@ object AnimeParts {
             sequelIds = relations.filter { it.first == "sequel" }.map { it.second },
             prequelIds = relations.filter { it.first == "prequel" }.map { it.second },
         )
-    }.getOrNull()
+    }
 }
