@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
 import eu.kanade.tachiyomi.source.anime.AnimeVideosSource
 import eu.kanade.tachiyomi.util.size
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.drop
@@ -334,33 +335,62 @@ class AnimeDownloadManager(
      */
     fun deleteEpisodes(episodes: List<Episode>, anime: Anime, source: AnimeSource) {
         launchIO {
-            val filteredEpisodes = getEpisodesToDelete(episodes, anime)
-            if (filteredEpisodes.isEmpty()) {
-                return@launchIO
-            }
+            deleteEpisodesNow(episodes, anime, source)
+        }
+    }
 
-            // A video in the «Aniyomi videos» folder is not a download this app made: it is a file
-            // he saved, so the folder's own source takes the file away with the picture and the
-            // details saved beside it, and the rows that named it go with it. The download
-            // provider is not asked about it, because it knows nothing about that folder.
-            if (source is AnimeVideosSource) {
+    /**
+     * The deletion itself, and whether it ran to the end.
+     *
+     * The pending-delete record of an episode is kept until this says the file is gone: the record
+     * was dropped before the delete ran, so a folder that could not be removed - a locked file, a
+     * card taken out - left the video on disk for ever with nothing left to say it was meant to go.
+     */
+    private suspend fun deleteEpisodesNow(
+        episodes: List<Episode>,
+        anime: Anime,
+        source: AnimeSource,
+    ): Boolean {
+        val filteredEpisodes = getEpisodesToDelete(episodes, anime)
+        if (filteredEpisodes.isEmpty()) {
+            return true
+        }
+
+        // A video in the «Aniyomi videos» folder is not a download this app made: it is a file
+        // he saved, so the folder's own source takes the file away with the picture and the
+        // details saved beside it, and the rows that named it go with it. The download
+        // provider is not asked about it, because it knows nothing about that folder.
+        if (source is AnimeVideosSource) {
+            return try {
                 deleteFolderVideos(filteredEpisodes, source)
-                return@launchIO
+                true
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                logcat(LogPriority.ERROR, e) { "Could not delete the downloaded episodes" }
+                false
             }
+        }
 
+        return try {
             removeFromDownloadQueue(filteredEpisodes)
             val (animeDir, episodeDirs) = provider.findEpisodeDirs(
                 filteredEpisodes,
                 anime,
                 source,
             )
-            episodeDirs.forEach { it.delete() }
+            // A folder that is there and will not go keeps the record, so the next try takes it.
+            val deleted = episodeDirs.all { dir -> !dir.exists() || dir.delete() }
             cache.removeEpisodes(filteredEpisodes, anime)
 
             // Delete anime directory if empty
             if (animeDir?.listFiles()?.isEmpty() == true) {
                 deleteAnime(anime, source, removeQueued = false)
             }
+            deleted
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            logcat(LogPriority.ERROR, e) { "Could not delete the downloaded episodes" }
+            false
         }
     }
 
@@ -436,13 +466,19 @@ class AnimeDownloadManager(
      */
     fun deletePendingEpisodes() {
         val pendingEpisodes = pendingDeleter.getPendingEpisodes()
-        for ((anime, episodes) in pendingEpisodes) {
-            // A series whose extension is gone stays in the store rather than being dropped: it
-            // cannot be deleted without the extension, and forgetting it here is what left the file
-            // on disk for ever with nothing left to say it was meant to go.
-            val source = sourceManager.get(anime.source) ?: continue
-            deleteEpisodes(episodes, anime, source)
-            pendingDeleter.removeDeleted(anime.id, episodes.map { it.id })
+        launchIO {
+            for ((anime, episodes) in pendingEpisodes) {
+                // A series whose extension is gone stays in the store rather than being dropped: it
+                // cannot be deleted without the extension, and forgetting it here is what left the
+                // file on disk for ever with nothing left to say it was meant to go.
+                val source = sourceManager.get(anime.source) ?: continue
+                // Only what has actually gone is forgotten: the record used to be dropped the
+                // moment the deletion was started, and a deletion that failed took the only note of
+                // the file with it.
+                if (deleteEpisodesNow(episodes, anime, source)) {
+                    pendingDeleter.removeDeleted(anime.id, episodes.map { it.id })
+                }
+            }
         }
     }
 
