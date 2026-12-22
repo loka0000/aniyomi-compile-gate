@@ -1794,7 +1794,7 @@ object AnimeParts {
         val details = api.getAnimeDetails(id.toInt())
         val relations = api.getAnimeRelations(id)
         val start = details.start_date.takeIf { it.isNotBlank() }
-        Node(
+        return Node(
             id = id,
             title = details.title,
             episodes = details.total_episodes.takeIf { it > 0L }?.toInt(),

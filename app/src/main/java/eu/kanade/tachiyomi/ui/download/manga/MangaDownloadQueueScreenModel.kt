@@ -200,13 +200,6 @@ class MangaDownloadQueueScreenModel(
                 onUpdateProgress(download)
                 onUpdateDownloadedPages(download)
             }
-            MangaDownload.State.PAUSED -> {
-                // Same as the anime queue: a pause has to stop the progress subscription and refresh
-                // the row, or it keeps the last percentage and the wrong icon.
-                cancelProgressJob(download)
-                onUpdateProgress(download)
-                onUpdateDownloadedPages(download)
-            }
             MangaDownload.State.ERROR -> cancelProgressJob(download)
             else -> {
                 /* unused */
