@@ -790,6 +790,7 @@
     <string name="cast_notification_connected">Casting to the TV</string>
     <string name="cast_notification_channel">Casting</string>
     <string name="cast_notification_preparing">Preparing the sound %1$d%%</string>
+    <string name="pref_cast_previous">Previous episode</string>
     <string name="pref_cast_next">Next episode</string>
     <string name="pref_cast_volume_up">Volume up</string>
     <string name="pref_cast_volume_down">Volume down</string>

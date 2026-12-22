@@ -634,6 +634,7 @@
     <string name="cast_notification_connected">بيتعرض على التلفزيون</string>
     <string name="cast_notification_channel">الكاست</string>
     <string name="cast_notification_preparing">بيحضّر الصوت %1$d%%</string>
+    <string name="pref_cast_previous">الحلقة السابقة</string>
     <string name="pref_cast_next">الحلقة التالية</string>
     <string name="pref_cast_volume_up">صوت أعلى</string>
     <string name="pref_cast_volume_down">صوت أوطى</string>

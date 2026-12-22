@@ -96,10 +96,11 @@ class CastNotificationService : Service() {
                     override fun onSeekTo(pos: Long) = CastController.seekTo(pos)
 
                     // The shade's own buttons. Android 13 and later build a media card's buttons
-                    // from the session, not from the notification's action list: these four are what
-                    // it draws after play or pause, and nothing else of ours is ever shown.
+                    // from the session, not from the notification's action list: these are what it
+                    // draws after play or pause, and nothing else of ours is ever shown.
                     override fun onCustomAction(action: String?, extras: Bundle?) {
                         when (action) {
+                            ACTION_PREVIOUS -> CastController.previousEpisode()
                             ACTION_NEXT -> CastController.nextEpisode()
                             ACTION_VOLUME_UP -> stepVolume(1)
                             ACTION_VOLUME_DOWN -> stepVolume(-1)
@@ -323,6 +324,16 @@ class CastNotificationService : Service() {
                     },
                     status.positionMs,
                     if (status.playing) 1f else 0f,
+                )
+                // The episode before comes first, the way the bar has it: the session's actions are
+                // the card's buttons from Android 13 on, and without this one the card offered only
+                // "next" - going back an episode was not possible from the shade at all.
+                .addCustomAction(
+                    PlaybackStateCompat.CustomAction.Builder(
+                        ACTION_PREVIOUS,
+                        stringResource(AYMR.strings.pref_cast_previous),
+                        R.drawable.ic_skip_previous_24dp,
+                    ).build(),
                 )
                 .addCustomAction(
                     PlaybackStateCompat.CustomAction.Builder(
