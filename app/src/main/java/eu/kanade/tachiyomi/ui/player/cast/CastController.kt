@@ -601,7 +601,12 @@ object CastController : SessionManagerListener<CastSession> {
             scope.launch { runCatching { dlna.seekTo(target) } }
             return
         }
-        runCatching { currentClient()?.seek(positionMs.coerceAtLeast(0L)) }
+        // The same for a Chromecast: the bar counts its next press from the position it was given,
+        // and that comes from the receiver's own reports, which arrive a second or so apart. Two
+        // quick presses of "+10" moved ten seconds between them, not twenty.
+        val target = positionMs.coerceAtLeast(0L)
+        runCatching { currentClient()?.seek(target) }
+        CastStatusHolder.state.value = CastStatusHolder.state.value?.let { it.copy(positionMs = target) }
     }
 
     /** True when what is on the TV is the player's own episode, not one cast from a series page. */
