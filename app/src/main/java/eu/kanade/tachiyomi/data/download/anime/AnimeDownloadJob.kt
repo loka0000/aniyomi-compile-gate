@@ -153,7 +153,7 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
         /** How often the worker looks at whether the downloader is still going. */
         private const val QUEUE_RECHECK_MS = 1_000L
 
-        /** How often a download waiting for the charger or the night looks again. */
+        /** Starts the worker that downloads the queue and keeps it in the foreground. */
         fun start(context: Context) {
             val request = OneTimeWorkRequestBuilder<AnimeDownloadJob>()
                 .addTag(TAG)

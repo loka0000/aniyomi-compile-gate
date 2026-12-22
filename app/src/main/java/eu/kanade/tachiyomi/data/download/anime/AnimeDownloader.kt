@@ -993,8 +993,6 @@ class AnimeDownloader(
         }
     }
 
-    /** Asks the source for the video of an episode again, for a link that expired or a first try. */
-
     /**
      * The video an automatic download takes: the first server and the first quality of the lists as
      * he arranged them, and the next one down when that one fails. It is the same order the player
