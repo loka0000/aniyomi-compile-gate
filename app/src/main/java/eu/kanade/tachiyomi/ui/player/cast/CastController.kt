@@ -114,7 +114,14 @@ interface CastPlayerBridge {
 
     fun pauseLocal()
 
-    fun resumeLocalAt(positionMs: Long)
+    /**
+     * Puts the phone back where the TV was, for the episode that was on the TV.
+     *
+     * The episode is carried, not assumed: the phone can be on a different one - an episode the
+     * player loaded to get its address while another was casting, or one picked while the set was
+     * being handed another - and seeking that episode to this position was worse than not seeking.
+     */
+    fun resumeLocalAt(episodeId: Long, positionMs: Long)
 
     /**
      * A TV connected but the player had nothing it could send. The player says why when it knows:
@@ -925,12 +932,13 @@ object CastController : SessionManagerListener<CastSession> {
         appContext?.let { CastNotificationService.stop(it) }
         val resumeOnPhone = castFromPlayer
         val position = lastDlnaPosition
+        val episodeOnTv = item?.episodeId
         lastDlnaPosition = 0L
         lastDlnaDuration = 0L
         item = null
         queue = null
         castFromPlayer = false
-        if (resumeOnPhone) bridge?.resumeLocalAt(position)
+        if (resumeOnPhone && episodeOnTv != null) bridge?.resumeLocalAt(episodeOnTv, position)
         googleMuted = false
         googleVolumeBeforeMute = null
     }
@@ -976,10 +984,11 @@ object CastController : SessionManagerListener<CastSession> {
         CastStatusHolder.state.value = null
         CastStatusHolder.connecting.value = null
         val resumeOnPhone = castFromPlayer && position > 0L
+        val episodeOnTv = item?.episodeId
         item = null
         queue = null
         castFromPlayer = false
-        if (resumeOnPhone) bridge?.resumeLocalAt(position)
+        if (resumeOnPhone && episodeOnTv != null) bridge?.resumeLocalAt(episodeOnTv, position)
     }
 
     override fun onSessionResuming(session: CastSession, sessionId: String) {}
@@ -1200,7 +1209,7 @@ object CastController : SessionManagerListener<CastSession> {
         val position = runCatching { currentClient()?.approximateStreamPosition ?: 0L }.getOrDefault(0L)
         val duration = CastStatusHolder.state.value?.durationMs ?: 0L
         if (position > 0L) scope.launch { saveCastProgress(current, position, duration) }
-        if (castFromPlayer && position > 0L) bridge?.resumeLocalAt(position)
+        if (castFromPlayer && position > 0L) bridge?.resumeLocalAt(current.episodeId, position)
     }
 
     /** Stops the file server a Google Cast used, so the phone serves nothing once the cast ends. */
@@ -1607,12 +1616,13 @@ object CastController : SessionManagerListener<CastSession> {
         CastStatusHolder.connecting.value = null
         val resumeOnPhone = castFromPlayer
         val position = lastDlnaPosition
+        val episodeOnTv = item?.episodeId
         lastDlnaPosition = 0L
         lastDlnaDuration = 0L
         item = null
         queue = null
         castFromPlayer = false
-        if (resumeOnPhone) bridge?.resumeLocalAt(position)
+        if (resumeOnPhone && episodeOnTv != null) bridge?.resumeLocalAt(episodeOnTv, position)
         scope.launch {
             runCatching { session.stop() }
             session.close()

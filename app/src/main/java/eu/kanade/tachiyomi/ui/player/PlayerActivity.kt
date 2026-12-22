@@ -179,9 +179,14 @@ class PlayerActivity : BaseActivity() {
             viewModel.pause()
         }
 
-        override fun resumeLocalAt(positionMs: Long) {
-            // The cast controller speaks milliseconds, the player speaks seconds.
-            viewModel.seekTo((positionMs / 1000L).toInt())
+        override fun resumeLocalAt(episodeId: Long, positionMs: Long) {
+            // The position belongs to the episode that was on the TV. The phone can be on another
+            // one by now, and seeking that one to this position is worse than not seeking: it
+            // lands the wrong episode in the middle of itself.
+            if (viewModel.currentEpisode.value?.id == episodeId) {
+                // The cast controller speaks milliseconds, the player speaks seconds.
+                viewModel.seekTo((positionMs / 1000L).toInt())
+            }
             viewModel.unpause()
         }
 
