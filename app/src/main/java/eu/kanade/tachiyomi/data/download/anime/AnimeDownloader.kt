@@ -925,7 +925,9 @@ class AnimeDownloader(
         val videoFile = tmpDir.createFile("$filename.tmp")
             ?: throw IOException("Could not create the download file")
         torrentDownload(download, tmpDir, videoFile, filename)
-        return storedFile(tmpDir, filename) ?: videoFile
+        // The same end as the copy road: a file that is not under its real name is a failed
+        // download, not one to hand on as a .tmp.
+        return storedFile(tmpDir, filename) ?: throw IOException("Could not find the download file")
     }
 
     /**
@@ -1069,10 +1071,19 @@ class AnimeDownloader(
                 ffmpegOptions,
                 {
                     if (it.returnCode.isValueSuccess) {
-                        tmpDir.findFile("$filename.tmp")?.apply {
-                            renameTo("$filename.mkv")
+                        // The file gets its real name here or the download has failed, the same as
+                        // the HLS and copy roads above. Resuming successfully whatever happened to
+                        // the rename left the episode ERROR with its bytes still in a .tmp that
+                        // storedFile and isDownloadSuccessful both skip, and the next attempt
+                        // deleted that file and pulled the whole episode again.
+                        val tmp = tmpDir.findFile("$filename.tmp")
+                        if (tmp == null || !tmp.renameTo("$filename.mkv")) {
+                            continuation.resumeWithException(
+                                IOException("Could not finish the download file"),
+                            )
+                        } else {
+                            continuation.resume(it)
                         }
-                        continuation.resume(it)
                     } else {
                         continuation.resumeWithException(Exception("Error in ffmpeg!"))
                     }
