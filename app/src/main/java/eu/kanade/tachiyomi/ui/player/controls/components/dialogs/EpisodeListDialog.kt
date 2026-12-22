@@ -61,7 +61,14 @@ fun EpisodeListDialog(
     onDismissRequest: () -> Unit,
 ) {
     val context = LocalContext.current
-    val itemScrollIndex = (episodeList.size - currentEpisodeIndex) - 1
+    // The player reports -1 when it has no current episode, or one the playlist does not hold: the
+    // scroll offset then pointed past the end of the list and the highlight below threw on it.
+    val currentEpisodeId = episodeList.getOrNull(currentEpisodeIndex)?.id
+    val itemScrollIndex = if (currentEpisodeId == null) {
+        0
+    } else {
+        (episodeList.size - currentEpisodeIndex) - 1
+    }
     val episodeListState = rememberLazyListState(initialFirstVisibleItemIndex = itemScrollIndex)
 
     PlayerDialog(
@@ -82,7 +89,7 @@ fun EpisodeListDialog(
                     contentType = { "episode" },
                 ) { episode ->
 
-                    val isCurrentEpisode = episode.id == episodeList[currentEpisodeIndex].id
+                    val isCurrentEpisode = currentEpisodeId != null && episode.id == currentEpisodeId
 
                     val title = if (displayMode == Anime.EPISODE_DISPLAY_NUMBER) {
                         stringResource(
