@@ -181,6 +181,15 @@ object CastController : SessionManagerListener<CastSession> {
 
     /** The episode the TV has already run past, so its end is acted on once, not on every report. */
     private var advancedEpisodeId: Long? = null
+
+    /**
+     * A switch is on its way to the TV.
+     *
+     * Two presses of next, or a press while the automatic advance is opening the following episode,
+     * used to resolve and cast both: the set was handed two links in a row, and whichever answered
+     * last was what played - not necessarily the episode the queue ended on. One at a time.
+     */
+    private var switchInFlight = false
     private var positionOnEnd = 0L
     private var castFromPlayer = false
 
@@ -317,7 +326,12 @@ object CastController : SessionManagerListener<CastSession> {
     private fun switchEpisode(forward: Boolean) {
         val current = item ?: return
         val castQueue = queueInUse()
+        // An episode that ended on the TV is already opening the next one: the press waits for it
+        // rather than sending a second link behind it.
+        if (switchInFlight || advancing) return
+        switchInFlight = true
         scope.launch {
+            try {
                 // The queue can have no neighbour: the last episode, the first one, or a next episode
                 // whose source gives no video. The press used to be dropped in silence - a button that
                 // does nothing at all - where the phone's own player says which of the two it is.
@@ -342,8 +356,11 @@ object CastController : SessionManagerListener<CastSession> {
                 // A refusal - a container the receiver cannot decode, a relay that could not publish -
                 // is said here: cast() answers false and used to be ignored, so pressing next on an
                 // episode the TV could not take did nothing and said nothing.
-            if (!cast(target, castQueue, fromPlayer = castFromPlayer)) {
-                lastRefusal?.let { showRefusal(it) }
+                if (!cast(target, castQueue, fromPlayer = castFromPlayer)) {
+                    lastRefusal?.let { showRefusal(it) }
+                }
+            } finally {
+                switchInFlight = false
             }
         }
     }
@@ -1144,6 +1161,9 @@ object CastController : SessionManagerListener<CastSession> {
     /** The TV reached the end: mark it watched and send the next episode, from any screen. */
     private fun advance() {
         if (advancing) return
+        // The other direction of the same race: an episode ending while a press is opening another
+        // one would send the set two links.
+        if (switchInFlight) return
         // The end of an episode is never acted on while the set is being moved onto a copy: the
         // numbers that arrive in that moment are about a file that has not started yet.
         if (dlnaSession?.switching == true) return
@@ -1152,9 +1172,9 @@ object CastController : SessionManagerListener<CastSession> {
         // once keeps the watched mark from being written again and again, and keeps a last episode
         // from asking for a next one it does not have on every report.
         if (advancedEpisodeId == current.episodeId) return
-        // The queue belongs to the player that started the cast and may be gone: the player can be
-        // closed while the TV keeps playing. The episode on the TV ended either way, so the mark is
-        // written without it; only moving on to the next episode needs the player.
+        // The queue can be the player's, and the player can be closed while the TV keeps playing.
+        // The episode on the TV ended either way, so the mark is written without a queue at all;
+        // moving on needs one, and the controller resolves its own when the player's is gone.
         val castQueue = queueInUse()
         advancedEpisodeId = current.episodeId
         advancing = true
