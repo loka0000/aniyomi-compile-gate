@@ -1697,9 +1697,10 @@ object CastController : SessionManagerListener<CastSession> {
                 } else {
                     null
                 }
-                // Asked once per cast: a set that has a volume under its own steps says so, and one
-                // that does not is never asked again. The answer only decides whether the two extra
-                // buttons exist, so nothing about the cast waits on it.
+                // Asked a few times per cast and no more: a set that has a volume under its own steps
+                // says so, and a set that keeps saying nothing is left alone after that. It used to be
+                // asked on every fourth poll for the whole cast, one SOAP round trip at a time. The
+                // answer only decides whether the two extra buttons exist, so nothing waits on it.
                 val volumeSupport = if (tick % DLNA_VOLUME_EVERY == 0) {
                     runCatching { session.volumeSupport() }.getOrNull()
                 } else {

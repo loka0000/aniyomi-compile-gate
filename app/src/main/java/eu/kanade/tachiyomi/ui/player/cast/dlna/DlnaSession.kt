@@ -102,8 +102,11 @@ class DlnaSession(
     private var currentTitle: String = ""
     private var currentVideo: Video? = null
 
-    /** What the set said about the volume under its own floor; asked once per cast, then kept. */
+    /** What the set said about the volume under its own floor, once it has answered. */
     private var support: DlnaVolumeSupport? = null
+
+    /** How many times the set has been asked, so a set that never answers is not asked for ever. */
+    private var supportAsks = 0
 
     val deviceName: String get() = device.friendlyName
 
@@ -435,16 +438,22 @@ class DlnaSession(
     }
 
     /**
-     * Asks the set once whether it has a volume under its own steps. The answer is kept either way,
-     * so a set that says no is never asked again during this cast.
+     * Asks the set whether it has a volume under its own steps, and keeps the answer.
+     *
+     * A failure is not an answer, so it is asked again rather than kept - a set whose description
+     * fetch failed once lost the dB buttons for the whole cast when a failure was kept as a no. But
+     * a set that answers "no" and a set that never answers look the same from here, so the asking is
+     * bounded: [SUPPORT_ASKS] tries per cast, then it is left alone. The answer only decides whether
+     * two extra buttons exist, and the poll used to ask a set with no dB volume one more SOAP round
+     * trip every four seconds for the whole episode, on the same socket as the transport poll.
      */
     suspend fun volumeSupport(): DlnaVolumeSupport? {
-        // A failure is not an answer. It used to be kept as one, so a set whose description fetch
-        // failed once lost the dB buttons for the whole cast; now only a real answer is kept and a
-        // failure is asked again the next time the sheet opens.
-        if (support != null) return support
-        support = runCatching { renderer.volumeSupport() }.getOrNull()
-        return support
+        support?.let { return it }
+        if (supportAsks >= SUPPORT_ASKS) return null
+        supportAsks += 1
+        val answer = runCatching { renderer.volumeSupport() }.getOrNull()
+        if (answer != null) support = answer
+        return answer
     }
 
     /** The set's dB volume right now, or null when it has none. */
@@ -928,6 +937,9 @@ private const val HLS_MIME = "application/vnd.apple.mpegurl"
 
 /** How many presses the dB range is worth, so a narrow range still moves in visible steps. */
 private const val DB_STEPS_ACROSS_RANGE = 20
+
+/** How many times a set is asked for its dB volume before it is taken to have none. */
+private const val SUPPORT_ASKS = 3
 
 /** How long a set is given to load the link it was handed. */
 private const val READY_TIMEOUT_MS = 10_000L
