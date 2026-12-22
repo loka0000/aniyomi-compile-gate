@@ -53,9 +53,11 @@ import tachiyomi.core.common.util.lang.compareToWithCollator
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.domain.category.anime.interactor.GetVisibleAnimeCategories
 import tachiyomi.domain.category.anime.interactor.SetAnimeCategories
 import tachiyomi.domain.category.model.Category
+import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.entries.anime.interactor.GetLibraryAnime
 import tachiyomi.domain.entries.anime.model.Anime
 import tachiyomi.domain.entries.anime.model.AnimeUpdate
@@ -97,6 +99,7 @@ class AnimeLibraryScreenModel(
     private val sourceManager: AnimeSourceManager = Injekt.get(),
     private val downloadManager: AnimeDownloadManager = Injekt.get(),
     private val downloadCache: AnimeDownloadCache = Injekt.get(),
+    private val downloadPreferences: DownloadPreferences = Injekt.get(),
     private val trackerManager: TrackerManager = Injekt.get(),
 ) : StateScreenModel<AnimeLibraryScreenModel.State>(State()) {
 
@@ -508,15 +511,54 @@ class AnimeLibraryScreenModel(
      */
     fun markSeenSelection(seen: Boolean) {
         val animes = state.value.selection.toList()
-        screenModelScope.launchNonCancellable {
-            animes.forEach { anime ->
-                setSeenStatus.await(
-                    anime = anime.anime,
-                    seen = seen,
-                )
+        // Marking a whole selection watched deletes a file for every downloaded episode in it when
+        // «delete after watching» is on, so the count is worked out first and the selection is only
+        // cleared once he has answered.
+        if (seen && downloadPreferences.confirmBeforeDeleteDownloads().get()) {
+            screenModelScope.launchIO {
+                val count = animes.sumOf { selected ->
+                    val episodes = getEpisodesByAnimeId.await(selected.anime.id)
+                        .filterNot { it.seen }
+                    if (episodes.isEmpty()) {
+                        0
+                    } else {
+                        downloadManager.episodesThatWouldBeDeleted(episodes, selected.anime).size
+                    }
+                }
+                if (count > 0) {
+                    updateState {
+                        it.copy(
+                            dialog = Dialog.ConfirmMarkSeen(
+                                anime = animes.map { it.anime },
+                                count = count,
+                            ),
+                        )
+                    }
+                    return@launchIO
+                }
+                markSeenNow(animes.map { it.anime }, seen)
+                withUIContext { clearSelection() }
             }
+            return
         }
+        screenModelScope.launchNonCancellable { markSeenNow(animes.map { it.anime }, seen) }
         clearSelection()
+    }
+
+    private suspend fun markSeenNow(animes: List<Anime>, seen: Boolean) {
+        animes.forEach { anime ->
+            setSeenStatus.await(
+                anime = anime,
+                seen = seen,
+            )
+        }
+    }
+
+    /** Marks the selection watched after the confirmation, and clears it. */
+    fun confirmMarkSeen(dialog: Dialog.ConfirmMarkSeen) {
+        updateState { it.copy(dialog = null) }
+        clearSelection()
+        screenModelScope.launchNonCancellable { markSeenNow(dialog.anime, seen = true) }
     }
 
     /**
@@ -762,6 +804,7 @@ class AnimeLibraryScreenModel(
             val initialSelection: ImmutableList<CheckboxState<Category>>,
         ) : Dialog
         data class DeleteAnime(val anime: List<Anime>) : Dialog
+        data class ConfirmMarkSeen(val anime: List<Anime>, val count: Int) : Dialog
     }
 
     @Immutable

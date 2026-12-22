@@ -42,6 +42,7 @@ import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.entries.anime.interactor.GetAnime
 import tachiyomi.domain.items.episode.interactor.GetEpisode
 import tachiyomi.domain.items.episode.interactor.UpdateEpisode
+import tachiyomi.domain.items.episode.model.Episode
 import tachiyomi.domain.items.episode.model.EpisodeUpdate
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.source.anime.service.AnimeSourceManager
@@ -325,14 +326,36 @@ class AnimeUpdatesScreenModel(
      */
     fun markUpdatesSeen(updates: List<AnimeUpdatesItem>, seen: Boolean) {
         screenModelScope.launchIO {
-            setSeenStatus.await(
-                seen = seen,
-                episodes = updates
-                    .mapNotNull { getEpisode.await(it.update.episodeId) }
-                    .toTypedArray(),
-            )
+            val episodes = updates.mapNotNull { getEpisode.await(it.update.episodeId) }
+            if (seen && downloadPreferences.confirmBeforeDeleteDownloads().get()) {
+                val willDelete = episodes
+                    .filterNot { it.seen }
+                    .groupBy { it.animeId }
+                    .flatMap { (animeId, ofAnime) ->
+                        val anime = getAnime.await(animeId) ?: return@flatMap emptyList()
+                        downloadManager.episodesThatWouldBeDeleted(ofAnime, anime)
+                    }
+                if (willDelete.isNotEmpty()) {
+                    setDialog(Dialog.ConfirmMarkSeen(episodes, willDelete.size))
+                    return@launchIO
+                }
+            }
+            markSeenNow(episodes, seen)
         }
         toggleAllSelection(false)
+    }
+
+    private suspend fun markSeenNow(episodes: List<Episode>, seen: Boolean) {
+        setSeenStatus.await(
+            seen = seen,
+            episodes = episodes.toTypedArray(),
+        )
+    }
+
+    /** Marks them watched after the confirmation. */
+    fun confirmMarkSeen(dialog: Dialog.ConfirmMarkSeen) {
+        setDialog(null)
+        screenModelScope.launchIO { markSeenNow(dialog.episodes, seen = true) }
     }
 
     /**
@@ -559,6 +582,7 @@ class AnimeUpdatesScreenModel(
 
     sealed interface Dialog {
         data class DeleteConfirmation(val toDelete: List<AnimeUpdatesItem>) : Dialog
+        data class ConfirmMarkSeen(val episodes: List<Episode>, val count: Int) : Dialog
         data class ShowQualities(
             val episodeTitle: String,
             val episodeId: Long,

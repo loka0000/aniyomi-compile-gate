@@ -30,6 +30,7 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import cafe.adriel.voyager.navigator.tab.TabOptions
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
+import eu.kanade.presentation.entries.components.ConfirmDeleteDownloadsDialog
 import eu.kanade.presentation.entries.components.LibraryBottomActionMenu
 import eu.kanade.presentation.library.DeleteLibraryEntryDialog
 import eu.kanade.presentation.library.anime.AnimeLibraryContent
@@ -59,6 +60,7 @@ import tachiyomi.domain.library.anime.LibraryAnime
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.EmptyScreenAction
@@ -277,6 +279,17 @@ data object AnimeLibraryTab : Tab {
                         screenModel.clearSelection()
                         screenModel.setAnimeCategories(dialog.anime, include, exclude)
                     },
+                )
+            }
+            is AnimeLibraryScreenModel.Dialog.ConfirmMarkSeen -> {
+                ConfirmDeleteDownloadsDialog(
+                    onDismissRequest = onDismissRequest,
+                    onConfirm = { screenModel.confirmMarkSeen(dialog) },
+                    message = pluralStringResource(
+                        AYMR.plurals.confirm_delete_downloads_mark_seen,
+                        dialog.count,
+                        dialog.count,
+                    ),
                 )
             }
             is AnimeLibraryScreenModel.Dialog.DeleteAnime -> {

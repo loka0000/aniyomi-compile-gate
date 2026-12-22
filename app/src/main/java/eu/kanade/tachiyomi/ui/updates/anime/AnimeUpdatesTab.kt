@@ -20,6 +20,7 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.NavigatorAdaptiveSheet
 import eu.kanade.presentation.components.TabContent
 import eu.kanade.presentation.entries.anime.EpisodeOptionsDialogScreen
+import eu.kanade.presentation.entries.components.ConfirmDeleteDownloadsDialog
 import eu.kanade.presentation.updates.UpdatesDeleteConfirmationDialog
 import eu.kanade.presentation.updates.anime.AnimeUpdateScreen
 import eu.kanade.tachiyomi.ui.entries.anime.AnimeScreen
@@ -34,6 +35,7 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.injectLazy
 
@@ -96,6 +98,17 @@ fun Screen.animeUpdatesTab(
 
             val onDismissDialog = { screenModel.setDialog(null) }
             when (val dialog = state.dialog) {
+                is AnimeUpdatesScreenModel.Dialog.ConfirmMarkSeen -> {
+                    ConfirmDeleteDownloadsDialog(
+                        onDismissRequest = onDismissDialog,
+                        onConfirm = { screenModel.confirmMarkSeen(dialog) },
+                        message = pluralStringResource(
+                            AYMR.plurals.confirm_delete_downloads_mark_seen,
+                            dialog.count,
+                            dialog.count,
+                        ),
+                    )
+                }
                 is AnimeUpdatesScreenModel.Dialog.DeleteConfirmation -> {
                     UpdatesDeleteConfirmationDialog(
                         onDismissRequest = onDismissDialog,
