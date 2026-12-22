@@ -486,7 +486,10 @@ object AnimeParts {
     ): List<T> =
         coroutineScope {
             ids.chunked(NEIGHBOURS_AT_ONCE).flatMap { chunk ->
-                chunk.map { id ->
+                // The ids are kept beside their results: awaitAll keeps the order of the deferreds,
+                // so chunk[index] is the id whose read produced results[index]. Reading the id from
+                // inside the second map was outside the lambda that declared it.
+                val results = chunk.map { id ->
                     async {
                         // One entry that answers non-2xx or times out is that entry's problem. An
                         // async that throws cancels the whole scope, and the caller's runCatching
@@ -495,10 +498,11 @@ object AnimeParts {
                         runCatching { read(id) }
                             .onFailure { logcat(LogPriority.DEBUG, it) { "parts: neighbour $id" } }
                     }
-                }.awaitAll().map { result ->
+                }.awaitAll()
+                results.mapIndexed { index, result ->
                     // Collected here, after the chunk is done: the async blocks run together and a
                     // shared list written from them would need its own lock.
-                    if (result.isFailure) failures.add("$id")
+                    if (result.isFailure) failures.add("${chunk[index]}")
                     result.getOrNull()
                 }.filterNotNull()
             }
