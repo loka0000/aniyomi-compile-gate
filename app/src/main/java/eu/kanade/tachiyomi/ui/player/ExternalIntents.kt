@@ -449,9 +449,10 @@ class ExternalIntents {
                 saveEpisodeProgress(currentExtEpisode, anime, end, end)
             } else if (hasPosition) {
                 saveEpisodeProgress(currentExtEpisode, anime, currentPosition, duration)
+                saveEpisodeHistory(currentExtEpisode)
             }
-            // Nothing back means nothing to say about the position: the stored one is left alone.
-            saveEpisodeHistory(currentExtEpisode)
+            // Nothing back means nothing to say: no position written, and no history row either. A
+            // player that learned nothing used to leave a row saying he had watched at 0:00.
         }
     }
 
