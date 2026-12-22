@@ -3,9 +3,9 @@
     <plurals name="update_check_notification_ext_updates">
         <item quantity="zero">لايوجد تحديث للإضافة</item>
         <item quantity="one">يتوفر تحديث لإضافة</item>
-        <item quantity="two">يتوفر تحديث لإضافتان</item>
+        <item quantity="two">يتوفر تحديث لإضافتين</item>
         <item quantity="few">يتوفر تحديث %d إضافات</item>
-        <item quantity="many">يتوفر تحديث %d إضافات</item>
+        <item quantity="many">يتوفر تحديث %d إضافة</item>
         <item quantity="other">يتوفر تحديث %d إضافات</item>
     </plurals>
     <plurals name="notification_chapters_multiple_and_more">
@@ -21,7 +21,7 @@
         <item quantity="one">فصل جديد</item>
         <item quantity="two">فصلان جديدان</item>
         <item quantity="few">%1$d فصول جديدة</item>
-        <item quantity="many">%1$d فصول جديدة</item>
+        <item quantity="many">%1$d فصلًا جديدًا</item>
         <item quantity="other">%1$d فصول جديدة</item>
     </plurals>
     <plurals name="notification_new_chapters_summary">
@@ -37,7 +37,7 @@
         <item quantity="one">عنصر واحد متبقي</item>
         <item quantity="two">عنصران متبقيان</item>
         <item quantity="few">%1$s عناصر متبقية</item>
-        <item quantity="many">%1$s عناصر متبقية</item>
+        <item quantity="many">%1$s عنصرًا متبقيًا</item>
         <item quantity="other">%1$s عناصر متبقية</item>
     </plurals>
     <plurals name="lock_after_mins">
@@ -45,7 +45,7 @@
         <item quantity="one">بعد دقيقة</item>
         <item quantity="two">بعد دقيقتين</item>
         <item quantity="few">بعد %1$s دقائق</item>
-        <item quantity="many">بعد %1$s دقائق</item>
+        <item quantity="many">بعد %1$s دقيقة</item>
         <item quantity="other">بعد %1$s دقائق</item>
     </plurals>
     <plurals name="num_categories">
@@ -53,7 +53,7 @@
         <item quantity="one">فئة</item>
         <item quantity="two">فئتان</item>
         <item quantity="few">%d فئات</item>
-        <item quantity="many">%d فئات</item>
+        <item quantity="many">%d فئة</item>
         <item quantity="other">%d فئات</item>
     </plurals>
     <plurals name="restore_completed_message">
@@ -77,7 +77,7 @@
         <item quantity="one">فصل واحد</item>
         <item quantity="two">فصلين</item>
         <item quantity="few">%1$s فصول</item>
-        <item quantity="many">%1$s فصول</item>
+        <item quantity="many">%1$s فصلًا</item>
         <item quantity="other">%1$s فصول</item>
     </plurals>
     <plurals name="missing_chapters_warning">
@@ -93,7 +93,7 @@
         <item quantity="one">منذ يوم</item>
         <item quantity="two">منذ يومين</item>
         <item quantity="few">منذ %1$d أيام</item>
-        <item quantity="many">منذ %1$d أيام</item>
+        <item quantity="many">منذ %1$d يومًا</item>
         <item quantity="other">منذ %1$d أيام</item>
     </plurals>
     <plurals name="next_unread_chapters">
@@ -133,7 +133,7 @@
         <item quantity="one">مستودع</item>
         <item quantity="two">مستودعان</item>
         <item quantity="few">%d مستودعات</item>
-        <item quantity="many">%d مستودعات</item>
+        <item quantity="many">%d مستودعًا</item>
         <item quantity="other">%d مستودعات</item>
     </plurals>
     <plurals name="pref_pages">
@@ -141,7 +141,7 @@
         <item quantity="one">صفحة</item>
         <item quantity="two">صفحتان</item>
         <item quantity="few">%1$s صفحات</item>
-        <item quantity="many">%1$s صفحات</item>
+        <item quantity="many">%1$s صفحة</item>
         <item quantity="other">%1$s صفحات</item>
     </plurals>
     <plurals name="upcoming_relative_time">
@@ -149,7 +149,7 @@
         <item quantity="one">غداً</item>
         <item quantity="two">بعد غد</item>
         <item quantity="few">بعد %1$d أيام</item>
-        <item quantity="many">بعد %1$d أيام</item>
+        <item quantity="many">بعد %1$d يومًا</item>
         <item quantity="other">بعد %1$d أيام</item>
     </plurals>
 </resources>

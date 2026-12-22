@@ -43,7 +43,7 @@
     <plurals name="next_unseen_episodes">
         <item quantity="zero">الحلقة الغير مشاهدة التالية</item>
         <item quantity="one">الحلقة الغير مشاهدة التالية</item>
-        <item quantity="two">الحلقتين الغير مشاهدة التالية</item>
+        <item quantity="two">الحلقتان غير المشاهدتين التاليتان</item>
         <item quantity="few">بعض الحلقات %d الغير مشاهدة التالية</item>
         <item quantity="many">الحلقات %d الغير مشاهدة التالية</item>
         <item quantity="other">الحلقات %d الغير مشاهدة التالية</item>
@@ -91,7 +91,7 @@
     <plurals name="notification_episodes_generic">
         <item quantity="zero">حلقة جديدة</item>
         <item quantity="one">1 حلقة جديدة</item>
-        <item quantity="two">حلقتين جديدتين</item>
+        <item quantity="two">حلقتان جديدتان</item>
         <item quantity="few">%1$d حلقات جديدة</item>
         <item quantity="many">%1$d حلقة جديدة</item>
         <item quantity="other">%1$d حلقات جديدة</item>
