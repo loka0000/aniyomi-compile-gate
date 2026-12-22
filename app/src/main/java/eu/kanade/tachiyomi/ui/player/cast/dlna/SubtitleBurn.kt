@@ -216,6 +216,13 @@ object SubtitleBurn {
             running.set(false)
             runCatching { partial.delete() }
             null
+        } finally {
+            // Every way out of this function releases the one-at-a-time flag. Two early returns
+            // inside the try did not, and the flag is process-wide: one burn that could not open its
+            // input - a content:// download ffmpeg cannot tokenize, the case this feature is most
+            // useful for - turned every later burn in the process into an immediate null, silently,
+            // until the app was killed.
+            running.set(false)
         }
     }
 
