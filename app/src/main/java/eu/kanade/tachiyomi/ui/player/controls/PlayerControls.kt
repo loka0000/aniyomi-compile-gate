@@ -499,7 +499,7 @@ fun PlayerControls(
                     value = null
                     val video = currentVideo ?: return@produceState
                     val bytes = VideoSizeResolver.cached(video)
-                        ?: VideoSizeResolver.resolve(null, video)
+                        ?: VideoSizeResolver.resolve(viewModel.currentSource.value, video)
                     value = bytes?.let { android.text.format.Formatter.formatFileSize(playerContext, it) }
                 }
                 AnimatedVisibility(
