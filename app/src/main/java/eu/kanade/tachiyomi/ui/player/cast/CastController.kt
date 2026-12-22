@@ -611,6 +611,22 @@ object CastController : SessionManagerListener<CastSession> {
         return target.takeIf { it.length() > 0L }
     }
 
+    /**
+     * The level a cast sets belongs to that cast: the next one starts as the stream came.
+     *
+     * It has to run before the set is handed the link, not after: the level is baked into the
+     * stream the phone makes from its first segment, so a cast started from the picker or the sheet
+     * began 20-30% quiet with the bar reading 100%. Only the player's own path reset first.
+     */
+    private fun resetCastLevel() {
+        DlnaAudioGain.setPercent(100)
+        CastStatusHolder.state.value = CastStatusHolder.state.value?.copy(
+            gainPercent = 100,
+            gainMode = "OFF",
+            gainUnsupported = false,
+        )
+    }
+
     /** The cast written where a restarted app finds it, the same one [rememberCast] writes. */
     private fun castRecordOf(castItem: CastItem): CastRecord.Last = CastRecord.Last(
         animeId = castItem.animeId,
@@ -637,13 +653,7 @@ object CastController : SessionManagerListener<CastSession> {
         lastDlnaPlaying = false
         missedDlnaReports = 0
         lastProgressSavedAt = 0L
-        // The level taken off belongs to the cast that set it: the next one starts as it came.
-        DlnaAudioGain.setPercent(100)
-        CastStatusHolder.state.value = CastStatusHolder.state.value?.copy(
-            gainPercent = 100,
-            gainMode = "OFF",
-            gainUnsupported = false,
-        )
+        resetCastLevel()
         // A mute belongs to the cast that set it, not to the next one.
         googleMuted = false
         googleVolumeBeforeMute = null
@@ -1099,6 +1109,9 @@ object CastController : SessionManagerListener<CastSession> {
         dlnaSession = null
 
         val session = DlnaSession(context, device, Injekt.get<NetworkHelper>().client)
+        // Before the set is handed anything: the level of the cast before this one must not be in
+        // the stream this one starts on.
+        resetCastLevel()
         CastStatusHolder.connecting.value = device.friendlyName
         // The picker is cancelled by tapping outside it, which cancels this call in the middle of
         // the connect. The line and the session were cleared after the await, so that tap left the
@@ -1138,6 +1151,7 @@ object CastController : SessionManagerListener<CastSession> {
             // way there: a refusal has to put that episode back, the same way the player's own path
             // does, or the television is left on nothing while the bar still shows the old episode.
             val previous = item?.let { PreviousCast(it, queue, castFromPlayer, lastDlnaPosition) }
+            resetCastLevel()
             val started = withContext(Dispatchers.IO) {
                 runCatching {
                     dlna.start(newItem.video, newItem.animeTitle, newItem.positionMs)
