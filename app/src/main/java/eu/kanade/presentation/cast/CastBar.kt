@@ -121,7 +121,11 @@ private fun CastConnectingBar(deviceName: String, pinned: Boolean, modifier: Mod
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            // A pick that was cancelled leaves this line on screen with nothing behind it, so it
+            // can be taken away by hand as well as by itself.
+            CastBarIcon(icon = Icons.Default.Close, onClick = { CastController.clearConnecting() })
         }
     }
 }

@@ -205,6 +205,9 @@ object CastController : SessionManagerListener<CastSession> {
                 castContext?.sessionManager?.currentCastSession?.isConnected == true
             }.getOrDefault(false)
 
+    /** The timer that takes the "connecting" line away when no TV ever comes up. */
+    private var connectWatchdog: Job? = null
+
     /** Whether the switch has already been watched, so it is watched once. */
     private var watchingCastSwitch = false
 
@@ -307,9 +310,20 @@ object CastController : SessionManagerListener<CastSession> {
     fun markConnecting(deviceName: String? = null) {
         if (isConnected) return
         CastStatusHolder.connecting.value = deviceName.orEmpty()
+        // The chooser can be cancelled, and a pick that goes nowhere never answers. Only a session
+        // coming up or failing used to clear this line, so cancelling the chooser left the player
+        // saying it was connecting for the rest of the session. A TV that does come up clears it
+        // first, and a TV that comes up late draws its bar over nothing, so the timer costs nothing.
+        connectWatchdog?.cancel()
+        connectWatchdog = scope.launch {
+            delay(CONNECT_WATCHDOG_MS)
+            if (!isConnected) CastStatusHolder.connecting.value = null
+        }
     }
 
     fun clearConnecting() {
+        connectWatchdog?.cancel()
+        connectWatchdog = null
         CastStatusHolder.connecting.value = null
     }
 
@@ -1340,6 +1354,9 @@ object CastController : SessionManagerListener<CastSession> {
         }.onFailure { logcat(LogPriority.ERROR, it) { "Cast could not save the episode position" } }
         runCatching { upsertHistory.await(AnimeHistoryUpdate(current.episodeId, Date())) }
     }
+
+    /** How long a pick may go unanswered before the "connecting" line is taken away. */
+    private const val CONNECT_WATCHDOG_MS = 20_000L
 
     /** How many seconds in a row the set may stay silent before the cast is treated as over. */
 
