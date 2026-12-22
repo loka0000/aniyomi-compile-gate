@@ -462,8 +462,11 @@ class EpisodeOptionsDialogScreenModel(
         when (hosterState) {
             is HosterState.Ready -> {
                 _hosterExpandedList.update { values ->
+                    // The index was checked against the hoster state, not against this list: after a
+                    // fast episode switch the two are different lengths and the write threw.
+                    if (hosterIndex !in values.indices) return@update values
                     values.toMutableList().apply {
-                        this[hosterIndex] = !hosterExpandedList.value[hosterIndex]
+                        this[hosterIndex] = !values[hosterIndex]
                     }
                 }
             }
@@ -503,11 +506,14 @@ class EpisodeOptionsDialogScreenModel(
     fun getHosterList(): List<Hoster>? {
         val hosterStateList = hosterState.value?.getOrNull() ?: return null
         return _hosterList.value.mapIndexed { index, h ->
-            if (hosterStateList[index] is HosterState.Ready) {
+            // The two lists are replaced at different moments, so a row of one may have no row in
+            // the other; reading past the end threw where the hoster was simply not loaded.
+            val state = hosterStateList.getOrNull(index)
+            if (state is HosterState.Ready) {
                 Hoster(
                     hosterName = h.hosterName,
                     hosterUrl = h.hosterUrl,
-                    videoList = (hosterStateList[index] as HosterState.Ready).videoList,
+                    videoList = state.videoList,
                     internalData = h.internalData,
                     memo = h.memo,
                 )
