@@ -128,6 +128,10 @@ class AnimeDownloadStore(
                 val download = AnimeDownload(source, anime, episode)
                 // A download he paused before closing the app comes back paused, not queued: the
                 // queue being restored is not him asking it to carry on.
+                // A row the downloader gave up on comes back given up on. Stored as «not paused», it
+                // came back QUEUE and was tried again on every start, which is what ERROR exists to
+                // stop - and the row's own retry button is the way back.
+                if (obj.failed) download.status = AnimeDownload.State.ERROR
                 if (obj.paused) {
                     download.status = AnimeDownload.State.PAUSED
                     // A pause the network made comes back as one the downloader may lift; his own
@@ -155,6 +159,7 @@ class AnimeDownloadStore(
             order = order,
             paused = download.status == AnimeDownload.State.PAUSED,
             pausedByUser = download.pausedByUser,
+            failed = download.status == AnimeDownload.State.ERROR,
         )
         return json.encodeToString(obj)
     }
@@ -189,4 +194,6 @@ private data class AnimeDownloadObject(
     val paused: Boolean = false,
     /** Whether that pause was his, so it is not lifted on the next start. */
     val pausedByUser: Boolean = false,
+    /** Whether the downloader had given up on it, so it comes back in ERROR rather than QUEUE. */
+    val failed: Boolean = false,
 )
