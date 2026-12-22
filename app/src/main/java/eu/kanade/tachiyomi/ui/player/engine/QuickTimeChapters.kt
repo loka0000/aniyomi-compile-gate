@@ -100,7 +100,10 @@ object QuickTimeChapters {
             var headerSize = 8
             if (size == 1L) {
                 if (position + 16 > end) break
-                size = buffer.getLong(8)
+                // The 64-bit size sits eight bytes after this box's start. A wrapped buffer's
+                // absolute index counts from the start of the array, not from the box, so reading it
+                // at 8 read the first box's bytes for every box that does not start at 0.
+                size = buffer.getLong(position + 8)
                 headerSize = 16
             } else if (size == 0L) {
                 // A box with no size runs to the end of what it is in.
