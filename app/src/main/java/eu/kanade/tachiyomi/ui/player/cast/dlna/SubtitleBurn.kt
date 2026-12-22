@@ -75,11 +75,31 @@ object SubtitleBurn {
     /** Which burn holds the flag, so a finished one cannot release a later one's. */
     private val burnCount = AtomicLong(0L)
 
+    /** Guards the flag and the id together. */
+    private val burnLock = Any()
+
     @Volatile
     private var holderId = 0L
 
+    /**
+     * Takes the one-at-a-time flag, or null when another burn holds it.
+     *
+     * Both sides of the flag are taken under one lock: the read and the write of the id used to be
+     * separate, so a finished burn could read its own id, be pre-empted, and then clear the flag a
+     * later burn had taken in between - which is the state the id was introduced to prevent.
+     */
+    private fun takeRunning(): Long? = synchronized(burnLock) {
+        if (running.get()) return null
+        running.set(true)
+        val id = burnCount.incrementAndGet()
+        holderId = id
+        id
+    }
+
     private fun releaseRunning(id: Long) {
-        if (holderId == id) running.set(false)
+        synchronized(burnLock) {
+            if (holderId == id) running.set(false)
+        }
     }
 
     /** Where a burned copy lives between casts. */
@@ -131,12 +151,10 @@ object SubtitleBurn {
         cachedFile(context, subtitle, level)?.let { return@withContext it }
         // One burn at a time: a second one on a phone that is already encoding is what makes both
         // of them useless.
-        if (!running.compareAndSet(false, true)) return@withContext null
         // The flag belongs to this burn: the completion callback runs on ffmpeg's own thread and can
         // land after this one returned and the next one started, and it used to release that one's
         // flag. A burn only ever releases the flag it took.
-        val burnId = burnCount.incrementAndGet()
-        holderId = burnId
+        val burnId = takeRunning() ?: return@withContext null
         // The running burn, so a cast that ends can stop it: the flag below only stops the waiting.
         var burnSessionId: Long? = null
         val target = File(dir(context), "${key(subtitle, level)}.mp4")
