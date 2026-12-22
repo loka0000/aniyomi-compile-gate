@@ -184,6 +184,11 @@ class ExternalIntents {
 
     /**
      * Returns the second to start the external player at.
+     *
+     * The episode keeps its position in milliseconds, the same as the player and the cast do, and
+     * the intent carries seconds: every external player reads the "position" extra as seconds. It
+     * was handed the milliseconds as they were, so the player opened an episode hours in - or past
+     * its end - instead of where he stopped.
      */
     private fun getLastSecondSeen(): Long {
         val preserveWatchPos = playerPreferences.preserveWatchingPosition().get()
@@ -192,8 +197,17 @@ class ExternalIntents {
         return if (episode.seen && (!preserveWatchPos || (preserveWatchPos && isEpisodeWatched))) {
             1L
         } else {
-            episode.lastSecondSeen
+            episode.lastSecondSeen / 1000L
         }
+    }
+
+    /**
+     * One of the extras an external player answers with, in seconds, whichever box it came in: the
+     * players send these as an Int or a Long depending on the app.
+     */
+    private fun secondsExtra(intent: Intent, key: String): Long {
+        val extra = intent.extras?.get(key)
+        return if (extra is Int) extra.toLong() else extra as? Long ?: 0L
     }
 
     /**
@@ -393,27 +407,19 @@ class ExternalIntents {
         val duration: Long
         val cause = data.getStringExtra("end_by") ?: ""
 
-        // Check for position and duration as Long values
+        // Check for position and duration as Long values. They come back in seconds - the unit the
+        // intent went out in and the unit an external player answers in - and the episode stores
+        // milliseconds, so the two directions meet here rather than being written a thousandth off.
         if (cause.isNotEmpty()) {
-            val positionExtra = data.extras?.get("position")
-            currentPosition = if (positionExtra is Int) {
-                positionExtra.toLong()
-            } else {
-                positionExtra as? Long ?: 0L
-            }
-            val durationExtra = data.extras?.get("duration")
-            duration = if (durationExtra is Int) {
-                durationExtra.toLong()
-            } else {
-                durationExtra as? Long ?: 0L
-            }
+            currentPosition = secondsExtra(data, "position") * 1000L
+            duration = secondsExtra(data, "duration") * 1000L
         } else {
             if (data.extras?.get("extra_position") != null) {
-                currentPosition = data.getLongExtra("extra_position", 0L)
-                duration = data.getLongExtra("extra_duration", 0L)
+                currentPosition = data.getLongExtra("extra_position", 0L) * 1000L
+                duration = data.getLongExtra("extra_duration", 0L) * 1000L
             } else {
-                currentPosition = data.getIntExtra("position", 0).toLong()
-                duration = data.getIntExtra("duration", 0).toLong()
+                currentPosition = secondsExtra(data, "position") * 1000L
+                duration = secondsExtra(data, "duration") * 1000L
             }
         }
 
