@@ -92,6 +92,9 @@ class AnimeDownloadManager(
      * cancel or a start-now somewhere else cannot silently resume one.
      */
     fun resumeAllDownloads() {
+        // Rows first, worker second. The worker is what the queue page reads its own button from, and
+        // what carries the network watchdog: leaving it out left the rows queued under a stopped
+        // worker, so the page still offered «Continue» and pressing it again did nothing.
         downloader.resumeAll()
         startDownloads()
     }

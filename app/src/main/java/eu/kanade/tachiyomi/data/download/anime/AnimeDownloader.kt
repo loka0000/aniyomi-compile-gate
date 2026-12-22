@@ -200,9 +200,13 @@ class AnimeDownloader(
         paused.forEach { it.status = AnimeDownload.State.QUEUE }
         store.update(paused)
         // A running downloader looks at the queue through queueRevision: without this bump the rows
-        // went back to QUEUE and nothing picked them up until some other change to the queue. And a
-        // downloader that is not running has to be started, exactly as [resume] does for one row.
-        if (isRunning) queueRevision.update { it + 1 } else start()
+        // went back to QUEUE and nothing picked them up until some other change to the queue.
+        //
+        // Starting the downloader here was wrong: start() launches downloaderJob directly, so
+        // downloader.isRunning was already true when AnimeDownloadManager.startDownloads() ran, it
+        // returned at its first line, and AnimeDownloadJob.start() - the foreground worker with the
+        // network watchdog - was never reached. The caller starts the worker; this only moves rows.
+        if (isRunning) queueRevision.update { it + 1 }
     }
 
     /**
