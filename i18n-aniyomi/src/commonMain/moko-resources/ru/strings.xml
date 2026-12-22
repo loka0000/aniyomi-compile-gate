@@ -12,7 +12,6 @@
     <string name="pref_player_internal">Внутренний проигрыватель</string>
     <string name="pref_player_internal_summary">Прогресс, управление, ориентация</string>
     <string name="pref_progress_mark_as_seen">В какой момент пометить эпизод как просмотренный</string>
-    <string name="pref_preserve_watching_position">Сохранять положение времени на просмотренных эпизодах</string>
     <string name="pref_category_player_orientation">Ориентация</string>
     <string name="rotation_video">Видео</string>
     <string name="rotation_reverse_landscape">Обратный альбомный режим</string>

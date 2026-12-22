@@ -3,7 +3,6 @@
     <string name="pref_library_summary">دسته‌ها، به روز رسانی سراسری</string>
     <string name="pref_library_update_show_tab_badge">تعداد خوانده‌نشده را بر روی آیکون به‌روزرسانی نشان بده</string>
     <string name="pref_progress_mark_as_seen">در چه نقطه ای اپیزود بعنوان مشاهده شده علامت‌گذاری شود</string>
-    <string name="pref_preserve_watching_position">حفظ موقعیت مشاهده در قسمت‌های دیده شده</string>
     <string name="pref_category_player_orientation">جهت</string>
     <string name="rotation_reverse_landscape">دورنما برعکس</string>
     <string name="rotation_sensor_portrait">حسگر پرتره</string>

@@ -12,7 +12,6 @@
     <string name="pref_player_internal">Internal na player</string>
     <string name="pref_player_internal_summary">Progress, mga kontrol, oryentasyon</string>
     <string name="pref_progress_mark_as_seen">Sa anong punto upang markahan ang episode bilang nakita</string>
-    <string name="pref_preserve_watching_position">Panatilihin ang posisyon ng panonood sa mga nakitang episode</string>
     <string name="pref_category_player_orientation">Oryentasyon</string>
     <string name="rotation_video">Video</string>
     <string name="rotation_reverse_landscape">Baliktad na landscape</string>

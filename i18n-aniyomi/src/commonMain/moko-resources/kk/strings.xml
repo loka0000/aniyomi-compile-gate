@@ -11,7 +11,6 @@
     <string name="action_search_player_settings">Ойнатқыш баптауында іздеу</string>
     <string name="pref_player_internal">Қолданба ойнатқышы</string>
     <string name="pref_progress_mark_as_seen">Қай кезде бөлімді көрілген деп есептеу керек</string>
-    <string name="pref_preserve_watching_position">Көрілген бөлімдерде де тоқтаған кезді есте сақтау</string>
     <string name="pref_category_external_player">Сыртқы ойнатқыш</string>
     <string name="pref_general_summary">Қолданба тілі, хабарландырулар</string>
     <string name="theme_sapphire">Жақұт</string>

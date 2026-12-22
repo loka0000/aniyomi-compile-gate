@@ -12,7 +12,6 @@
     <string name="pref_player_internal">Внутрішній програвач</string>
     <string name="pref_player_internal_summary">Прогрес, контроль, орієнтація</string>
     <string name="pref_progress_mark_as_seen">В який момент позначити епізод як переглянутий</string>
-    <string name="pref_preserve_watching_position">Зберігати положення перегляду на переглянутих епізодах</string>
     <string name="pref_category_player_orientation">Орієнтація</string>
     <string name="rotation_video">відео</string>
     <string name="rotation_reverse_landscape">Зворотний ландшафт</string>

@@ -6,7 +6,6 @@
     <string name="pref_library_summary">קטגוריות, עדכון כללי, החלקת פרק</string>
     <string name="pref_library_update_show_tab_badge">הצג מספור של פרקים לצפייה/לקריאה שלא נצפו/נקראו באייקון ה- \"עדכונים\"</string>
     <string name="pref_progress_mark_as_seen">באיזו נקודה לסמן את הפרק כנצפה</string>
-    <string name="pref_preserve_watching_position">שמור על עמדת הצפייה בפרקים שנראו</string>
     <string name="pref_category_player_orientation">אוריינטציה</string>
     <string name="rotation_reverse_landscape">תצוגה הפוכה לרוחב</string>
     <string name="rotation_sensor_portrait">חיישן תצוגת דיוקן</string>

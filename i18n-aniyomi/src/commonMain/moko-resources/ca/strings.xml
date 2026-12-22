@@ -7,7 +7,6 @@
     <string name="pref_library_summary">Categories, actualitzacions globals i lliscament en capítols</string>
     <string name="pref_library_update_show_tab_badge">Mostra el comptador de no llegits a la icona d\'actualitzacions</string>
     <string name="pref_progress_mark_as_seen">Punt on marcar l\'episodi com a vist</string>
-    <string name="pref_preserve_watching_position">Mantindre la posició de visionat als capítols finalitzats</string>
     <string name="pref_category_player_orientation">Orientació</string>
     <string name="rotation_reverse_landscape">Format apaisat invertit</string>
     <string name="rotation_sensor_portrait">Sensor vertical</string>

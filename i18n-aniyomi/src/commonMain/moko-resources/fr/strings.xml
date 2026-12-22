@@ -12,7 +12,6 @@
     <string name="pref_player_internal">Player Interne</string>
     <string name="pref_player_internal_summary">Progrès, controles, orientation</string>
     <string name="pref_progress_mark_as_seen">À quel moment marquer l\'épisode comme vu</string>
-    <string name="pref_preserve_watching_position">Conserver la position de veille sur les épisodes vus</string>
     <string name="pref_category_player_orientation">Orientation</string>
     <string name="rotation_reverse_landscape">Paysage inversé</string>
     <string name="rotation_sensor_portrait">Portrait du capteur</string>

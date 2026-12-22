@@ -12,7 +12,6 @@
     <string name="pref_player_internal">Интерни плејер</string>
     <string name="pref_player_internal_summary">Напредак, контроле, оријентација</string>
     <string name="pref_progress_mark_as_seen">У ком тренутку означити епизоду као виђену</string>
-    <string name="pref_preserve_watching_position">Сачувај позицију гледања на виђеним епизодама</string>
     <string name="pref_category_player_orientation">Оријентација</string>
     <string name="rotation_video">Видео</string>
     <string name="rotation_reverse_landscape">Обрнути пејзаж</string>

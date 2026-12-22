@@ -7,7 +7,6 @@
     <string name="pref_library_summary">카테고리, 전역 업데이트, 회차 스와이프</string>
     <string name="pref_library_update_show_tab_badge">업데이트 아이콘에 읽지 않은 횟수 표시</string>
     <string name="pref_progress_mark_as_seen">에피소드를 본 것으로 표시할 시점</string>
-    <string name="pref_preserve_watching_position">시청한 에피소드의 마지막 위치 기억</string>
     <string name="pref_category_player_orientation">방향</string>
     <string name="rotation_reverse_landscape">가로 반전</string>
     <string name="rotation_sensor_portrait">자동 세로</string>

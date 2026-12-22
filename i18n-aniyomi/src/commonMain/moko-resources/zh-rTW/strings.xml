@@ -8,7 +8,6 @@
     <string name="pref_library_summary">類別、全域更新、章節/劇集滑動</string>
     <string name="pref_library_update_show_tab_badge">在「新刊」導覽圖示上標記未看/未讀章數</string>
     <string name="pref_progress_mark_as_seen">要在何時標記該集為已看</string>
-    <string name="pref_preserve_watching_position">保留已看集數的進度</string>
     <string name="pref_category_player_orientation">方向</string>
     <string name="rotation_reverse_landscape">橫向反轉</string>
     <string name="rotation_sensor_portrait">豎向感測器</string>

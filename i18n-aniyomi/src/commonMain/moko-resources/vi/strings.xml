@@ -8,7 +8,6 @@
     <string name="pref_library_summary">Danh mục, cập nhật toàn bộ, vuốt chương</string>
     <string name="pref_library_update_show_tab_badge">Hiển thị số lượng chưa đọc ở phần biểu tượng Cập nhật</string>
     <string name="pref_progress_mark_as_seen">Thời điểm tính để đánh dấu tập đã xem</string>
-    <string name="pref_preserve_watching_position">Lưu vị trí đang xem tại tập đã xem</string>
     <string name="pref_category_player_orientation">Hướng</string>
     <string name="rotation_reverse_landscape">Màn hình ngang (ngược)</string>
     <string name="rotation_sensor_portrait">Cảm biến màn hình dọc</string>

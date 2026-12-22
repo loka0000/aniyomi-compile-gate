@@ -12,7 +12,6 @@
     <string name="pref_player_internal">Reproductor interno</string>
     <string name="pref_player_internal_summary">Progreso, controles, orientación</string>
     <string name="pref_progress_mark_as_seen">A qué punto marcar el episodio como visto</string>
-    <string name="pref_preserve_watching_position">Obtener la posición de reproducción en los episodios vistos</string>
     <string name="pref_category_player_orientation">Orientación</string>
     <string name="rotation_video">Video</string>
     <string name="rotation_reverse_landscape">Paisaje invertido</string>

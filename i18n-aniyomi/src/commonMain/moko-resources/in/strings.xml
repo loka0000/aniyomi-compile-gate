@@ -12,7 +12,6 @@
     <string name="pref_player_internal">Pemutar internal</string>
     <string name="pref_player_internal_summary">Kemajuan, kontrol, orientasi</string>
     <string name="pref_progress_mark_as_seen">kapan menandai episode telah dilihat</string>
-    <string name="pref_preserve_watching_position">Posisi menonton episode terlihat</string>
     <string name="pref_category_player_orientation">Orientasi/arah</string>
     <string name="rotation_video">Video</string>
     <string name="rotation_reverse_landscape">Lanskap terbalik</string>

@@ -12,7 +12,6 @@
     <string name="pref_player_internal">内置播放器</string>
     <string name="pref_player_internal_summary">进度条、控制器、屏幕方向</string>
     <string name="pref_progress_mark_as_seen">在观看进度为多少时将剧集标记为已看</string>
-    <string name="pref_preserve_watching_position">记住已看剧集的上次观看位置</string>
     <string name="pref_category_player_orientation">播放器方向</string>
     <string name="rotation_video">视频</string>
     <string name="rotation_reverse_landscape">翻转横屏</string>

@@ -8,7 +8,6 @@
     <string name="pref_library_summary">Categorias, atualização global, trocar de capítulo</string>
     <string name="pref_library_update_show_tab_badge">Mostrar número de capítulos não lidos no ícone de Atualizações</string>
     <string name="pref_progress_mark_as_seen">Em que ponto marcar o episódio como visto</string>
-    <string name="pref_preserve_watching_position">Lembrar a posição de reprodução nos episódios vistos</string>
     <string name="pref_category_player_orientation">Orientação</string>
     <string name="rotation_reverse_landscape">Paisagem reversa</string>
     <string name="rotation_sensor_portrait">Retrato (Sensor)</string>

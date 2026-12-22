@@ -8,7 +8,6 @@
     <string name="pref_library_summary">Kategorie, aktualizacja globalna, przesunięcie rozdziału</string>
     <string name="pref_library_update_show_tab_badge">Pokaż wskaźnik nieprzeczytanych na ikonie Aktualizacje</string>
     <string name="pref_progress_mark_as_seen">W jakim momencie oznaczyć odcinek jako obejrzany</string>
-    <string name="pref_preserve_watching_position">Zachowaj postęp oglądania na obejrzanych odcinkach</string>
     <string name="pref_category_player_orientation">Orientacja odtwarzacza</string>
     <string name="rotation_reverse_landscape">Odwrotny tryb krajobrazowy</string>
     <string name="rotation_sensor_portrait">Sensor portret</string>

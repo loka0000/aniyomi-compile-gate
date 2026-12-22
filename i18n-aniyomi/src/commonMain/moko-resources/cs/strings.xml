@@ -11,7 +11,6 @@
     <string name="action_search_player_settings">Hledat v nastavení přehrávače</string>
     <string name="pref_player_internal">Vnitřní přehrávač</string>
     <string name="pref_progress_mark_as_seen">Od jakého okamžiku označovat epizodu jako viděnou</string>
-    <string name="pref_preserve_watching_position">Zachovat pozici přehrávání u zhlédnutých epizod</string>
     <string name="pref_category_player_orientation">Orientace</string>
     <string name="rotation_reverse_landscape">Obrácená rotace na šířku</string>
     <string name="rotation_sensor_portrait">Snímek na výšku</string>

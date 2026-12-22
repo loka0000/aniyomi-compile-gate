@@ -12,7 +12,6 @@
     <string name="pref_player_internal">Player interno</string>
     <string name="pref_player_internal_summary">Progresso, controlli, orientamento</string>
     <string name="pref_progress_mark_as_seen">L\'episodio viene considerato come visto al seguente livello di progressione</string>
-    <string name="pref_preserve_watching_position">Mantieni la posizione di visualizzazione sugli episodi visti</string>
     <string name="pref_category_player_orientation">Orientamento</string>
     <string name="rotation_video">Video</string>
     <string name="rotation_reverse_landscape">Orizzontale inverso</string>

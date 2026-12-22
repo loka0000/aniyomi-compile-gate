@@ -12,7 +12,6 @@
     <string name="pref_player_internal">অভ্যন্তৰীণ প্লেয়াৰ</string>
     <string name="pref_player_internal_summary">অগ্ৰগতি, নিয়ন্ত্ৰণ, দিশ</string>
     <string name="pref_progress_mark_as_seen">পৰ্বটো কেতিয়া দেখা বুলি চিহ্নিত কৰিব</string>
-    <string name="pref_preserve_watching_position">দেখা পৰ্বসমূহৰ চাওঁতাৰ অৱস্থান সাঁচি ৰাখক</string>
     <string name="pref_category_player_orientation">দিশ</string>
     <string name="rotation_video">ভিডিঅ’</string>
     <string name="rotation_reverse_landscape">উলোট লেণ্ডস্কেপ</string>

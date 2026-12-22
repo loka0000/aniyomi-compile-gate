@@ -12,7 +12,6 @@
     <string name="pref_player_internal">உள் வீரர்</string>
     <string name="pref_player_internal_summary">முன்னேற்றம், கட்டுப்பாடுகள், நோக்குநிலை</string>
     <string name="pref_progress_mark_as_seen">எபிசோடைக் காண எந்த கட்டத்தில்</string>
-    <string name="pref_preserve_watching_position">பார்த்த அத்தியாயங்களில் வாட்ச் நிலையைப் பாதுகாக்கவும்</string>
     <string name="pref_category_player_orientation">நோக்குநிலை</string>
     <string name="rotation_reverse_landscape">தலைகீழ் நிலப்பரப்பு</string>
     <string name="rotation_sensor_portrait">சென்சார் உருவப்படம்</string>

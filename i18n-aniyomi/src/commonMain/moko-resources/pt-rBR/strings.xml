@@ -12,7 +12,6 @@
     <string name="pref_player_internal">Player interno</string>
     <string name="pref_player_internal_summary">Progresso, controles, orientação</string>
     <string name="pref_progress_mark_as_seen">Em que ponto marcar o episódio como visto</string>
-    <string name="pref_preserve_watching_position">Lembrar a posição de reprodução nos episódios vistos</string>
     <string name="pref_category_player_orientation">Orientação</string>
     <string name="rotation_video">Vídeo</string>
     <string name="rotation_reverse_landscape">Paisagem reversa</string>

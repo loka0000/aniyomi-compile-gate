@@ -12,7 +12,6 @@
     <string name="pref_player_internal">Interner Videoplayer</string>
     <string name="pref_player_internal_summary">Videofortschritt, Steuerung, Geräteausrichtung</string>
     <string name="pref_progress_mark_as_seen">Ab welchem Zeitpunkt die Folge als gesehen markieren</string>
-    <string name="pref_preserve_watching_position">Wiedergabeposition bei gesehenen Folgen erhalten</string>
     <string name="pref_category_player_orientation">Orientierung</string>
     <string name="rotation_reverse_landscape">Umgekehrtes Querformat</string>
     <string name="rotation_sensor_portrait">Sensor-Hochformat</string>

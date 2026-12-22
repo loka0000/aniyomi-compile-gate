@@ -12,7 +12,6 @@
     <string name="pref_player_internal">Dahili oynatıcı</string>
     <string name="pref_player_internal_summary">İlerleme, kontroller, yönlendirme</string>
     <string name="pref_progress_mark_as_seen">Bölüm hangi noktada izlendi olarak işaretlenmeli</string>
-    <string name="pref_preserve_watching_position">İzlenen bölümlerde izleme konumunu koru</string>
     <string name="pref_category_player_orientation">Yön</string>
     <string name="rotation_video">Video</string>
     <string name="rotation_reverse_landscape">Ters manzara</string>

@@ -12,7 +12,6 @@
     <string name="pref_player_internal">Interni player</string>
     <string name="pref_player_internal_summary">Napredak, kontrole, položaj</string>
     <string name="pref_progress_mark_as_seen">U kojem trenutku označiti epizodu kao pogledanu</string>
-    <string name="pref_preserve_watching_position">Zadrži poziciju gledanja za pogledane epizode</string>
     <string name="pref_category_player_orientation">Položaj</string>
     <string name="rotation_video">Video</string>
     <string name="rotation_reverse_landscape">Preokreni ležeći format</string>
