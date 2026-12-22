@@ -835,6 +835,14 @@ object CastController : SessionManagerListener<CastSession> {
         if (dlna != null) {
             endDlna(dlna)
         }
+        // Whatever the bar is showing goes with the cast, even when no session is left to end: a bar
+        // with nothing behind it could not be cleared at all, because only endDlna and the end of a
+        // Google session ever cleared it.
+        CastStatusHolder.state.value = null
+        CastStatusHolder.connecting.value = null
+        item = null
+        queue = null
+        castFromPlayer = false
         val context = appContext ?: return
         // The other side is ended as well. The app keeps one target, but a session that was left
         // over from before that rule must not stay connected with no bar to control it - which is
@@ -1122,7 +1130,12 @@ object CastController : SessionManagerListener<CastSession> {
         stopGoogleRelay()
         dlnaJob?.cancel()
         dlnaJob = null
-        dlnaSession?.close()
+        // The set that is being replaced is ended the way the bar's X ends it: the session, the item,
+        // the queue and the bar all go, and the set is told to stop. Closing the session alone left
+        // a bar showing the old episode with no session behind it - play, pause, seek and volume all
+        // fell through to the absent Google path, the scrubber still moved, and the X could not
+        // clear it because nothing that clears the state ever ran.
+        dlnaSession?.let { endDlna(it) }
         dlnaSession = null
 
         val session = DlnaSession(context, device, Injekt.get<NetworkHelper>().client)
