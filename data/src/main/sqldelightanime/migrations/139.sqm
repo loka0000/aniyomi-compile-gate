@@ -29,6 +29,15 @@ WHERE total_seconds > 0
 -- still in seconds, so the position is past the length. Only the length is brought up, and the two
 -- agree again. It cannot also match the statement above - that one wants a position inside its
 -- length - so no row is ever multiplied twice.
+--
+-- This shape is also what a row of seconds looks like when its length is stale and shorter than the
+-- position, and the two cannot be told apart: 1200 against 600 is a mixed row twenty minutes in
+-- against a ten minute episode, or a seconds row whose length was corrected down after he stopped.
+-- The mixed one is the one that can be produced - a cast writes the position in milliseconds and
+-- leaves the length alone when the television never reported one - and it is the one that costs
+-- more if it is guessed wrong: multiplied, its position lands past the end of the episode and the
+-- row reads as watched. Left as it is, the other shape resumes at about a second into the episode,
+-- which costs him a seek and nothing else. So the length alone is brought up here.
 UPDATE episodes
 SET total_seconds = total_seconds * 1000
 WHERE total_seconds > 0
