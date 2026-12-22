@@ -197,9 +197,14 @@ class AnimeDownloader(
         // gate leave the bytes good, so those are pauses; losing the network used to turn every row
         // red, which reads as "these files are broken". A stop the downloader gave up on is an
         // error, because resuming would fail the same way and the row has to say so.
-        queueState.value
+        val paused = queueState.value
             .filter { it.status == AnimeDownload.State.DOWNLOADING }
-            .forEach { it.status = if (failed) AnimeDownload.State.ERROR else AnimeDownload.State.PAUSED }
+            .onEach { it.status = if (failed) AnimeDownload.State.ERROR else AnimeDownload.State.PAUSED }
+            .filter { it.status == AnimeDownload.State.PAUSED }
+        // Written down where the rows are, the same way a pause from the row itself is: a stop that
+        // only lived in memory came back queued after a restart while the page still offered
+        // "resume all", and the next start - including the one when the player closes - ran it.
+        if (paused.isNotEmpty()) store.update(paused)
 
         if (reason != null) {
             notifier.onWarning(reason)
