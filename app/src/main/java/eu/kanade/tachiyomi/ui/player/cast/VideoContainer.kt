@@ -11,7 +11,8 @@ import java.io.InputStream
  * The name cannot decide what a TV can decode. `AnimeDownloader`'s plain-file road copies the
  * source's bytes across and now names the file after the container it sniffed, but every download
  * made before that is a ".mkv" holding whatever the source served - an MP4 with MP4 bytes under a
- * Matroska name. The first bytes of the file name the container, so they decide, and the name is kept
+ * Matroska name - and the external-downloader road still asks another app for a ".mkv" whatever it
+ * ends up writing. The first bytes of the file name the container, so they decide, and the name is kept
  * only as the fallback for a file whose bytes say nothing.
  *
  * Reading stops after [HEADER_BYTES], and one answer per address is kept, so a file is opened once

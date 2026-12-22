@@ -1141,6 +1141,11 @@ class AnimeDownloader(
     /**
      * Returns the observable which downloads the video with an external downloader.
      *
+     * This is the one road whose file is not named after its container: the bytes are written by
+     * another app, into the name it is given, and what is in them is only known once it has landed -
+     * so the name here stays ".mkv" whatever the source serves, unlike `storeInDownloadDir`, which
+     * sniffs the container and names the file for it.
+     *
      * @param video the video to download.
      * @param source the source of the video.
      * @param tmpDir the temporary directory of the download.
