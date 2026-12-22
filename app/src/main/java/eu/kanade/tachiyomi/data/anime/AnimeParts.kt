@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.anime
 
 import eu.kanade.tachiyomi.data.track.seasonInTitle
 import eu.kanade.tachiyomi.network.NetworkHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -489,8 +490,11 @@ object AnimeParts {
         block: suspend () -> T,
     ): T? =
         runCatching { block() }
-            .onFailure { logcat(LogPriority.DEBUG, it) { "parts: $label" } }
-            .onFailure { failures.add(label) }
+            .onFailure { error ->
+                if (error is CancellationException) throw error
+                logcat(LogPriority.DEBUG, error) { "parts: $label" }
+                failures.add(label)
+            }
             .getOrNull()
 
     /**
@@ -514,7 +518,12 @@ object AnimeParts {
                         // then reported the tracker as having no parts at all - so one flaky sequel
                         // cost every part line of a long series.
                         runCatching { read(id) }
-                            .onFailure { logcat(LogPriority.DEBUG, it) { "parts: neighbour $id" } }
+                            .onFailure { error ->
+                                // A cancelled read is not a failed entry: it has to stop the walk,
+                                // and swallowing it kept walking a chain nobody is waiting for.
+                                if (error is CancellationException) throw error
+                                logcat(LogPriority.DEBUG, error) { "parts: neighbour $id" }
+                            }
                     }
                 }.awaitAll()
                 results.mapIndexed { index, result ->
