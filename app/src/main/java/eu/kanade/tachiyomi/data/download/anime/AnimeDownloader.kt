@@ -245,6 +245,23 @@ class AnimeDownloader(
         queueRevision.update { it + 1 }
     }
 
+    /**
+     * Puts downloads the downloader gave up on back in the queue.
+     *
+     * A row in ERROR is not a pause: start() skips it on purpose, pause and resume do not touch it,
+     * and the row's own button is hidden for it - so an episode that failed once could only be tried
+     * again by finding it on its series page. What was already fetched stays on disk; the transfer
+     * starts again from there.
+     */
+    fun retry(downloads: List<AnimeDownload>) {
+        val failed = downloads.filter { it.status == AnimeDownload.State.ERROR }
+        if (failed.isEmpty()) return
+        failed.forEach { it.status = AnimeDownload.State.QUEUE }
+        // Written down as queued, or the row comes back in ERROR the next time the app starts.
+        store.update(failed)
+        if (isRunning) queueRevision.update { it + 1 } else start()
+    }
+
     /** Carries on with downloads that were paused by hand, from what is already on disk. */
     fun resume(downloads: List<AnimeDownload>) {
         val resumed = downloads.filter { it.status == AnimeDownload.State.PAUSED }

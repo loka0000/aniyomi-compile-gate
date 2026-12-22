@@ -36,10 +36,12 @@ class AnimeDownloadHolder(private val view: View, val adapter: AnimeDownloadAdap
         // stays a row either way. Everything in the queue is stopped from the downloads page
         // itself, so the two are never the same press.
         binding.pauseResume.setOnClickListener {
-            if (download.status == AnimeDownload.State.PAUSED) {
-                adapter.downloadItemListener.onResumeClick(download)
-            } else {
-                adapter.downloadItemListener.onStopClick(download)
+            when (download.status) {
+                AnimeDownload.State.PAUSED -> adapter.downloadItemListener.onResumeClick(download)
+                // A row the downloader gave up on has nothing to pause and nothing to resume: its
+                // button tries the download again, from what it already fetched.
+                AnimeDownload.State.ERROR -> adapter.downloadItemListener.onRetryClick(download)
+                else -> adapter.downloadItemListener.onStopClick(download)
             }
         }
     }
@@ -104,12 +106,15 @@ class AnimeDownloadHolder(private val view: View, val adapter: AnimeDownloadAdap
         }
         binding.downloadStatsText.text = downloadStatsText()
 
-        // Pausing is offered for what is queued or transferring, and starting again for what he
-        // paused: the button says which of the two it will do.
+        // Pausing is offered for what is queued or transferring, starting again for what he paused,
+        // and trying again for what the downloader gave up on: the button says which of the three it
+        // will do. An error row used to have no button at all, so a download that failed once could
+        // only be retried from its series page.
         val running = download.status == AnimeDownload.State.DOWNLOADING ||
             download.status == AnimeDownload.State.QUEUE
         val paused = download.status == AnimeDownload.State.PAUSED
-        binding.pauseResume.visibility = if (running || paused) View.VISIBLE else View.GONE
+        val failed = download.status == AnimeDownload.State.ERROR
+        binding.pauseResume.visibility = if (running || paused || failed) View.VISIBLE else View.GONE
         if (running) {
             binding.pauseResume.setImageResource(R.drawable.ic_pause_24dp)
             binding.pauseResume.contentDescription = view.context.stringResource(
@@ -119,6 +124,11 @@ class AnimeDownloadHolder(private val view: View, val adapter: AnimeDownloadAdap
             binding.pauseResume.setImageResource(R.drawable.ic_play_arrow_24dp)
             binding.pauseResume.contentDescription = view.context.stringResource(
                 AYMR.strings.download_resume,
+            )
+        } else if (failed) {
+            binding.pauseResume.setImageResource(R.drawable.ic_refresh_24dp)
+            binding.pauseResume.contentDescription = view.context.stringResource(
+                MR.strings.action_retry,
             )
         }
     }

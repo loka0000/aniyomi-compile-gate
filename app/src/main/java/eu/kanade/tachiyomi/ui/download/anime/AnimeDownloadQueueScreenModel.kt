@@ -100,6 +100,12 @@ class AnimeDownloadQueueScreenModel(
             adapter?.notifyDataSetChanged()
         }
 
+        /** Tries again one download the downloader gave up on, from what it already fetched. */
+        override fun onRetryClick(download: AnimeDownload) {
+            downloadManager.retryDownloads(listOf(download))
+            adapter?.notifyDataSetChanged()
+        }
+
         /** The page's own button: stop every download in the queue, keeping what was fetched. */
         fun stopAll() {
             downloadManager.pauseDownloads()

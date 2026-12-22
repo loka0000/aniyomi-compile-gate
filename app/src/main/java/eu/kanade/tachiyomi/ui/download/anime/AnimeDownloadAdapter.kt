@@ -29,5 +29,8 @@ class AnimeDownloadAdapter(val downloadItemListener: DownloadItemListener) : Fle
 
         /** Called when the resume button of a paused download is pressed. */
         fun onResumeClick(download: eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload)
+
+        /** Called when the retry button of a download the downloader gave up on is pressed. */
+        fun onRetryClick(download: eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload)
     }
 }

@@ -320,6 +320,11 @@ class AnimeDownloadManager(
         downloader.resume(downloads)
     }
 
+    /** Tries a download the downloader gave up on again, from what is already on disk. */
+    fun retryDownloads(downloads: List<AnimeDownload>) {
+        downloader.retry(downloads)
+    }
+
     /**
      * Deletes the directories of a list of downloaded episodes.
      *
