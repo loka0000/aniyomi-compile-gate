@@ -506,7 +506,12 @@ object CastController : SessionManagerListener<CastSession> {
         // serves to itself - an episode being watched as it downloads - is served the same way: the
         // receiver was handed 127.0.0.1 and asked its own loopback, so it played nothing at all.
         val url = when {
-            CastStreams.isLoopback(newItem.video.videoUrl) ->
+            // A link this phone serves to itself, or one the source only hands out with headers on
+            // the request: the receiver cannot ask with those headers - it fetches the link itself
+            // and gets a refusal the phone never sees - so the bytes come through the relay, which
+            // asks the source the way the player does. The header values never leave the phone.
+            CastStreams.isLoopback(newItem.video.videoUrl) ||
+                (newItem.video.videoUrl.startsWith("http") && newItem.video.headers.size() > 0) ->
                 relayedOwnUrl(context, newItem.video.videoUrl, newItem.video.headers)
                     ?: return refuse(relayRefusal ?: CastRefusal(CastRefusal.Reason.RELAY_FAILED))
             newItem.video.videoUrl.startsWith("http") -> newItem.video.videoUrl
@@ -1164,7 +1169,14 @@ object CastController : SessionManagerListener<CastSession> {
         }
         val relay = googleRelay
             ?: DlnaRelay(context.applicationContext, Injekt.get<NetworkHelper>().client).also { googleRelay = it }
-        val published = relay.publishOwn(url, headers)
+        // A loopback link is the player's own and is published without the internet-only gate; a
+        // source link keeps that gate, so a playlist from a hostile source still cannot reach this
+        // phone's services through the relay.
+        val published = if (CastStreams.isLoopback(url)) {
+            relay.publishOwn(url, headers)
+        } else {
+            relay.publish(url, headers)
+        }
         relayRefusal = if (published == null) CastRefusal(CastRefusal.Reason.RELAY_FAILED) else null
         return published
     }
