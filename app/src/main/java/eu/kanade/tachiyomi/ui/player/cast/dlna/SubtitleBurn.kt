@@ -72,6 +72,16 @@ object SubtitleBurn {
 
     private val running = AtomicBoolean(false)
 
+    /** Which burn holds the flag, so a finished one cannot release a later one's. */
+    private val burnCount = AtomicLong(0L)
+
+    @Volatile
+    private var holderId = 0L
+
+    private fun releaseRunning(id: Long) {
+        if (holderId == id) running.set(false)
+    }
+
     /** Where a burned copy lives between casts. */
     private fun dir(context: Context): File = File(context.filesDir, DIR).apply { mkdirs() }
 
@@ -122,6 +132,11 @@ object SubtitleBurn {
         // One burn at a time: a second one on a phone that is already encoding is what makes both
         // of them useless.
         if (!running.compareAndSet(false, true)) return@withContext null
+        // The flag belongs to this burn: the completion callback runs on ffmpeg's own thread and can
+        // land after this one returned and the next one started, and it used to release that one's
+        // flag. A burn only ever releases the flag it took.
+        val burnId = burnCount.incrementAndGet()
+        holderId = burnId
         // The running burn, so a cast that ends can stop it: the flag below only stops the waiting.
         var burnSessionId: Long? = null
         val target = File(dir(context), "${key(subtitle, level)}.mp4")
@@ -178,7 +193,7 @@ object SubtitleBurn {
                         logcat(LogPriority.WARN) { "cast subtitles: the burn failed (${session.returnCode?.value})" }
                         runCatching { partial.delete() }
                     }
-                    running.set(false)
+                    releaseRunning(burnId)
                 },
                 null,
             ) { statistics ->
@@ -201,7 +216,7 @@ object SubtitleBurn {
             }
             if (running.get()) {
                 FFmpegKit.cancel(session.sessionId)
-                running.set(false)
+                releaseRunning(burnId)
                 runCatching { partial.delete() }
                 return@withContext null
             }
@@ -213,7 +228,7 @@ object SubtitleBurn {
             // start beside it. The session is cancelled here the same way the timeout path does.
             runCatching { burnSessionId?.let { FFmpegKit.cancel(it) } }
             logcat(LogPriority.WARN, e) { "cast subtitles: the burn could not run" }
-            running.set(false)
+            releaseRunning(burnId)
             runCatching { partial.delete() }
             null
         } finally {
@@ -222,7 +237,7 @@ object SubtitleBurn {
             // input - a content:// download ffmpeg cannot tokenize, the case this feature is most
             // useful for - turned every later burn in the process into an immediate null, silently,
             // until the app was killed.
-            running.set(false)
+            releaseRunning(burnId)
         }
     }
 
