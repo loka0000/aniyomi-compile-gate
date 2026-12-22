@@ -74,6 +74,12 @@ data class CastItem(
     val episodeNumber: Double,
     val video: Video,
     val positionMs: Long,
+    /**
+     * How long the episode is, in milliseconds, as the phone knows it. A Chromecast reports a length
+     * of its own for a file, but a live playlist - which is what this app usually hands it - has
+     * none, so the bar was left at 0:00 with no scrubber and no end of the episode to act on.
+     */
+    val durationMs: Long = 0L,
 )
 
 /**
@@ -469,6 +475,9 @@ object CastController : SessionManagerListener<CastSession> {
         val mediaInfo = MediaInfo.Builder(url)
             .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
             .setContentType(contentType)
+            // Told what the episode's length is, so the receiver's own status carries one even when
+            // the stream it is given does not.
+            .apply { if (newItem.durationMs > 0L) setStreamDuration(newItem.durationMs) }
             .setMetadata(metadata)
             .apply { if (tracks.isNotEmpty()) setMediaTracks(tracks) }
             .build()
@@ -928,7 +937,10 @@ object CastController : SessionManagerListener<CastSession> {
         val client = session.remoteMediaClient ?: return
         val status = client.mediaStatus ?: return
         val current = item ?: return
-        val duration = status.mediaInfo?.streamDuration ?: 0L
+        // The receiver's own length when it has one, and the length the phone knows otherwise: a
+        // live playlist carries none, and 0:00 took the scrubber, the end-of-episode and the watched
+        // mark with it.
+        val duration = status.mediaInfo?.streamDuration?.takeIf { it > 0L } ?: current.durationMs
 
         CastStatusHolder.state.value = CastStatus(
             deviceName = session.castDevice?.friendlyName.orEmpty(),
@@ -1500,6 +1512,7 @@ class EpisodeCastQueue(
             // One position for the phone and the TV: an episode already started on either of them
             // carries on from where it reached. The saved position is already in milliseconds.
             positionMs = next.lastSecondSeen,
+            durationMs = next.totalSeconds,
         )
     }
     override suspend fun previous(current: CastItem): CastItem? = withContext(Dispatchers.IO) {
@@ -1518,6 +1531,7 @@ class EpisodeCastQueue(
             episodeNumber = previous.episodeNumber,
             video = video,
             positionMs = previous.lastSecondSeen,
+            durationMs = previous.totalSeconds,
         )
     }
 

@@ -157,6 +157,9 @@ fun EpisodeServersSheet(
         // carries on from where it reached. The saved position is already in milliseconds, the unit
         // the player writes and the cast bar reads, so it is handed over as it is.
         positionMs = episode.lastSecondSeen,
+        // The length the bar shows and the end of the episode are read from this: a receiver gives
+        // its own for a file and none at all for a live playlist.
+        durationMs = episode.totalSeconds,
     )
 
     fun sendToTv(video: Video) {

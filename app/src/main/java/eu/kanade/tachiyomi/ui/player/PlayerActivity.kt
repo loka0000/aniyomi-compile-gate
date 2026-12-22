@@ -169,6 +169,9 @@ class PlayerActivity : BaseActivity() {
                 // The player counts seconds and the cast controller counts milliseconds: sending
                 // seconds made the TV start at a fraction of a second instead of the real position.
                 positionMs = (viewModel.pos.value * 1000L).toLong(),
+                // What the player knows the episode to be, so the bar and the end of the episode
+                // have a length even when the TV is given a stream that carries none.
+                durationMs = (viewModel.duration.value * 1000L).toLong(),
             )
         }
 
@@ -218,6 +221,7 @@ class PlayerActivity : BaseActivity() {
                 episodeNumber = episode.episodeNumber,
                 video = video,
                 positionMs = episode.lastSecondSeen,
+                durationMs = episode.totalSeconds,
             )
         }
 
@@ -240,6 +244,7 @@ class PlayerActivity : BaseActivity() {
                 episodeNumber = episode.episodeNumber,
                 video = video,
                 positionMs = episode.lastSecondSeen,
+                durationMs = episode.totalSeconds,
             )
         }
 
