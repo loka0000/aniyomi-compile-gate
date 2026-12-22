@@ -139,13 +139,24 @@ object EpisodeFrameCache {
     /** Frames known to be on disk, so showing one costs no stat per composition. */
     private val known: MutableSet<Long> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
 
+    /** When each frame was last touched, so the touch costs no stat either. */
+    private val touched: MutableMap<Long, Long> = ConcurrentHashMap()
+
+    /** Episodes known to have given no frame recently, so their rows cost no stat at all. */
+    private val askedNow: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+
     /** Marks an episode that was asked for and gave no frame, so the next start does not ask again. */
     private fun noneFileFor(context: Context, episodeId: Long): File = File(dir(context), "$episodeId.none")
 
     private fun askedRecently(context: Context, episodeId: Long): Boolean {
+        // Once it is known, it is known for the life of the process: the marker is only fresh for a
+        // week, and a row was paying a stat and a mtime for it on every composition.
+        if (episodeId in askedNow) return true
         val marker = noneFileFor(context, episodeId)
         if (!marker.exists()) return false
-        return System.currentTimeMillis() - marker.lastModified() < RETRY_MS
+        if (System.currentTimeMillis() - marker.lastModified() >= RETRY_MS) return false
+        askedNow.add(episodeId)
+        return true
     }
 
     /** The frame already made for this episode, as a link the image loader can read. */
@@ -157,12 +168,18 @@ object EpisodeFrameCache {
         if (episodeId !in known) {
             if (file.length() <= 0L) return null
             known.add(episodeId)
+            // Its timestamp comes with the stat that proved it is there, so the touch below needs no
+            // stat of its own.
+            touched[episodeId] = file.lastModified()
         }
         // The touch only feeds the cache's own pruning, and it was a stat and a write on the main
-        // thread for every row on every composition. Once an hour is plenty for a timestamp that
-        // decides what to delete days from now.
+        // thread for every row on every composition - and again on every row the moment a frame
+        // landed anywhere and the list recomposed. Once an hour is plenty for a timestamp that
+        // decides what to delete days from now, and the last touch is remembered here instead.
         val now = System.currentTimeMillis()
-        if (now - file.lastModified() > TOUCH_INTERVAL_MS) {
+        val last = touched[episodeId] ?: 0L
+        if (now - last > TOUCH_INTERVAL_MS) {
+            touched[episodeId] = now
             runCatching { file.setLastModified(now) }
         }
         return Uri.fromFile(file).toString()
@@ -272,6 +289,7 @@ object EpisodeFrameCache {
             // Written once, when the episode is given up on, so the next start reads it instead of
             // paying for the same segments again.
             runCatching { noneFileFor(context, episodeId).writeText("") }
+            askedNow.add(episodeId)
         }
     }
 
@@ -556,6 +574,8 @@ object EpisodeFrameCache {
                     file.delete()
                     // Whatever it removed is no longer known to be there, so the next look stats.
                     known.clear()
+                    touched.clear()
+                    askedNow.clear()
                 } else {
                     kept += file.length()
                 }
