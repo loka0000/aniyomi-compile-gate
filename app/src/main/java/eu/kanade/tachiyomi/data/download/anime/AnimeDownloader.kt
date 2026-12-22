@@ -1257,7 +1257,14 @@ class AnimeDownloader(
         download: AnimeDownload,
         tmpDir: UniFile,
     ): Boolean {
-        val downloadedVideo = tmpDir.listFiles().orEmpty().filterNot { it.extension == "tmp" }
+        // Only the video counts. The quality marker and the Arabic subtitle are written beside it,
+        // and a folder that kept them after a rename that did not happen used to fail this test for
+        // ever - the episode could never be finished, with the bytes still on disk.
+        val downloadedVideo = tmpDir.listFiles().orEmpty().filterNot { file ->
+            file.extension == "tmp" ||
+                file.name == DOWNLOADED_QUALITY_FILE ||
+                file.name.orEmpty().endsWith(".srt")
+        }
         return downloadedVideo.size == 1
     }
 
