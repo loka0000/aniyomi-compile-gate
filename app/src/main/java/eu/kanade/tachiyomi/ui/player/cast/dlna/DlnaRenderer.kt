@@ -41,6 +41,19 @@ class DlnaRenderer(private val device: DlnaDevice, private val client: OkHttpCli
     var lastError: String? = null
         private set
 
+    /**
+     * The set's own description of its RenderingControl service, read once.
+     *
+     * It was fetched over HTTP on every volume read, and the bar reads the volume every four seconds
+     * while it is open, so a cast made one description request after another for as long as it ran.
+     * The description of a set does not change during a cast. A failed read is not kept, so a set
+     * that did not answer once is asked again rather than being written off.
+     */
+    private var scpd: String? = null
+
+    /** The volume range the description gave, once it has been read out of it. */
+    private var volumeRange: IntRange? = null
+
     val hasVolume: Boolean get() = device.renderingControlControlUrl != null
 
     /** Hands the TV a stream to play, with the title its own screen shows. */
@@ -162,39 +175,46 @@ class DlnaRenderer(private val device: DlnaDevice, private val client: OkHttpCli
      * A set whose floor is above zero cannot be silenced by volume at all, and one whose floor is
      * zero has nothing under it to reach, so the dB buttons are only worth having above zero.
      */
-    private suspend fun volumeFloor(): Int? = withContext(Dispatchers.IO) {
-        val url = device.renderingControlScpdUrl ?: return@withContext null
-        val xml = runCatching {
-            controlClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
-                if (!response.isSuccessful) return@use null
-                response.peekBody(SCPD_BYTES).string()
-            }
-        }.getOrNull()
-        if (xml.isNullOrBlank()) return@withContext null
+    private suspend fun volumeFloor(): Int? {
+        val xml = scpd() ?: return null
         // The state variable is named Volume; VolumeDB is a different one and must not match.
         val block = STATE_VARIABLE.findAll(xml)
             .map { it.groupValues[1] }
             .firstOrNull { it.contains("<name>Volume</name>") }
-            ?: return@withContext null
-        MINIMUM.find(block)?.groupValues?.get(1)?.toIntOrNull()
+            ?: return null
+        return MINIMUM.find(block)?.groupValues?.get(1)?.toIntOrNull()
     }
 
     /** The set's own volume range from its description, or null when it does not state one. */
-    private suspend fun volumeRange(): IntRange? = withContext(Dispatchers.IO) {
-        val url = device.renderingControlScpdUrl ?: return@withContext null
-        val xml = runCatching {
-            controlClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
-                response.body.string()
-            }
-        }.getOrNull()
-        if (xml.isNullOrBlank()) return@withContext null
+    private suspend fun volumeRange(): IntRange? {
+        volumeRange?.let { return it }
+        val xml = scpd() ?: return null
         val block = STATE_VARIABLE.findAll(xml)
             .map { it.groupValues[1] }
             .firstOrNull { it.contains("<name>Volume</name>") }
-            ?: return@withContext null
-        val min = MINIMUM.find(block)?.groupValues?.get(1)?.toIntOrNull() ?: return@withContext null
-        val max = MAXIMUM.find(block)?.groupValues?.get(1)?.toIntOrNull() ?: return@withContext null
-        if (max <= min) null else min..max
+            ?: return null
+        val min = MINIMUM.find(block)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+        val max = MAXIMUM.find(block)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+        if (max <= min) return null
+        val range = min..max
+        volumeRange = range
+        return range
+    }
+
+    /** The set's RenderingControl description, fetched once and kept when it arrives. */
+    private suspend fun scpd(): String? {
+        scpd?.let { return it }
+        val url = device.renderingControlScpdUrl ?: return null
+        val xml = withContext(Dispatchers.IO) {
+            runCatching {
+                controlClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    response.peekBody(SCPD_BYTES).string()
+                }
+            }.getOrNull()
+        }
+        if (!xml.isNullOrBlank()) scpd = xml
+        return xml
     }
 
     /** The range of the dB volume, in 1/256 dB, or null when the set does not implement it. */
