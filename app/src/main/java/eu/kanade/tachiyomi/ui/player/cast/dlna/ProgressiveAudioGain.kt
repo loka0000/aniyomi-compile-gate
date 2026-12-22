@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.PowerManager
 import eu.kanade.tachiyomi.data.cloudflare.AutoCloudflareInterceptor
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.ui.player.engine.PlayerBufferCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -249,7 +250,12 @@ object ProgressiveAudioGain {
     private fun dir(context: Context): File = File(context.filesDir, DIR).apply { mkdirs() }
 
     private fun key(url: String, percent: Int): String {
-        val digest = MessageDigest.getInstance("SHA-1").digest(url.toByteArray())
+        // The address the way the player's own buffer takes it: without the query and without a path
+        // segment that is only a signature. Hashing the link as it stands meant a source that signs
+        // its links gave a different key on every cast, so the copy made last time was never found
+        // and the episode was re-encoded in full every time it was cast.
+        val address = PlayerBufferCache.keyOf(url)
+        val digest = MessageDigest.getInstance("SHA-1").digest(address.toByteArray())
         val hash = digest.joinToString("") { String.format(java.util.Locale.ROOT, "%02x", it) }.take(16)
         return "$hash-$percent"
     }
