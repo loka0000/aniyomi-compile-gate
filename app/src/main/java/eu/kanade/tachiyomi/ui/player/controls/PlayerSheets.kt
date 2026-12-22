@@ -226,7 +226,9 @@ fun PlayerSheets(
         Sheets.Screenshot -> {
             ScreenshotSheet(
                 isLocalSource = isLocalSource,
-                hasSubTracks = subtitles.isNotEmpty(),
+                // The Off row is always there, so «not empty» said every episode had subtitles and
+                // the screenshot sheet always offered the subtitle switch.
+                hasSubTracks = subtitles.any { it.id >= 0 },
                 showSubtitles = showSubtitles,
                 onToggleShowSubtitles = onToggleShowSubtitles,
                 cachePath = cachePath,
