@@ -46,6 +46,9 @@ object DlnaAudioGain {
     /** What [detail] says when the stream is a single file, which no segment of is ever rebuilt. */
     private const val PROGRESSIVE_DETAIL = "progressive stream"
 
+    /** What [detail] says when the segments are not MPEG-TS, which this stage cannot rebuild. */
+    private const val FRAGMENTED_DETAIL = "segments are not mpeg-ts"
+
     /** What the gain stage is doing right now. */
     enum class Mode {
         /** 100%: nothing is touched, the bytes go through as they always did. */
@@ -88,6 +91,17 @@ object DlnaAudioGain {
     private var segmented: Boolean? = null
 
     /**
+     * Whether the segments being relayed are MPEG-TS, the only kind rebuilt here.
+     *
+     * A stream can be segmented and still be fMP4 - the .m4s fragments most sources use now - and
+     * those go through untouched. Read as rebuildable, the mode stayed READY, setQuiet answered
+     * "the phone is doing it", and the bar reported a level that nothing applied: the set stayed
+     * loud and nothing said why.
+     */
+    @Volatile
+    private var transportStream: Boolean = true
+
+    /**
      * Says what the cast is serving, so the level is not looked for where it cannot be.
      *
      * A progressive file is asked for in byte ranges, and a range is a seek: it goes through exactly
@@ -102,6 +116,21 @@ object DlnaAudioGain {
         }
     }
 
+    /**
+     * Says what the playlist of the stream being relayed names.
+     *
+     * Called when a playlist is rewritten, because that is where the segment type is visible. A
+     * stream of fragments this stage cannot rebuild is marked unsupported there and then, so the
+     * level falls to the set's own volume instead of being reported as applied.
+     */
+    fun noteSegments(areTransportStream: Boolean) {
+        transportStream = areTransportStream
+        if (percent < 100 && !areTransportStream) {
+            mode = Mode.UNSUPPORTED
+            detail = FRAGMENTED_DETAIL
+        }
+    }
+
     fun setPercent(value: Int) {
         val level = value.coerceIn(1, 100)
         if (level == percent) return
@@ -109,9 +138,13 @@ object DlnaAudioGain {
         mode = when {
             percent >= 100 -> Mode.OFF
             segmented == false -> Mode.UNSUPPORTED
+            !transportStream -> Mode.UNSUPPORTED
             else -> Mode.READY
         }
-        detail = if (mode == Mode.UNSUPPORTED) PROGRESSIVE_DETAIL else ""
+        detail = when (mode) {
+            Mode.UNSUPPORTED -> if (segmented == false) PROGRESSIVE_DETAIL else FRAGMENTED_DETAIL
+            else -> ""
+        }
     }
 
     fun active(): Boolean = percent < 100
@@ -126,7 +159,7 @@ object DlnaAudioGain {
      * when this segment has to be served untouched.
      */
     fun rebuild(body: ByteArray): ByteArray? {
-        if (!active()) return null
+        if (!active() || !transportStream) return null
         return try {
             val result = doRebuild(body, gain())
             if (result == null) {

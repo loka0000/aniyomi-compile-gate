@@ -374,17 +374,36 @@ class DlnaRelay(
             url.substringBefore('?').lowercase().endsWith(".m3u8")
 
     /** Points every link inside a playlist back at the relay, so segments keep the same headers. */
-    private fun rewrite(text: String, baseUrl: String, headers: Headers?): String = text
-        .lineSequence()
-        .joinToString("\n") { line ->
-            val trimmed = line.trim()
-            if (trimmed.isEmpty() || trimmed.startsWith("#")) {
-                line
-            } else {
-                val absolute = runCatching { URL(URL(baseUrl), trimmed).toString() }.getOrNull()
-                absolute?.let { publish(it, headers) } ?: line
+    private fun rewrite(text: String, baseUrl: String, headers: Headers?): String {
+        var segments = 0
+        var allTransportStream = true
+        val rewritten = text
+            .lineSequence()
+            .joinToString("\n") { line ->
+                val trimmed = line.trim()
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                    line
+                } else {
+                    val absolute = runCatching { URL(URL(baseUrl), trimmed).toString() }.getOrNull()
+                    if (absolute != null) {
+                        // What the playlist names is what the gain stage will be asked to rebuild,
+                        // and only MPEG-TS can be. An fMP4 fragment is a different container, so the
+                        // playlist is read here, where its segments are visible, and the stage is
+                        // told: without this it kept saying it could, and the level was reported as
+                        // applied while every byte went through untouched.
+                        segments += 1
+                        if (!absolute.substringBefore('?').endsWith(".ts", ignoreCase = true)) {
+                            allTransportStream = false
+                        }
+                        publish(absolute, headers)
+                    } else {
+                        line
+                    }
+                }
             }
-        }
+        if (segments > 0) DlnaAudioGain.noteSegments(allTransportStream)
+        return rewritten
+    }
 
     /** Closes the upstream answer when the TV is done with the stream. */
     private class ClosingStream(private val response: OkResponse, stream: InputStream) : FilterInputStream(stream) {
