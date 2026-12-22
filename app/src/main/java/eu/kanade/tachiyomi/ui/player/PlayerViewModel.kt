@@ -1269,10 +1269,19 @@ class PlayerViewModel @JvmOverloads constructor(
         }
     }
 
-    /** Where a track id sits among the file's subtitle tracks, which is what the burn names. */
+    /**
+     * Where a track id sits among the file's own subtitle streams, which is what the burn names.
+     *
+     * The list always begins with the «Off» row, so a track's position in it is one more than its
+     * place among the streams: ffmpeg's `si` is zero-based among the file's subtitle streams.
+     * Counting only the real tracks is what makes the two agree - with the Off row counted, a file
+     * with one subtitle stream burned nothing and a file with two burned the second.
+     */
     private fun subtitleOrdinal(trackId: Int): Int {
-        val position = subtitleTracks.value.indexOfFirst { it.id == trackId }
-        return if (position >= 0) position else trackId
+        val tracks = subtitleTracks.value
+        val position = tracks.indexOfFirst { it.id == trackId }
+        if (position < 0) return trackId
+        return tracks.take(position).count { it.id >= 0 }
     }
 
     fun updateSubtitle(sid: Int, secondarySid: Int) {
