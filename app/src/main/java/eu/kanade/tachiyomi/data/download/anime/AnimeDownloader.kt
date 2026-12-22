@@ -535,7 +535,7 @@ class AnimeDownloader(
         val filename = DiskUtil.buildValidFilename(download.episode.name)
 
         // Try to find the video file
-        val videoFile = tmpDir.listFiles()?.firstOrNull { it.name!!.startsWith("$filename.mkv") }
+        val videoFile = storedFile(tmpDir, filename)
 
         try {
             // If the video is already downloaded, do nothing. Otherwise download from network
@@ -771,6 +771,41 @@ class AnimeDownloader(
         return tmpDir.findFile("$filename.mkv")
     }
 
+    /**
+     * The finished file of [filename], whatever extension it was stored under.
+     *
+     * Downloads made before the extension followed the container are named `.mkv` and are found the
+     * same way, so nothing that already exists on the phone is lost by the change.
+     */
+    private fun storedFile(tmpDir: UniFile, filename: String): UniFile? = tmpDir.listFiles()
+        ?.firstOrNull { file ->
+            val name = file.name.orEmpty()
+            name.startsWith("$filename.") && !name.endsWith(".tmp")
+        }
+
+    /**
+     * The extension of the file in [file], read from its first bytes.
+     *
+     * A copy of the source's own bytes is whatever the source served: an MP4 from most sources, a
+     * transport stream from some, Matroska from a few. Matroska is the fallback because that is what
+     * this app wrote for years, so a file it cannot recognise keeps the name it has always had.
+     */
+    private fun containerExtensionOf(file: File): String = runCatching {
+        val head = ByteArray(12)
+        val read = file.inputStream().use { it.read(head) }
+        when {
+            read >= 12 && String(head, 4, 4, Charsets.US_ASCII) == "ftyp" -> "mp4"
+            read >= 4 &&
+                head[0] == 0x1A.toByte() &&
+                head[1] == 0x45.toByte() &&
+                head[2] == 0xDF.toByte() &&
+                head[3] == 0xA3.toByte() -> "mkv"
+            read >= 1 && head[0] == 0x47.toByte() -> "ts"
+            read >= 4 && String(head, 0, 4, Charsets.US_ASCII) == "RIFF" -> "avi"
+            else -> "mkv"
+        }
+    }.getOrDefault("mkv")
+
     /** Copies a finished partial file into the download folder and gives it its real name. */
     private fun storeInDownloadDir(
         data: File,
@@ -790,12 +825,17 @@ class AnimeDownloader(
             throw e
         }
 
-        if (!temp.renameTo("$filename.mkv")) {
+        // The name follows the file: this road copies the source's own bytes, so what comes out is
+        // whatever the source served - an MP4 in most cases - and calling it .mkv made anything
+        // that trusts the extension (an external player, a file manager, a television given the
+        // file) refuse it. The ffmpeg and HLS roads below really do write Matroska.
+        val extension = containerExtensionOf(data)
+        if (!temp.renameTo("$filename.$extension")) {
             temp.delete()
             throw IOException("Could not finish the download file")
         }
         partials.clear(key)
-        return tmpDir.findFile("$filename.mkv")
+        return storedFile(tmpDir, filename)
             ?: throw IOException("Could not find the download file")
     }
 
@@ -836,7 +876,7 @@ class AnimeDownloader(
             videoFile.delete()
             throw e
         }
-        return tmpDir.findFile("$filename.mkv") ?: videoFile
+        return storedFile(tmpDir, filename) ?: videoFile
     }
 
     private suspend fun torrentDownloadToFile(
@@ -848,7 +888,7 @@ class AnimeDownloader(
         val videoFile = tmpDir.createFile("$filename.tmp")
             ?: throw IOException("Could not create the download file")
         torrentDownload(download, tmpDir, videoFile, filename)
-        return tmpDir.findFile("$filename.mkv") ?: videoFile
+        return storedFile(tmpDir, filename) ?: videoFile
     }
 
     /**
