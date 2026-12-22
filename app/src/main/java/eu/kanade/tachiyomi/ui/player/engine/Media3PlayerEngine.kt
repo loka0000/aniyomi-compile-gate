@@ -678,10 +678,13 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
     }
 
     override fun setVolume(volume: Float) {
-        onPlayerThread {
-            player.volume = volume.coerceIn(0f, 1f)
-            refreshState()
-        }
+        val level = volume.coerceIn(0f, 1f)
+        onPlayerThread { player.volume = level }
+        // What was set is published here; nothing else is re-read. refreshState reads the track
+        // lists, the video size and format, the audio format and the decoder counters, and a slider
+        // drag calls this many times a second - each write recomposed every control that collects
+        // the state. The poller reports anything else that changed.
+        _state.update { it.copy(volume = level) }
     }
 
     override fun selectAudioTrack(trackId: String) {

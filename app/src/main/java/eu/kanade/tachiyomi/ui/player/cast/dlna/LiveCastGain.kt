@@ -79,6 +79,9 @@ object LiveCastGain {
 
     private const val LEAD_SECONDS = LEAD_MS / 1000.0
 
+    /** How long the sound stage is given to name its format before the stream gives up. */
+    private const val FORMAT_TIMEOUT_MS = 15_000L
+
     /** How long the producer sleeps when it is ahead of the lead. */
     private const val PACE_SLEEP_MS = 150L
 
@@ -613,8 +616,15 @@ object LiveCastGain {
 
             // A few frames of sound are run through before the muxer starts, so its own format is
             // known: it is the encoder that decides the sample rate and the profile of the output.
+            // Bounded, not open: a track that yields no samples never gives the encoder an input, so
+            // it never names its format, and this loop would wait for ever. The callers have their
+            // own deadlines, but a stage that cannot finish should say so itself.
+            val formatDeadline = System.currentTimeMillis() + FORMAT_TIMEOUT_MS
             while (true) {
                 if (isStopped()) throw kotlinx.coroutines.CancellationException("the cast was stopped")
+                if (System.currentTimeMillis() > formatDeadline) {
+                    error("the encoder named no format in ${FORMAT_TIMEOUT_MS / 1000}s")
+                }
                 pumpDecoder(extractor)
                 val index = encode.dequeueOutputBuffer(info, CODEC_TIMEOUT_US)
                 if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
