@@ -10,6 +10,8 @@ import tachiyomi.core.common.util.system.logcat
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * The sound a DLNA set cannot turn down.
@@ -42,6 +44,16 @@ object DlnaAudioGain {
      * up and let the caller use the original bytes.
      */
     private const val REBUILD_TIMEOUT_MS = 60_000L
+
+    /**
+     * The longest a segment waits its turn before it is served as it came.
+     *
+     * A prefetching set asks for several segments at once, each on its own thread, and one rebuild
+     * can take up to [REBUILD_TIMEOUT_MS]: waiting for a turn that long is what left the set with
+     * segments that never arrived. A few seconds covers the ordinary case, where the segments come
+     * one after another, and no segment can stall the set.
+     */
+    private const val WAIT_FOR_TURN_MS = 4_000L
 
     /** What [detail] says when the stream is a single file, which no segment of is ever rebuilt. */
     private const val PROGRESSIVE_DETAIL = "progressive stream"
@@ -171,33 +183,39 @@ object DlnaAudioGain {
      */
     fun rebuild(body: ByteArray): ByteArray? {
         if (!active() || !transportStream) return null
-        // One rebuild at a time, and the second request waits for the first rather than being served
-        // as it came. NanoHTTPD answers segment requests on several threads: two rebuilds at once
-        // meant two codec pairs on a phone that usually has one, and `mode`/`detail` written from
-        // both. Serving the second untouched avoided that but made the loudness alternate on a set
-        // that prefetches, which is worse than waiting - the wait is bounded by the rebuild's own
-        // deadline.
-        synchronized(rebuildLock) {
-            return try {
-                val result = doRebuild(body, gain())
-                if (result == null) {
-                    if (mode == Mode.READY) mode = Mode.UNSUPPORTED
-                    if (mode == Mode.REMUX) mode = Mode.FAILED
-                } else {
-                    mode = Mode.REMUX
-                }
-                result
+        // One rebuild at a time. NanoHTTPD answers segment requests on several threads: two rebuilds
+        // at once meant two codec pairs on a phone that usually has one, and `mode`/`detail` written
+        // from both.
+        //
+        // The wait is bounded, and a segment whose turn does not come is served as it came. Waiting
+        // for the whole rebuild put the set's own request thread behind a rebuild of up to a minute,
+        // and a set that prefetches four segments could have three of them queued behind rebuilds
+        // while it waited for a segment that never arrived. One segment at the wrong loudness is a
+        // far smaller harm than a stall.
+        if (!rebuildLock.tryLock(WAIT_FOR_TURN_MS, TimeUnit.MILLISECONDS)) return null
+        try {
+            val result = try {
+                doRebuild(body, gain())
             } catch (t: Throwable) {
                 logcat(LogPriority.ERROR, t) { "cast audio gain" }
                 detail = t.message.orEmpty()
                 mode = Mode.FAILED
-                null
+                return null
             }
+            if (result == null) {
+                if (mode == Mode.READY) mode = Mode.UNSUPPORTED
+                if (mode == Mode.REMUX) mode = Mode.FAILED
+            } else {
+                mode = Mode.REMUX
+            }
+            return result
+        } finally {
+            rebuildLock.unlock()
         }
     }
 
     /** One rebuild at a time: two at once meant two codec pairs and shared state written twice. */
-    private val rebuildLock = Any()
+    private val rebuildLock = ReentrantLock()
 
     // ---------------------------------------------------------------- the rebuild
 
