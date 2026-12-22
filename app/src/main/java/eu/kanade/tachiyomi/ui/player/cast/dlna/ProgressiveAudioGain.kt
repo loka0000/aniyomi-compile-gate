@@ -283,9 +283,6 @@ object ProgressiveAudioGain {
         // The level he just asked for is the one worth the bandwidth: a copy for a level he has
         // moved on from is stopped rather than run beside it.
         jobs.forEach { (otherId, job) -> if (otherId != id) job.cancel() }
-        // Started after it is in the map: a launch starts on IO at once, and a prepare that failed
-        // quickly could remove the entry before this thread put it there - leaving a finished job in
-        // the map, so that link and level was never tried again for the life of the process.
         // Looked up and put in one step: `jobs[id] ?: launch { ... }.also { jobs[id] = it }` let two
         // callers - the bar and the notification service - both see no entry and both prepare the
         // same .part and .building files, so a copy could be written from two HTTP bodies at once.
@@ -407,7 +404,7 @@ object ProgressiveAudioGain {
         var downloadMs = 0L
         try {
             val startedAt = System.currentTimeMillis()
-            if (!local && !download(context, url, headers, source, id)) {
+            if (!local && !download(context, url, headers, source, id, alive)) {
                 detail = "download failed"
                 return@withContext null
             }
@@ -483,7 +480,14 @@ object ProgressiveAudioGain {
      * Pulls the whole file down, which is what both the extractor and the muxer need: neither can
      * index a stream. The first half of the bar is this, the second half is the rebuild.
      */
-    private fun download(context: Context, url: String, headers: Headers?, target: File, id: String): Boolean {
+    private fun download(
+        context: Context,
+        url: String,
+        headers: Headers?,
+        target: File,
+        id: String,
+        alive: () -> Boolean,
+    ): Boolean {
         val request = Request.Builder()
             .url(url)
             .header("Accept-Encoding", "identity")
@@ -503,6 +507,11 @@ object ProgressiveAudioGain {
                         val buffer = ByteArray(COPY_BUFFER)
                         var written = 0L
                         while (true) {
+                            // A level he has moved on from stops pulling bytes at once. This was
+                            // the one long loop in the file with nothing checking the job, so a
+                            // cancelled copy kept the whole episode coming - hundreds of megabytes
+                            // on a 4K file - until the last byte.
+                            if (!alive()) return false
                             val read = input.read(buffer)
                             if (read <= 0) break
                             output.write(buffer, 0, read)
