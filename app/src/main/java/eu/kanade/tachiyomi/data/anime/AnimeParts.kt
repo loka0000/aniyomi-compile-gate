@@ -1715,7 +1715,17 @@ object AnimeParts {
         val start = remoteId ?: api.searchAnime(title).firstOrNull()?.remote_id?.takeIf { it > 0L }
             ?: return emptyList()
         val nodes = LinkedHashMap<Long, Node>()
-        readMal(api, start)?.let { nodes[it.id] = it }
+        // The root of the chain is read under the same net as its neighbours. Outside it, a failure
+        // here escaped to readAnswer and the whole service answer was dropped, or - worse for the
+        // cache - came back empty with partial = false.
+        runCatching { readMal(api, start) }
+            .onFailure { error ->
+                if (error is CancellationException) throw error
+                logcat(LogPriority.DEBUG, error) { "parts: mal entry $start" }
+                failures.add("mal:entry:$start")
+            }
+            .getOrNull()
+            ?.let { nodes[it.id] = it }
         repeat(2) {
             val known = nodes.keys.toSet()
             val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
