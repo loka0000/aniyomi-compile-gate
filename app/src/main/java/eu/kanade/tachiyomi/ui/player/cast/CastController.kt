@@ -1559,8 +1559,14 @@ object CastController : SessionManagerListener<CastSession> {
             advancedEpisodeId = before.advancedEpisodeId
             // And the level: start() resets it to 100 for the new episode, so a refusal that put the
             // old one back left the television at full volume with the bar showing the level he set.
+            // The bar is put back with it: resetCastLevel wrote 100 there before the set was handed
+            // the refused episode, and the poll keeps republishing whatever the state holds.
             if (before.gainPercent < 100) {
-                runCatching { session.setQuiet(before.gainPercent) }
+                val quiet = runCatching { session.setQuiet(before.gainPercent) }.getOrNull()
+                CastStatusHolder.state.value = CastStatusHolder.state.value?.copy(
+                    gainPercent = before.gainPercent,
+                    gainMode = (quiet ?: DlnaSession.Quiet.PHONE).name,
+                )
             }
             if (!basePreferences.incognitoMode().get()) {
                 runCatching { Injekt.get<CastRecord>().save(castRecordOf(before.item)) }
