@@ -593,7 +593,12 @@ class DlnaSession(
         // still being made, and a length would be a promise this phone cannot keep.
         val accepted = renderer.setStream(url, HLS_MIME, currentTitle, null)
         if (!accepted) {
-            logcat(LogPriority.INFO) { "cast gain: the set refused hls, falling back to a copy" }
+            // The set is stopped before it is handed another link, so a set that refuses the
+            // playlist is left stopped with nothing playing: the cast drops off the television while
+            // the app still shows it as casting. Its own link is put back first, and only then does
+            // the copy below get its turn - a set that will not take a playlist often takes a file.
+            logcat(LogPriority.INFO) { "cast gain: the set refused hls, putting its link back" }
+            restoreOriginalLink(position)
             stopLiveGain()
             return LiveSwitch.NOT_STARTED
         }

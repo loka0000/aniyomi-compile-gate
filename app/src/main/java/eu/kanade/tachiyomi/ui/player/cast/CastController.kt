@@ -1040,18 +1040,22 @@ object CastController : SessionManagerListener<CastSession> {
                 val current = item ?: break
                 val state = runCatching { session.transportState() }.getOrNull()
                 val position = runCatching { session.position() }.getOrNull()
-                // A set that has been switched off or left the network stops answering. The cast ends
-                // there, the way it would on Google Cast, instead of polling a TV that is gone.
-                unanswered = if (state == null && position == null) unanswered + 1 else 0
-                if (unanswered >= DLNA_UNANSWERED_LIMIT) {
-                    endDlnaBecauseGone(session)
-                    break
-                }
                 // While the set is being moved onto a copy of the file its answers are about a link
                 // that is not playing yet: a zero position, or a length read before the file is open.
                 // Taking them dragged the bar back to the start, and a length that was still being
                 // read put the position past the end - which is what marked an episode finished.
                 val switching = session.switching
+                // A set that has been switched off or left the network stops answering, and the cast
+                // ends there instead of polling a TV that is gone. A set that is being handed another
+                // link stops answering too, while it loads it, and that is not the same thing: those
+                // polls used to count, so enabling the level - which moves the set onto a stream this
+                // phone makes - ended the whole cast a few seconds in, with the television left on
+                // nothing. A switch is not a set that has gone, however long the set takes to answer.
+                unanswered = if (!switching && state == null && position == null) unanswered + 1 else 0
+                if (unanswered >= DLNA_UNANSWERED_LIMIT) {
+                    endDlnaBecauseGone(session)
+                    break
+                }
                 val reportedPosition = position?.positionMs?.takeIf { it > 0L && !switching }
                 val reportedDuration = position?.durationMs?.takeIf { it > 0L && !switching }
                 if (reportedPosition != null) lastDlnaPosition = reportedPosition
@@ -1077,7 +1081,14 @@ object CastController : SessionManagerListener<CastSession> {
                     stopped = 0
                     val atTheEnd = lastDlnaDuration > 0L &&
                         lastDlnaPosition >= lastDlnaDuration - END_TOLERANCE_MS
-                    if (!atTheEnd) runCatching { Injekt.get<CastRecord>().clear() }
+                    if (!atTheEnd) {
+                        // The cast is over on the television: nothing here asked it to stop and it
+                        // is not the end of the episode. The session ends with it, so the bar and the
+                        // badge stop showing a cast that is not there any more, and the phone picks
+                        // up where the TV left off - the same ending a set that went away gets.
+                        endDlnaBecauseGone(session)
+                        break
+                    }
                 }
 
                 // A set that is still answering can still answer with nothing usable: a zero position
