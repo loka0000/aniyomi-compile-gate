@@ -286,6 +286,15 @@ fun DelayCard(
                 max = if (engineDelay) MAX_SUBTITLE_DELAY_MS.toInt() else Int.MAX_VALUE,
                 suffix = { Text(stringResource(AYMR.strings.player_generic_unit_ms)) },
             )
+            if (engineDelay) {
+                // Said on the panel, not only in the code: with this engine a subtitle that runs late
+                // cannot be pulled earlier, and the same setting behaves the other way on libmpv.
+                Text(
+                    text = stringResource(AYMR.strings.player_sheets_sub_delay_positive_only),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Column(
                 modifier = Modifier.animateContentSize(),
             ) { extraSettings() }
