@@ -318,30 +318,30 @@ object CastController : SessionManagerListener<CastSession> {
         val current = item ?: return
         val castQueue = queueInUse()
         scope.launch {
-            // The queue can have no neighbour: the last episode, the first one, or a next episode
-            // whose source gives no video. The press used to be dropped in silence - a button that
-            // does nothing at all - where the phone's own player says which of the two it is.
-            val target = castQueue?.let {
-                runCatching {
-                    if (forward) it.next(current) else it.previous(current)
-                }.getOrNull()
-            }
-            if (target == null) {
-                appContext?.let { context ->
-                    Toast.makeText(
-                        context,
-                        context.stringResource(
-                            if (forward) AYMR.strings.no_next_episode else AYMR.strings.no_prev_episode,
-                        ),
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                // The queue can have no neighbour: the last episode, the first one, or a next episode
+                // whose source gives no video. The press used to be dropped in silence - a button that
+                // does nothing at all - where the phone's own player says which of the two it is.
+                val target = castQueue?.let {
+                    runCatching {
+                        if (forward) it.next(current) else it.previous(current)
+                    }.getOrNull()
                 }
-                return@launch
-            }
-            // Skipping away from an episode does not mark it watched: only reaching its end does.
-            // A refusal - a container the receiver cannot decode, a relay that could not publish -
-            // is said here: cast() answers false and used to be ignored, so pressing next on an
-            // episode the TV could not take did nothing and said nothing.
+                if (target == null) {
+                    appContext?.let { context ->
+                        Toast.makeText(
+                            context,
+                            context.stringResource(
+                                if (forward) AYMR.strings.no_next_episode else AYMR.strings.no_prev_episode,
+                            ),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    return@launch
+                }
+                // Skipping away from an episode does not mark it watched: only reaching its end does.
+                // A refusal - a container the receiver cannot decode, a relay that could not publish -
+                // is said here: cast() answers false and used to be ignored, so pressing next on an
+                // episode the TV could not take did nothing and said nothing.
             if (!cast(target, castQueue, fromPlayer = castFromPlayer)) {
                 lastRefusal?.let { showRefusal(it) }
             }
@@ -552,7 +552,7 @@ object CastController : SessionManagerListener<CastSession> {
             // and gets a refusal the phone never sees - so the bytes come through the relay, which
             // asks the source the way the player does. The header values never leave the phone.
             CastStreams.isLoopback(newItem.video.videoUrl) ||
-                (newItem.video.videoUrl.startsWith("http") && newItem.video.headers.size() > 0) ->
+                (newItem.video.videoUrl.startsWith("http") && !newItem.video.headers.isNullOrEmpty()) ->
                 relayedOwnUrl(context, newItem.video.videoUrl, newItem.video.headers)
                     ?: return refuse(relayRefusal ?: CastRefusal(CastRefusal.Reason.RELAY_FAILED))
             newItem.video.videoUrl.startsWith("http") -> newItem.video.videoUrl
