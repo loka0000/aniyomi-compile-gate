@@ -203,6 +203,11 @@ class PlayerActivity : BaseActivity() {
             } ?: return null
             val anime = viewModel.currentAnime.value ?: return null
             val episode = viewModel.currentEpisode.value?.toDomainEpisode() ?: return null
+            // The player refuses to move past the ends - it says so and stays where it is - and this
+            // queue then handed the episode that is already playing back as the next one, so "next"
+            // on the last episode restarted it on the TV and auto-advance looped on it. Nothing is
+            // next when the episode is the one that is playing.
+            if (episode.id == current.episodeId) return null
             return CastItem(
                 animeId = anime.id,
                 animeTitle = anime.title,
@@ -223,6 +228,8 @@ class PlayerActivity : BaseActivity() {
             } ?: return null
             val anime = viewModel.currentAnime.value ?: return null
             val episode = viewModel.currentEpisode.value?.toDomainEpisode() ?: return null
+            // The same at the first episode: the player stays on it, so there is nothing before it.
+            if (episode.id == current.episodeId) return null
             return CastItem(
                 animeId = anime.id,
                 animeTitle = anime.title,
