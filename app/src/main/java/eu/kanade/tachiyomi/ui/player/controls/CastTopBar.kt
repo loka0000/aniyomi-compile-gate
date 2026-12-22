@@ -47,6 +47,13 @@ data class CastStatus(
     val gainAvailable: Boolean = true,
     /** How far a copy of a single-file stream has got, or null when none is being made. */
     val gainPreparing: Int? = null,
+    /**
+     * The episode the set is on, so a player can tell whether this status is about what it is
+     * showing. The cast can move on - the TV reaching the end of an episode, a press of next - while
+     * the phone's player stays where it was, and feeding that player the new episode's position and
+     * length put one episode's clock on another episode's screen.
+     */
+    val episodeId: Long = -1L,
 )
 
 /**

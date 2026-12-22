@@ -283,6 +283,11 @@ class PlayerActivity : BaseActivity() {
         lifecycleScope.launch {
             CastStatusHolder.state.collect { status ->
                 if (status == null || !CastController.isCastingFromPlayer()) return@collect
+                // Only the episode this player is showing. The cast moves on by itself when the TV
+                // reaches the end of an episode, and a press of next moves it too, without loading
+                // anything here - so this player would have shown one episode's name and another
+                // episode's position and length, a clock that can run past the length on screen.
+                if (status.episodeId != viewModel.currentEpisode.value?.id) return@collect
                 viewModel.updatePositionFromCast(status.positionMs, status.durationMs, status.playing)
             }
         }
