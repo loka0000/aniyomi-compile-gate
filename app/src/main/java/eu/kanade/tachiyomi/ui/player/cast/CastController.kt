@@ -495,15 +495,37 @@ object CastController : SessionManagerListener<CastSession> {
                 return@setResultCallback
             }
             if (tracks.isNotEmpty()) {
-                // Listed is not the same as shown: a receiver draws a text track once it is the
-                // active one, and nothing on the TV's own remote is going to pick it for him. It is
-                // asked for after the load, because a track is chosen on media the receiver has.
-                runCatching { client.setActiveMediaTracks(longArrayOf(SUBTITLE_TRACK_ID)) }
+                setActiveSubtitleTrack(client)
             }
             rememberCast(newItem, castQueue, fromPlayer)
             publishStatus()
         }
         return true
+    }
+
+    /**
+     * Makes the subtitle track the one the receiver draws. Listed is not the same as shown: a
+     * receiver draws a text track once it is the active one, and nothing on the TV's own remote is
+     * going to pick it for him. The receiver answers this too, and the answer used to be dropped:
+     * a set that would not take the track played the episode with no subtitles and said nothing. It
+     * is asked again a moment later - the receiver often answers before it has the media's own track
+     * list - and whatever is left after that is logged.
+     */
+    private fun setActiveSubtitleTrack(client: RemoteMediaClient, attempt: Int = 0) {
+        val asked = runCatching {
+            client.setActiveMediaTracks(longArrayOf(SUBTITLE_TRACK_ID))
+        }.getOrNull() ?: return
+        asked.setResultCallback { result ->
+            if (result.status.isSuccess) return@setResultCallback
+            if (attempt >= SUBTITLE_TRACK_RETRIES) {
+                logcat(LogPriority.WARN) { "cast: the receiver would not take the subtitle track" }
+                return@setResultCallback
+            }
+            scope.launch {
+                delay(SUBTITLE_TRACK_RETRY_MS)
+                setActiveSubtitleTrack(client, attempt + 1)
+            }
+        }
     }
 
     /**
@@ -1381,6 +1403,12 @@ object CastController : SessionManagerListener<CastSession> {
 
     /** The id the subtitle track is given, so it can be made the active one after the load. */
     private const val SUBTITLE_TRACK_ID = 1L
+
+    /** How many more times a receiver that would not take the subtitle track is asked. */
+    private const val SUBTITLE_TRACK_RETRIES = 2
+
+    /** How long the receiver is given to take the media's track list before asking again. */
+    private const val SUBTITLE_TRACK_RETRY_MS = 1_500L
 
     /** The only subtitle format a receiver reads from a link. */
     private const val WEB_VTT_MIME = "text/vtt"
