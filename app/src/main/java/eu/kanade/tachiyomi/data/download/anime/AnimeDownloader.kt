@@ -169,23 +169,36 @@ class AnimeDownloader(
             return false
         }
 
-        // A row stopped on purpose is what starting everything carries on with: leaving it out made
-        // the queue page's own button find nothing to do, so "resume all" after "stop all" left the
-        // queue dead with the button still offering to stop it. A row the downloader gave up on is
-        // an error, not a pause, and starting everything again is not the way back for it: it would
-        // fail the same way. That is what the failed flag on stop() is for.
+        // A row the downloader gave up on is an error, not a pause, and starting everything again is
+        // not the way back for it: it would fail the same way. That is what the failed flag on stop()
+        // is for. A row paused by hand is not this call's either: a drag, a cancel or a start-now
+        // somewhere else used to resume it, because everything here ran start(). It waits for its own
+        // button or for «resume all», which is [resumeAll].
         val pending = queueState.value.filter {
-            it.status != AnimeDownload.State.DOWNLOADED && it.status != AnimeDownload.State.ERROR
+            it.status != AnimeDownload.State.DOWNLOADED &&
+                it.status != AnimeDownload.State.ERROR &&
+                it.status != AnimeDownload.State.PAUSED
         }
-        val resumed = pending.filter { it.status == AnimeDownload.State.PAUSED }
         pending.forEach { if (it.status != AnimeDownload.State.QUEUE) it.status = AnimeDownload.State.QUEUE }
-        // The rows this start resumed are written down as queued, or they come back paused the next
-        // time the app starts. Nothing is written for the rows that were already queued.
-        if (resumed.isNotEmpty()) store.update(resumed)
+        // The rows this start queued are written down, or they come back in their old state the next
+        // time the app starts.
+        if (pending.isNotEmpty()) store.update(pending)
 
         launchDownloaderJob()
 
         return pending.isNotEmpty()
+    }
+
+    /**
+     * Carries on with every row he paused: «resume all» and nothing else.
+     *
+     * Kept apart from [start] so that a pause is only undone by the button that says so.
+     */
+    fun resumeAll() {
+        val paused = queueState.value.filter { it.status == AnimeDownload.State.PAUSED }
+        if (paused.isEmpty()) return
+        paused.forEach { it.status = AnimeDownload.State.QUEUE }
+        store.update(paused)
     }
 
     /**

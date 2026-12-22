@@ -57,7 +57,7 @@ class AnimeDownloadQueueScreenModel(
     }
 
     fun resumeAll() {
-        downloadManager.startDownloads()
+        downloadManager.resumeAllDownloads()
         adapter?.notifyDataSetChanged()
     }
 
@@ -114,7 +114,7 @@ class AnimeDownloadQueueScreenModel(
 
         /** The page's own button again: carry on with the queue. */
         fun resumeAll() {
-            downloadManager.startDownloads()
+            downloadManager.resumeAllDownloads()
             adapter?.notifyDataSetChanged()
         }
 

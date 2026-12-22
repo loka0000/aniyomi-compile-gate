@@ -86,6 +86,17 @@ class AnimeDownloadManager(
     }
 
     /**
+     * «Resume all»: the queue page's own button, and the only thing that carries a paused row on.
+     *
+     * Everything else that starts the downloader leaves the rows he paused alone, so a drag, a
+     * cancel or a start-now somewhere else cannot silently resume one.
+     */
+    fun resumeAllDownloads() {
+        downloader.resumeAll()
+        startDownloads()
+    }
+
+    /**
      * Tells the downloader to pause downloads.
      */
     fun pauseDownloads() {
@@ -113,6 +124,11 @@ class AnimeDownloadManager(
     fun startDownloadNow(episodeId: Long) {
         val existingDownload = getQueuedDownloadOrNull(episodeId)
         if (existingDownload != null) {
+            // «Start now» on a row he paused is that row's own instruction: it is queued again here,
+            // not by a start that carries every other pause up with it.
+            if (existingDownload.status == AnimeDownload.State.PAUSED) {
+                downloader.resume(listOf(existingDownload))
+            }
             queueState.value.toMutableList().apply {
                 remove(existingDownload)
                 add(0, existingDownload)
