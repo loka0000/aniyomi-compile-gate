@@ -228,10 +228,14 @@ class AnimeDownloader(
         // error, because resuming would fail the same way and the row has to say so.
         // «Stop all» has to stop what is waiting as well, not only what is transferring: rows left
         // QUEUE went on downloading at the next start trigger, which is not what the button says.
-        val toStop = if (reason == null) {
-            listOf(AnimeDownload.State.DOWNLOADING, AnimeDownload.State.QUEUE)
-        } else {
-            listOf(AnimeDownload.State.DOWNLOADING)
+        // A stop the downloader gave up on is not «stop all»: only the transfer that threw is
+        // marked, and the rows still waiting keep waiting. The reason == null branch was widened
+        // for the pause button and took this path with it, so a card taken out or a revoked folder
+        // grant reddened and stopped every row in the queue.
+        val toStop = when {
+            failed -> listOf(AnimeDownload.State.DOWNLOADING)
+            reason == null -> listOf(AnimeDownload.State.DOWNLOADING, AnimeDownload.State.QUEUE)
+            else -> listOf(AnimeDownload.State.DOWNLOADING)
         }
         val paused = queueState.value
             .filter { it.status in toStop }
@@ -500,24 +504,28 @@ class AnimeDownloader(
      * @param download the episode to be downloaded.
      */
     private suspend fun downloadEpisode(download: AnimeDownload) {
-        val animeDir = provider.getAnimeDir(download.anime.title, download.source)
-
-        val availSpace = DiskUtil.getAvailableStorageSpace(animeDir)
-        if (availSpace != -1L && availSpace < MIN_DISK_SPACE) {
-            download.status = AnimeDownload.State.ERROR
-            notifier.onError(
-                context.stringResource(AYMR.strings.download_insufficient_space),
-                download.episode.name,
-                download.anime.title,
-                download.anime.id,
-            )
-            return
-        }
-
-        val episodeDirname = provider.getEpisodeDirName(download.episode.name, download.episode.scanlator)
-        val tmpDir = animeDir.createDirectory(episodeDirname + TMP_DIR_SUFFIX)!!
-
+        // The folder comes first and it can throw - a card taken out, a folder grant revoked - and
+        // it used to throw out of this function, which the caller read as «the downloader failed»
+        // and answered with a stop that reddened the whole queue. Everything below is one try, so
+        // that failure lands on the row it belongs to.
         try {
+            val animeDir = provider.getAnimeDir(download.anime.title, download.source)
+
+            val availSpace = DiskUtil.getAvailableStorageSpace(animeDir)
+            if (availSpace != -1L && availSpace < MIN_DISK_SPACE) {
+                download.status = AnimeDownload.State.ERROR
+                notifier.onError(
+                    context.stringResource(AYMR.strings.download_insufficient_space),
+                    download.episode.name,
+                    download.anime.title,
+                    download.anime.id,
+                )
+                return
+            }
+
+            val episodeDirname = provider.getEpisodeDirName(download.episode.name, download.episode.scanlator)
+            val tmpDir = animeDir.createDirectory(episodeDirname + TMP_DIR_SUFFIX)!!
+
             if (download.video == null) {
                 // Pull video from network and add them to download object
                 resolveBestVideo(download)
