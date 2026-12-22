@@ -1351,7 +1351,10 @@ class AnimeDownloader(
     private fun areAllAnimeDownloadsFinished(): Boolean {
         return queueState.value.none {
             it.status.value <= AnimeDownload.State.DOWNLOADING.value ||
-                it.status == AnimeDownload.State.PAUSED
+                // A row he paused is not work this job is doing. Counting it as unfinished kept the
+                // downloader, the worker and its notification alive for ever after a pause; a row
+                // the network paused still keeps it alive, because that one is waiting for it.
+                (it.status == AnimeDownload.State.PAUSED && !it.pausedByUser)
         }
     }
 
