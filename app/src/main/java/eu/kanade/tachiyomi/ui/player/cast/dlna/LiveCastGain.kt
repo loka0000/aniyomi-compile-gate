@@ -63,6 +63,9 @@ object LiveCastGain {
     /** How long the sound may wait for an encoder input buffer before the stream gives up. */
     private const val FEED_STALL_MS = 10_000L
 
+    /** How many sound pumps a segment cut may wait for the sound to catch up with the picture. */
+    private const val SOUND_CATCHUP_STEPS = 200
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** One live stream: the folder of segments that grows as it is played, and the job filling it. */
@@ -249,6 +252,27 @@ object LiveCastGain {
             writePlaylist(live, index, finished = false)
         }
 
+        /**
+         * Writes one finished sound sample into the open segment, at its own time within it.
+         *
+         * A sample that belongs before the segment started is not written: the cut is made at a
+         * picture keyframe, and the sound is deliberately held behind the picture, so the samples
+         * between the two belong to the segment that is being closed - they are pumped there before
+         * the cut (see below) rather than clamped to zero, which collapsed half a second of sound
+         * onto one instant at every cut.
+         */
+        fun writeSound(sample: ByteArray, sampleInfo: MediaCodec.BufferInfo) {
+            lastSoundUs = sampleInfo.presentationTimeUs
+            if (muxer == null) openSegment()
+            val relative = sampleInfo.presentationTimeUs - segmentStartUs
+            if (relative >= 0L) {
+                sampleInfo.presentationTimeUs = relative
+                muxer?.writeSampleData(audioOut, java.nio.ByteBuffer.wrap(sample), sampleInfo)
+                samplesInSegment += 1
+            }
+            if (lastSoundUs > segmentLastUs) segmentLastUs = lastSoundUs
+        }
+
         try {
             while (!pictureDone || !soundDone) {
                 // A cast stopped from the bar has nothing to write anywhere: the loops here are
@@ -270,6 +294,17 @@ object LiveCastGain {
                     // segment a set will not draw.
                     if (muxer == null) openSegment()
                     if (key && samplesInSegment > 0 && pts - segmentStartUs >= SEGMENT_US) {
+                        // The sound is up to AUDIO_LEAD_US behind the picture, so the samples that
+                        // belong to the end of this segment have not been written yet. They are
+                        // pumped here, into the segment they belong to, before the cut - the video
+                        // sample in hand is already read and the extractor has not moved, so nothing
+                        // is lost or reordered by doing this first.
+                        var catchUp = 0
+                        while (lastSoundUs < pts && !soundDone && catchUp < SOUND_CATCHUP_STEPS) {
+                            if (live.stopped) throw kotlinx.coroutines.CancellationException("stopped")
+                            soundDone = !sound.pump(baseUs, ::writeSound)
+                            catchUp++
+                        }
                         // The segment ends where the next one starts, so the playlist adds up to the
                         // length of the file instead of losing a frame per segment.
                         closeSegment(pts)
@@ -289,15 +324,7 @@ object LiveCastGain {
                     if (pts > segmentLastUs) segmentLastUs = pts
                     video.advance()
                 } else {
-                    soundDone = !sound.pump(baseUs) { sample, sampleInfo ->
-                        lastSoundUs = sampleInfo.presentationTimeUs
-                        if (muxer == null) openSegment()
-                        sampleInfo.presentationTimeUs =
-                            (sampleInfo.presentationTimeUs - segmentStartUs).coerceAtLeast(0L)
-                        muxer?.writeSampleData(audioOut, java.nio.ByteBuffer.wrap(sample), sampleInfo)
-                        samplesInSegment += 1
-                        if (lastSoundUs > segmentLastUs) segmentLastUs = lastSoundUs
-                    }
+                    soundDone = !sound.pump(baseUs, ::writeSound)
                 }
             }
             closeSegment()
