@@ -228,10 +228,9 @@ class AnimeDownloader(
         // error, because resuming would fail the same way and the row has to say so.
         // «Stop all» has to stop what is waiting as well, not only what is transferring: rows left
         // QUEUE went on downloading at the next start trigger, which is not what the button says.
-        // A stop the downloader gave up on is not «stop all»: only the transfer that threw is
-        // marked, and the rows still waiting keep waiting. The reason == null branch was widened
-        // for the pause button and took this path with it, so a card taken out or a revoked folder
-        // grant reddened and stopped every row in the queue.
+        // ...and it is not «stop all» either: only the transfer that threw is marked, and the rows
+        // still waiting keep waiting. The reason == null branch was widened for the pause button and
+        // took this path with it, so a card taken out or a revoked folder grant reddened every row.
         val toStop = when {
             failed -> listOf(AnimeDownload.State.DOWNLOADING)
             reason == null -> listOf(AnimeDownload.State.DOWNLOADING, AnimeDownload.State.QUEUE)
@@ -887,6 +886,12 @@ class AnimeDownloader(
      * Downloads made before the extension followed the container are named `.mkv` and are found the
      * same way, so nothing that already exists on the phone is lost by the change.
      */
+    private fun storedFile(tmpDir: UniFile, filename: String): UniFile? = tmpDir.listFiles()
+        ?.firstOrNull { file ->
+            val name = file.name.orEmpty()
+            name.startsWith("$filename.") && !name.endsWith(".tmp")
+        }
+
     /**
      * The base name of the video in [tmpDir], which is the name the Arabic subtitle has to carry.
      *
@@ -905,12 +910,6 @@ class AnimeDownloader(
         }
         ?.name
         ?.substringBeforeLast('.')
-
-    private fun storedFile(tmpDir: UniFile, filename: String): UniFile? = tmpDir.listFiles()
-        ?.firstOrNull { file ->
-            val name = file.name.orEmpty()
-            name.startsWith("$filename.") && !name.endsWith(".tmp")
-        }
 
     /**
      * The extension of the file in [file], read from its first bytes.
