@@ -43,8 +43,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.kanade.tachiyomi.ui.player.Panels
@@ -60,14 +63,32 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
 /**
- * The band at the very top of the player that takes no touch at all, so a pull on the notification
+ * The band at the very top of the player that takes no gesture at all, so a pull on the notification
  * shade opens it cleanly instead of moving the volume or the brightness on the way down.
+ *
+ * It is the phone's own status bar height, read from the system, and not a fixed band: it used to be
+ * a flat 120dp - three or four times a status bar - so taps and long presses near the top of the
+ * player never reached the player at all. Holding the top of the screen to run at 2x, which is where
+ * a hand naturally rests, did nothing. The status bar is the part the shade is pulled from, so the
+ * height of the status bar is the whole of what has to be left alone; everything below it is the
+ * player's again. The height comes from the system's own dimension, so it is right in portrait and
+ * in landscape, and a display cutout sits inside that same band.
  */
-// The band the top bar owns: the title on the left and the two rows of buttons on the right. A
-// touch there belongs to a button or to nothing - it never plays, pauses, seeks or runs at 2x - so
-// the band reaches the bottom of that block and no further. The rest of the screen, the left side
-// included, keeps its double tap.
-private val topGestureDeadZone = 120.dp
+@Composable
+private fun topGestureDeadZone(): Dp {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val px = remember(context) {
+        val resources = context.resources
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        if (id > 0) resources.getDimensionPixelSize(id) else 0
+    }
+    return with(density) {
+        // A phone that states no height still gets the smallest band a pull can start in, rather
+        // than a player whose whole top edge turns the volume down.
+        (px.takeIf { it > 0 } ?: 24.dp.roundToPx()).toDp()
+    }
+}
 
 @Composable
 fun GestureHandler(
@@ -119,7 +140,7 @@ fun GestureHandler(
             .windowInsetsPadding(WindowInsets.safeGestures.only(WindowInsetsSides.Bottom))
             // The top is the opposite case: that band is left free on purpose, so a pull on the
             // notification shade never turns into a volume or brightness change on its way down.
-            .padding(top = topGestureDeadZone)
+            .padding(top = topGestureDeadZone())
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = {
