@@ -414,8 +414,9 @@ object DlnaAudioGain {
      * [adts] cut into pieces that fit one PES each, on frame boundaries.
      *
      * A cut in the middle of a frame leaves the decoder with a header it cannot use, so the cut is
-     * made where one frame ends and the next begins. Anything the walk cannot read - a malformed
-     * frame - ends the cutting and the rest goes out as it is.
+     * made where one frame ends and the next begins. When the walk cannot read a frame - a malformed
+     * one - what is left is cut by bytes instead: the length of a PES still has to fit its sixteen
+     * bits, and a cut inside a broken frame is the smaller harm.
      */
     private fun splitAdts(adts: ByteArray): List<ByteArray> {
         if (adts.size <= MAX_PES_BODY) return listOf(adts)
@@ -434,7 +435,12 @@ object DlnaAudioGain {
             }
             offset = end
         }
-        if (start < adts.size) pieces.add(adts.copyOfRange(start, adts.size))
+        var tail = start
+        while (tail < adts.size) {
+            val end = minOf(tail + MAX_PES_BODY, adts.size)
+            pieces.add(adts.copyOfRange(tail, end))
+            tail = end
+        }
         return pieces
     }
 
