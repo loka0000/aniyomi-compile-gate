@@ -497,6 +497,12 @@ object LiveCastGain {
         private var encoder: MediaCodec? = null
         private val info = MediaCodec.BufferInfo()
         private var inputDone = false
+
+        /** Set when the decoder's own output carried the end of the file. */
+        private var decoderDone = false
+
+        /** Set once the encoder has been told the sound ended. */
+        private var encoderEosQueued = false
         private var outputDone = false
         private var lastWrittenUs = -1L
         private var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
@@ -600,15 +606,21 @@ object LiveCastGain {
                     feed(samples, info.presentationTimeUs)
                 }
                 decode.releaseOutputBuffer(index, false)
-                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
+                    decoderDone = true
+                    break
+                }
                 index = decode.dequeueOutputBuffer(info, 0)
             }
         }
 
-        /** Moves the sound forward and hands finished samples over. False when there is no more. */
-        fun pump(baseUs: Long, write: (ByteArray, MediaCodec.BufferInfo) -> Unit): Boolean {
-            // What was drained while waiting for an input buffer is written here, in order, before
-            // anything newer: the samples are the same ones the encoder would have handed over.
+        /**
+         * Writes what the encoder finished while its input buffers were being waited for.
+         *
+         * In order, and before anything newer: they are the same samples the encoder would have
+         * handed over itself.
+         */
+        private fun flushDrained(baseUs: Long, write: (ByteArray, MediaCodec.BufferInfo) -> Unit) {
             while (drained.isNotEmpty()) {
                 val (sample, queued) = drained.removeFirst()
                 val pts = (queued.presentationTimeUs - baseUs).coerceAtLeast(lastWrittenUs + 1)
@@ -620,6 +632,33 @@ object LiveCastGain {
                     },
                 )
             }
+        }
+
+        /**
+         * Tells the encoder that the sound has ended, once the decoder has said so.
+         *
+         * Nothing ever did. The decoder's end-of-stream stopped [pumpDecoder], the encoder was never
+         * told, and its own end-of-stream - the only thing that sets [outputDone] - never arrived.
+         * [pump] then answered "there is more" for ever, so the producer loop never ended: no
+         * #EXT-X-ENDLIST, no watched mark, no next episode, and two codecs held for the whole cast.
+         * False when no input buffer was free; the next pump tries again.
+         */
+        private fun finishEncoder(): Boolean {
+            if (encoderEosQueued) return true
+            val encode = encoder ?: return true
+            val input = encode.dequeueInputBuffer(CODEC_TIMEOUT_US)
+            if (input < 0) {
+                drainEncoder()
+                return false
+            }
+            encode.queueInputBuffer(input, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+            encoderEosQueued = true
+            return true
+        }
+
+        /** Moves the sound forward and hands finished samples over. False when there is no more. */
+        fun pump(baseUs: Long, write: (ByteArray, MediaCodec.BufferInfo) -> Unit): Boolean {
+            flushDrained(baseUs, write)
             val extractor = source ?: return false
             pumpDecoder(extractor)
             val encode = encoder ?: return false
@@ -653,7 +692,13 @@ object LiveCastGain {
                 encode.releaseOutputBuffer(index, false)
                 index = encode.dequeueOutputBuffer(info, 0)
             }
-            return !(inputDone && outputDone)
+            // The decoder has delivered its end: the encoder is told, and what it still holds -
+            // including its own end-of-stream - is taken and written before the answer is given, so
+            // the last samples are not lost when the answer becomes "no more".
+            if (inputDone && decoderDone && !encoderEosQueued) finishEncoder()
+            drainEncoder()
+            flushDrained(baseUs, write)
+            return !(inputDone && decoderDone && outputDone)
         }
 
         /** The file the sound is read from, handed over by [start]. */
