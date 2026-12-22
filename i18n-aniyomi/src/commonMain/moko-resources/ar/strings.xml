@@ -163,7 +163,6 @@
     <string name="player_sheets_sub_delay_title">تأخير الترجمة</string>
     <string name="player_sheets_sub_delay_speed">السرعة</string>
     <string name="player_sheets_sub_delay_delay">التأخير</string>
-    <string name="player_sheets_sub_delay_positive_only">المشغّل ده بيأخّر الترجمة بس، ومش بيقدّمها. ترجمة جاية متأخرة محتاجة مشغّل libmpv.</string>
     <string name="player_sheets_sub_delay_subtitle_type_primary">الترجمة الأساسية</string>
     <string name="player_sheets_sub_delay_subtitle_type_secondary">الترجمة الثانوية</string>
     <string name="player_sheets_sub_delay_subtitle_type_primary_and_secondary">الترجمة الأساسية والثانوية</string>

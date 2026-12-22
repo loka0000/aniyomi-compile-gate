@@ -295,7 +295,6 @@
     <string name="player_sheets_sub_delay_title">Subtitle delay</string>
     <string name="player_sheets_sub_delay_speed">Speed</string>
     <string name="player_sheets_sub_delay_delay">Delay</string>
-    <string name="player_sheets_sub_delay_positive_only">This player can only hold subtitles back, not pull them earlier. A subtitle that runs late needs the libmpv player.</string>
     <string name="player_sheets_sub_delay_subtitle_type_primary">Primary</string>
     <string name="player_sheets_sub_delay_subtitle_type_secondary">Secondary</string>
     <string name="player_sheets_sub_delay_subtitle_type_primary_and_secondary">Both</string>
