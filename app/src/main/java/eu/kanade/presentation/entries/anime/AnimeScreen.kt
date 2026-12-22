@@ -1986,10 +1986,18 @@ private fun airDayNext(days: List<Long>): String? {
     val schedule = airDaySchedule(days) ?: return null
     // One drop is not a schedule: a date is only promised when the same weekday has repeated.
     if (!schedule.second) return null
-    // nextOrSame, not next: on the drop day itself, next() skips to the same weekday a week later
-    // and the line read a week ahead of the episode that was arriving that day.
-    val next = java.time.LocalDate.now()
-        .with(java.time.temporal.TemporalAdjusters.nextOrSame(schedule.first))
+    // The drop day itself cuts both ways: next() alone skipped a week ahead on the day an episode
+    // was arriving, and nextOrSame alone promised today again after today's episode had already
+    // landed. The day is taken as the next one unless that day is today and its drop is already
+    // written down.
+    val today = java.time.LocalDate.now()
+    val droppedToday = days.lastOrNull() == today.toEpochDay()
+    val adjuster = if (today.dayOfWeek == schedule.first && droppedToday) {
+        java.time.temporal.TemporalAdjusters.next(schedule.first)
+    } else {
+        java.time.temporal.TemporalAdjusters.nextOrSame(schedule.first)
+    }
+    val next = today.with(adjuster)
     return stringResource(
         AYMR.strings.air_day_next,
         next.format(
