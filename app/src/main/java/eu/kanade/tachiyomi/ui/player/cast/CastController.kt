@@ -1141,6 +1141,23 @@ object CastController : SessionManagerListener<CastSession> {
         }
     }
 
+    /**
+     * A session came up while the player had nothing to send, and the player is asking again now
+     * that it has a video.
+     *
+     * Picking the TV before the episode resolved used to end there: the session connected, nothing
+     * was sent, no bar appeared and nothing was said - and pressing cast again did nothing, because
+     * the attach only runs when a session starts.
+     */
+    fun castFromPlayerWhenReady() {
+        if (item != null) return
+        val playerBridge = bridge ?: return
+        val fromPlayer = playerBridge.currentItem() ?: return
+        if (!cast(fromPlayer, playerQueue, fromPlayer = true)) {
+            lastRefusal?.let { showRefusal(it) }
+        }
+    }
+
     private fun currentSession(): CastSession? = runCatching {
         castContext?.sessionManager?.currentCastSession
     }.getOrNull()

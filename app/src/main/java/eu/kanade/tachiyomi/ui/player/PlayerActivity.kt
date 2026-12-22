@@ -195,8 +195,16 @@ class PlayerActivity : BaseActivity() {
         }
 
         override fun onNothingToCast() {
-            // A downloaded episode is served to the TV from this phone now, so there is nothing to
-            // warn about: a player with no video loaded simply has nothing to send.
+            // The episode is still resolving, so there was nothing to send at that moment. The set
+            // is connected and waiting: the cast is made as soon as a video arrives, instead of the
+            // press being lost with no bar and no word. The wait is short - a resolve that takes
+            // longer than this is a failure the player reports on its own.
+            lifecycleScope.launch {
+                val video = withTimeoutOrNull(30_000) {
+                    viewModel.currentVideo.first { it != null && it.videoUrl.isNotEmpty() }
+                }
+                if (video != null) CastController.castFromPlayerWhenReady()
+            }
         }
     }
 
