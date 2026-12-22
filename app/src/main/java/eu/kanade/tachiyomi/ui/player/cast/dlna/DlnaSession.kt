@@ -301,9 +301,21 @@ class DlnaSession(
         } ?: return url
         // Only a playlist comes as segments the phone can rebuild. One file is asked for in ranges,
         // and a range goes through untouched, so the level is not looked for there. An address whose
-        // name does not say is left open rather than called a single file: the relay sees the
-        // playlist itself and settles it there.
-        server.noteStream(if (CastStreams.mimeOf(url) == HLS_MIME) true else null)
+        // name does not say - a playlist behind …/master or a query, a link with no extension, the
+        // phone's own partial download - is settled by asking the answer itself once: leaving it
+        // open meant setPercent picked "ready", setQuiet answered "the phone is doing it", and the
+        // bar showed a level nothing applied while the set played at full volume.
+        val fromAddress = if (CastStreams.mimeOf(url) == HLS_MIME) true else null
+        val segmented = fromAddress ?: when (val type = server.probeType(published)) {
+            null -> null
+            else -> when {
+                type.contains("mpegurl") -> true
+                type.startsWith("video/") || type.startsWith("audio/") -> false
+                type == "application/octet-stream" -> false
+                else -> null
+            }
+        }
+        server.noteStream(segmented)
         return published
     }
 

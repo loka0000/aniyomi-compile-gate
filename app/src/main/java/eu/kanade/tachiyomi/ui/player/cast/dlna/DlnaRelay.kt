@@ -147,6 +147,28 @@ class DlnaRelay(
         }.getOrDefault(false)
     }
 
+    /**
+     * The content type [url] answers with, or null when it cannot be read.
+     *
+     * An address cannot say what a stream is - a playlist served from …/master or behind a query has
+     * no .m3u8 on it - so the answer is asked once, before the set is given the link and before the
+     * level is offered. A range of two bytes keeps a video from being pulled down for the question.
+     */
+    suspend fun probeType(url: String): String? = withContext(Dispatchers.IO) {
+        val host = lanAddress()
+        val local = if (host == null) url else url.replaceFirst("//$host", "//127.0.0.1")
+        val request = Request.Builder()
+            .url(local)
+            .header("Range", "bytes=0-1")
+            .build()
+        runCatching {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()
+            }
+        }.getOrNull()
+    }
+
     fun clear() {
         targets.clear()
         tokens.clear()
