@@ -964,6 +964,9 @@ class AnimeScreenModel(
             }
             setSeenStatus.await(seen = true, episodes = episodes.toTypedArray())
             withUIContext { context.toast(context.stringResource(AYMR.strings.season_marked_seen, episodes.size)) }
+            // The same tracker step the selection bar takes: marking a season left MAL or AniList
+            // behind with no message at all, because only markEpisodesSeen refreshed and prompted.
+            afterEpisodesSeen(episodes, seen = true)
         }
     }
 
@@ -995,38 +998,43 @@ class AnimeScreenModel(
                 episodes = episodes.toTypedArray(),
             )
 
-            if (!seen || successState?.hasLoggedInTrackers == false || autoTrackState == AutoTrackState.NEVER) {
-                return@launchIO
+            afterEpisodesSeen(episodes, seen)
+        }
+    }
+
+    /** The tracker half of marking episodes watched, shared with the season card. */
+    private suspend fun afterEpisodesSeen(episodes: List<Episode>, seen: Boolean) {
+        if (!seen || successState?.hasLoggedInTrackers == false || autoTrackState == AutoTrackState.NEVER) {
+            return
+        }
+
+        refreshTrackers()
+
+        val tracks = getTracks.await(animeId)
+        val maxEpisodeNumber = episodes.maxOf { it.episodeNumber }
+        val shouldPromptTrackingUpdate = tracks.any { track -> maxEpisodeNumber > track.lastEpisodeSeen }
+
+        if (!shouldPromptTrackingUpdate) return
+
+        if (autoTrackState == AutoTrackState.ALWAYS) {
+            trackEpisode.await(context, animeId, maxEpisodeNumber)
+            withUIContext {
+                context.toast(
+                    context.stringResource(AYMR.strings.trackers_updated_summary_anime, maxEpisodeNumber.toInt()),
+                )
             }
+            return
+        }
 
-            refreshTrackers()
+        val result = snackbarHostState.showSnackbar(
+            message = context.stringResource(AYMR.strings.confirm_tracker_update_anime, maxEpisodeNumber.toInt()),
+            actionLabel = context.stringResource(MR.strings.action_ok),
+            duration = SnackbarDuration.Short,
+            withDismissAction = true,
+        )
 
-            val tracks = getTracks.await(animeId)
-            val maxEpisodeNumber = episodes.maxOf { it.episodeNumber }
-            val shouldPromptTrackingUpdate = tracks.any { track -> maxEpisodeNumber > track.lastEpisodeSeen }
-
-            if (!shouldPromptTrackingUpdate) return@launchIO
-
-            if (autoTrackState == AutoTrackState.ALWAYS) {
-                trackEpisode.await(context, animeId, maxEpisodeNumber)
-                withUIContext {
-                    context.toast(
-                        context.stringResource(AYMR.strings.trackers_updated_summary_anime, maxEpisodeNumber.toInt()),
-                    )
-                }
-                return@launchIO
-            }
-
-            val result = snackbarHostState.showSnackbar(
-                message = context.stringResource(AYMR.strings.confirm_tracker_update_anime, maxEpisodeNumber.toInt()),
-                actionLabel = context.stringResource(MR.strings.action_ok),
-                duration = SnackbarDuration.Short,
-                withDismissAction = true,
-            )
-
-            if (result == SnackbarResult.ActionPerformed) {
-                trackEpisode.await(context, animeId, maxEpisodeNumber)
-            }
+        if (result == SnackbarResult.ActionPerformed) {
+            trackEpisode.await(context, animeId, maxEpisodeNumber)
         }
     }
 
