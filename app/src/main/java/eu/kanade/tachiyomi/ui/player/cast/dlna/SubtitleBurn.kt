@@ -13,6 +13,7 @@ import tachiyomi.core.common.util.system.logcat
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * The subtitle a cast is asked to carry.
@@ -156,7 +157,9 @@ object SubtitleBurn {
             // How far the burn has got, as ffmpeg itself reports it: the encode writes a file whose
             // size says nothing about when it will end, and for a streamed or content:// video there
             // is no file to measure at all - the bar sat at zero for the whole burn.
-            @Volatile var doneMs = 0L
+            // Written from ffmpeg's own thread and read from the loop below, so it is an atomic and
+            // not a plain local: @Volatile is not a target a local variable has.
+            val doneMs = AtomicLong(0L)
             val totalMs = durationMsOf(context, subtitle, headers)
             val session = FFmpegKit.executeAsync(
                 command.joinToString(" "),
@@ -177,14 +180,15 @@ object SubtitleBurn {
                 },
                 null,
             ) { statistics ->
-                doneMs = statistics.time
+                // FFmpegKit reports time as a Double.
+                doneMs.set(statistics.time.toLong())
             }
             var waited = 0L
             while (running.get() && waited < BURN_TIMEOUT_MS) {
                 kotlinx.coroutines.delay(1_000)
                 waited += 1_000
                 val done = if (totalMs > 0L) {
-                    doneMs.toFloat() / totalMs
+                    doneMs.get().toFloat() / totalMs
                 } else if (partial.exists()) {
                     partial.length().toFloat() / expectedBytes(subtitle)
                 } else {
