@@ -492,7 +492,16 @@ class AnimeDownloader(
                 target?.openOutputStream()?.use { output -> output.write(subtitle.readBytes()) }
             }.onFailure { logcat(LogPriority.WARN, it) { "Arabic subtitle: not saved with the episode" } }
 
-            tmpDir.renameTo(episodeDirname)
+            // The sidecars above are what the success test counts, so a rename that did not happen
+            // left the folder with three files: every later attempt failed the check and set ERROR,
+            // with the bytes still on disk and no way to finish the episode but clearing the folder
+            // by hand. The result is checked, and a folder that could not be moved is put back the
+            // way the next attempt expects to find it.
+            if (!tmpDir.renameTo(episodeDirname)) {
+                tmpDir.findFile(DOWNLOADED_QUALITY_FILE)?.delete()
+                tmpDir.findFile("$filename.ar.srt")?.delete()
+                throw IOException("Could not move the download into place")
+            }
 
             cache.addEpisode(episodeDirname, animeDir, download.anime)
             partials.clear(download.episode.id.toString())
