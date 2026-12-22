@@ -646,7 +646,7 @@ private fun AnimeScreenSmallImpl(
                         ExpandableAnimeDescription(
                             defaultExpandState = false,
                             description = state.anime.description,
-                            tagsProvider = { state.anime.genre },
+                            tagsProvider = { emptyList() },
                             onTagSearch = onTagSearch,
                             onCopyTagToClipboard = onCopyTagToClipboard,
                             relations = state.relatedAnime,
@@ -1079,7 +1079,7 @@ fun AnimeScreenLargeImpl(
                             ExpandableAnimeDescription(
                                 defaultExpandState = false,
                                 description = state.anime.description,
-                                tagsProvider = { state.anime.genre },
+                                tagsProvider = { emptyList() },
                                 onTagSearch = onTagSearch,
                                 onCopyTagToClipboard = onCopyTagToClipboard,
                                 relations = state.relatedAnime,
