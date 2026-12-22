@@ -227,18 +227,28 @@ class EpisodeLoader {
          * neither says nothing about which episode it belongs to, and is not cached: handing the
          * next episode's list to this one is worse than asking twice.
          */
-        private fun cacheKey(source: AnimeSource, hoster: Hoster): String? {
+        private fun cacheKey(source: AnimeSource, episodeId: Long, hoster: Hoster): String? {
+            // The episode is part of it, and without one there is no key: a source whose hoster
+            // carries the same address or internalData for every episode of a series - or keeps its
+            // per-episode state in memo - would otherwise hand episode one's qualities to episode
+            // five, which is a wrong stream under the right title.
+            if (episodeId <= 0L) return null
             val address = hoster.hosterUrl.trim()
             val videos = hoster.videoList?.joinToString("|") { it.videoUrl }.orEmpty()
-            if (address.isEmpty() && videos.isEmpty()) return null
-            return "${source.id}|${hoster.hosterName}|$address|${hoster.internalData}|$videos"
+            return "${source.id}|$episodeId|${hoster.hosterName}|$address|${hoster.internalData}|" +
+                "${hoster.memo}|$videos"
         }
 
-        suspend fun loadHosterVideos(source: AnimeSource, hoster: Hoster, force: Boolean = false): HosterState {
+        suspend fun loadHosterVideos(
+            source: AnimeSource,
+            hoster: Hoster,
+            episodeId: Long = -1L,
+            force: Boolean = false,
+        ): HosterState {
             if (!force && hoster.lazy) {
                 return HosterState.Idle(hoster.hosterName)
             }
-            val key = cacheKey(source, hoster)
+            val key = cacheKey(source, episodeId, hoster)
             if (!force && key != null) {
                 resolvedVideos[key]?.let { videos ->
                     return HosterState.Ready(hoster.hosterName, videos, List(videos.size) { Video.State.QUEUE })

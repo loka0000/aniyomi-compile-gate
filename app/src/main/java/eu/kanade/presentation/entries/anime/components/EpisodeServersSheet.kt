@@ -135,7 +135,7 @@ fun EpisodeServersSheet(
                 return@launch
             }
             val state = try {
-                EpisodeLoader.loadHosterVideos(source, hoster)
+                EpisodeLoader.loadHosterVideos(source, hoster, episode.id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -237,7 +237,7 @@ fun EpisodeServersSheet(
             val lists = mutableMapOf<Int, List<Video>>()
             hosters.forEachIndexed { index, hoster ->
                 val state = try {
-                    EpisodeLoader.loadHosterVideos(source, hoster)
+                    EpisodeLoader.loadHosterVideos(source, hoster, episode.id)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {

@@ -261,7 +261,7 @@ class EpisodeOptionsDialogScreenModel(
             try {
                 hosterList.mapIndexed { hosterIdx, hoster ->
                     async {
-                        val hosterState = EpisodeLoader.loadHosterVideos(source, hoster)
+                        val hosterState = EpisodeLoader.loadHosterVideos(source, hoster, episodeId)
 
                         _hosterState.updateAt(hosterIdx, hosterState)
 
@@ -472,6 +472,7 @@ class EpisodeOptionsDialogScreenModel(
                     val newHosterState = EpisodeLoader.loadHosterVideos(
                         source,
                         _hosterList.value.getOrNull(hosterIndex) ?: return@launchIO,
+                        episodeId,
                     )
                     _hosterState.updateAt(hosterIndex, newHosterState)
                 }
