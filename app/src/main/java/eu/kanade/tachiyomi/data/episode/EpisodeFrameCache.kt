@@ -225,6 +225,10 @@ object EpisodeFrameCache {
      */
     fun warm(context: Context, anime: Anime, episodes: List<Episode>) {
         if (!features.episodeFrames().get()) return
+        // The previews of this series are what the frames are for: with them turned off no row draws
+        // one, so warming ten episodes spent the source's requests and a segment of each episode on
+        // his data for pictures nothing shows. The row itself already respects the switch.
+        if (!anime.showPreviews()) return
         episodes.take(MAX_WARM).forEach { request(context, anime, it, priority = false) }
     }
 

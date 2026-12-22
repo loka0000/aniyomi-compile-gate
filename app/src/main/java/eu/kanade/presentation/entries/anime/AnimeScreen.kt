@@ -439,7 +439,7 @@ private fun AnimeScreenSmallImpl(
         state.episodeListItems.filterNot { it is EpisodeList.MissingCount }
     }
     // The pictures of the whole series start being made here, not when each row is scrolled to.
-    EpisodeFrameWarm(state.anime, listItem)
+    EpisodeFrameWarm(state.anime, listItem, state.showPreviews)
     // The continue card and the availability strip name the same season, so it is worked out once
     // here for both: the season he linked in TMDB, otherwise the season the entry itself carries.
     val availabilityCard = if (featureSwitches.continueWatching || featureSwitches.seasonCard) {
@@ -898,7 +898,7 @@ fun AnimeScreenLargeImpl(
         state.episodeListItems.filterNot { it is EpisodeList.MissingCount }
     }
     // The pictures of the whole series start being made here, not when each row is scrolled to.
-    EpisodeFrameWarm(state.anime, listItem)
+    EpisodeFrameWarm(state.anime, listItem, state.showPreviews)
 
     val isAnySelected by remember {
         derivedStateOf {
@@ -1772,9 +1772,12 @@ private fun rememberEpisodeThumbnail(episode: Episode, anime: Anime, show: Boole
  * were already asked for first, so the rest of the series is ready by the time he scrolls to it.
  */
 @Composable
-private fun EpisodeFrameWarm(anime: Anime, items: List<EpisodeList>) {
+private fun EpisodeFrameWarm(anime: Anime, items: List<EpisodeList>, showPreviews: Boolean) {
     val context = LocalContext.current
-    LaunchedEffect(anime.id, items.size) {
+    // The switch is in the key as well as inside warm(): turning the previews on has to start the
+    // warming for a series that is already on screen, and its item count does not change.
+    LaunchedEffect(anime.id, items.size, showPreviews) {
+        if (!showPreviews) return@LaunchedEffect
         EpisodeFrameCache.warm(
             context,
             anime,
