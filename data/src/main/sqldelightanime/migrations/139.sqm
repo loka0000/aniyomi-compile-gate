@@ -1,17 +1,31 @@
 -- The player and the cast have written these two columns in milliseconds since 1.9.10, while the
--- column itself held seconds before that, so one install may carry either unit and the schema
--- cannot say which. The episode's own length is what tells them apart: four hours is 14,400 in
--- seconds and 14,400,000 in milliseconds, and no episode is four hours long, so a length at or
--- below 14,400 can only be seconds and anything above it can only be milliseconds. Rows already in
--- milliseconds are therefore left exactly as they are, and this is not a bare UPDATE on purpose.
--- A row with a position but no length at all (total_seconds = 0) is the other shape the length test
--- leaves behind, and it keeps the wrong unit for ever: the resume point would be a thousandth of
--- where he stopped, which reads as "it started over". Its position is bounded the same way, so a
--- row already in milliseconds is still left alone. A row longer than four hours that is really in
--- seconds cannot be told apart from a millisecond row, so it is left as it is - converting it would
--- break the row it cannot be distinguished from.
+-- column itself held seconds before that, so one install may carry either unit in either column.
+-- The two are compared with each other, not with a fixed bound: a bound cannot tell the units apart
+-- for a short clip - ten seconds is 10 000 in milliseconds and 10 in seconds, and both are under
+-- four hours - so a row whose position and length agree with each other is left exactly as it is.
+-- Multiplying such a row is what turned a ten-second clip's 10 000 into two hours and forty-six
+-- minutes, for ever. Only a pair that disagrees is converted, and only the column that is out of
+-- scale with the other.
+
+-- The length is in milliseconds and the position in seconds: the position is a thousandth of the
+-- length when it is read as seconds, and the pair agrees once the position is brought up to
+-- milliseconds.
 UPDATE episodes
-SET last_second_seen = last_second_seen * 1000,
-    total_seconds    = total_seconds * 1000
-WHERE (total_seconds > 0 AND total_seconds <= 14400)
-   OR (total_seconds = 0 AND last_second_seen > 0 AND last_second_seen <= 14400);
+SET last_second_seen = last_second_seen * 1000
+WHERE total_seconds > 14400
+  AND last_second_seen > 0
+  AND last_second_seen <= 14400
+  AND last_second_seen * 1000 <= total_seconds;
+
+-- The position is in milliseconds and the length in seconds: the position is past the length, and
+-- the pair agrees once the length is brought up to milliseconds.
+UPDATE episodes
+SET total_seconds = total_seconds * 1000
+WHERE total_seconds > 0
+  AND total_seconds <= 14400
+  AND last_second_seen > total_seconds
+  AND last_second_seen <= 14400 * 1000;
+
+-- A row with a position but no length at all cannot be told apart in either direction, and it is
+-- left alone: a wrong unit there reads as "it started over", while a wrong multiplication reads as
+-- a position past the end of the episode that never goes away.
