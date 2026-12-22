@@ -848,9 +848,11 @@ class PlayerViewModel @JvmOverloads constructor(
 
         val preferredAudio = trackSelect.getPreferredTrackIndex(audioTracks.value, subtitle = false)
         (preferredAudio ?: audioTracks.value.getOrNull(1))?.let {
+            // What the engine ends up playing is what the sheet ticks, from the first load on.
+            _selectedAudio.update { _ -> it.id }
             if (engine != null) {
-                engineAudioTrackIds.getOrNull(it.id)?.let { id -> engine.selectAudioTrack(id) }
-            } else {
+                engine.selectAudioTrack(engineAudioTrackIds.getOrNull(it.id))
+            } else if (it.id >= 0) {
                 activity.player.aid = it.id
             }
         }
@@ -975,11 +977,20 @@ class PlayerViewModel @JvmOverloads constructor(
     }
 
     fun selectAudio(id: Int) {
+        // The tick in the sheet follows this flow. On libmpv the «aid» observer below writes it back
+        // and this is the same value; on Media3 nothing did, so «Off» stayed ticked whatever he
+        // picked and an engine switch restored a track that had never been recorded.
+        _selectedAudio.update { id }
         media3Engine()?.let { engine ->
-            engineAudioTrackIds.getOrNull(id)?.let { engine.selectAudioTrack(it) }
+            // -1 is the sheet's «Off», and there is no engine id for it: the null says sound off.
+            engine.selectAudioTrack(engineAudioTrackIds.getOrNull(id))
             return
         }
-        activity.player.aid = id
+        if (id >= 0) {
+            activity.player.aid = id
+        } else {
+            MPVLib.setPropertyString("aid", "no")
+        }
     }
 
     fun updateAudio(id: Int) {

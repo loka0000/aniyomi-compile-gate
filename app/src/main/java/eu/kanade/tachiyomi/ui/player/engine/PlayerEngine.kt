@@ -59,7 +59,13 @@ interface PlayerEngine {
 
     fun setVolume(volume: Float)
 
-    fun selectAudioTrack(trackId: String)
+    /**
+     * Selects a sound track, or turns sound off when [trackId] is null.
+     *
+     * Nullable for the same reason as [selectSubtitleTrack]: the sheet offers «Off» first, and a
+     * non-null parameter had no way to express it.
+     */
+    fun selectAudioTrack(trackId: String?)
 
     fun selectSubtitleTrack(trackId: String?)
 

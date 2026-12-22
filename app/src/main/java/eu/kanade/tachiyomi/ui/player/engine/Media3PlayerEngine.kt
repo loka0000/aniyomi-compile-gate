@@ -687,8 +687,22 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
         _state.update { it.copy(volume = level) }
     }
 
-    override fun selectAudioTrack(trackId: String) {
-        onPlayerThread { selectTrack(C.TRACK_TYPE_AUDIO, trackId) }
+    override fun selectAudioTrack(trackId: String?) {
+        onPlayerThread {
+            if (trackId == null) {
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                    .build()
+            } else {
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                    .build()
+                selectTrack(C.TRACK_TYPE_AUDIO, trackId)
+            }
+            refreshState()
+        }
     }
 
     override fun selectSubtitleTrack(trackId: String?) {

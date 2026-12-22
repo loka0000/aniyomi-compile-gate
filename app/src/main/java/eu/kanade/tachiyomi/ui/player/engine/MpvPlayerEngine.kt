@@ -118,8 +118,13 @@ class MpvPlayerEngine(
         _state.update { it.copy(volume = level) }
     }
 
-    override fun selectAudioTrack(trackId: String) {
-        trackId.toIntOrNull()?.let { MPVLib.setPropertyInt("aid", it) }
+    override fun selectAudioTrack(trackId: String?) {
+        if (trackId == null) {
+            // The value mpv documents for turning sound off, the same one subtitles use below.
+            MPVLib.setPropertyString("aid", "no")
+        } else {
+            trackId.toIntOrNull()?.let { MPVLib.setPropertyInt("aid", it) }
+        }
         // No read-back: the poller reports the track list and the selection, and this runs on the
         // main thread from the track sheet.
     }
