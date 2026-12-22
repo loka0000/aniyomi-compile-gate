@@ -85,7 +85,9 @@ class AnimeDownloadHolder(private val view: View, val adapter: AnimeDownloadAdap
         if (binding.downloadProgress.max == 1) {
             binding.downloadProgress.max = 100
         }
-        if (download.progress == 0) {
+        // A length the server never declared leaves progress at -1, which used to fall into the
+        // determinate branch and draw a bar sitting at -1.
+        if (download.progress <= 0) {
             binding.downloadProgress.isIndeterminate = true
         } else {
             binding.downloadProgress.isIndeterminate = false
@@ -100,7 +102,7 @@ class AnimeDownloadHolder(private val view: View, val adapter: AnimeDownloadAdap
         binding.downloadProgressText.text = when {
             download.status == AnimeDownload.State.PAUSED ->
                 view.context.stringResource(AYMR.strings.download_paused)
-            download.progress == 0 ->
+            download.progress <= 0 ->
                 view.context.stringResource(MR.strings.update_check_notification_download_in_progress)
             else -> view.context.stringResource(AYMR.strings.episode_download_progress, download.progress)
         }
