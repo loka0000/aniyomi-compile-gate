@@ -12,7 +12,6 @@ import okhttp3.Headers
 import tachiyomi.core.common.util.system.logcat
 import java.io.File
 import java.security.MessageDigest
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -70,37 +69,36 @@ object SubtitleBurn {
 
     private const val AUDIO_BITRATE = 160_000
 
-    private val running = AtomicBoolean(false)
+    /**
+     * Who holds the one-at-a-time flag: 0 for nobody, otherwise the burn's own id.
+     *
+     * One number, not a flag beside an id. As two fields they had to be set and cleared together,
+     * and the wait loop read the id while the completion callback cleared only the flag: a burn
+     * that succeeded left its id behind, so its own wait never saw it end, spun to the 45 minute
+     * cap and returned null - the burned copy was written and thrown away. A single value cannot
+     * disagree with itself.
+     */
+    private val holder = AtomicLong(0L)
 
-    /** Which burn holds the flag, so a finished one cannot release a later one's. */
     private val burnCount = AtomicLong(0L)
 
-    /** Guards the flag and the id together. */
+    /** Guards the read and the take together, so two burns cannot both see it free. */
     private val burnLock = Any()
 
-    @Volatile
-    private var holderId = 0L
-
-    /**
-     * Takes the one-at-a-time flag, or null when another burn holds it.
-     *
-     * Both sides of the flag are taken under one lock: the read and the write of the id used to be
-     * separate, so a finished burn could read its own id, be pre-empted, and then clear the flag a
-     * later burn had taken in between - which is the state the id was introduced to prevent.
-     */
+    /** Takes the one-at-a-time slot, or null when another burn holds it. */
     private fun takeRunning(): Long? = synchronized(burnLock) {
-        if (running.get()) return null
-        running.set(true)
+        if (holder.get() != 0L) return null
         val id = burnCount.incrementAndGet()
-        holderId = id
+        holder.set(id)
         id
     }
 
     private fun releaseRunning(id: Long) {
-        synchronized(burnLock) {
-            if (holderId == id) running.set(false)
-        }
+        synchronized(burnLock) { holder.compareAndSet(id, 0L) }
     }
+
+    /** True while [id] still holds the slot, which is false the moment its burn has finished. */
+    private fun holding(id: Long): Boolean = holder.get() == id
 
     /** Where a burned copy lives between casts. */
     private fun dir(context: Context): File = File(context.filesDir, DIR).apply { mkdirs() }
@@ -222,7 +220,7 @@ object SubtitleBurn {
             var waited = 0L
             // Its own burn, not the process-wide flag: a later burn taking the flag while this one
             // was still waiting ended this wait and returned null for a burn that was still running.
-            while (holderId == burnId && waited < BURN_TIMEOUT_MS) {
+            while (holding(burnId) && waited < BURN_TIMEOUT_MS) {
                 kotlinx.coroutines.delay(1_000)
                 waited += 1_000
                 val done = if (totalMs > 0L) {
@@ -234,7 +232,7 @@ object SubtitleBurn {
                 }
                 if (done in 0f..1f) onProgress(done.coerceIn(0f, 0.99f))
             }
-            if (holderId == burnId) {
+            if (holding(burnId)) {
                 FFmpegKit.cancel(session.sessionId)
                 releaseRunning(burnId)
                 runCatching { partial.delete() }
