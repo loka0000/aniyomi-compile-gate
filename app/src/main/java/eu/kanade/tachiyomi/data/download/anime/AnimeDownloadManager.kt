@@ -351,6 +351,8 @@ class AnimeDownloadManager(
     /** Carries on with downloads paused by hand, from the bytes already on disk. */
     fun resumeDownloads(downloads: List<AnimeDownload>) {
         downloader.resume(downloads)
+        // Same as retryDownloads: the rows are queued again, and the worker is what runs them.
+        startDownloads()
     }
 
     /** Tries a download the downloader gave up on again, from what is already on disk. */

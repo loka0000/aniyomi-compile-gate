@@ -308,7 +308,10 @@ class AnimeDownloader(
         }
         // Written down as resumed, or it would come back paused the next time the app starts.
         store.update(resumed)
-        if (isRunning) queueRevision.update { it + 1 } else start()
+        // The caller starts the worker, as for resumeAll and retry: starting the job here left
+        // AnimeDownloadJob unstarted, so a row resumed from its own button ran with no foreground
+        // service, no notification and no watchdog, and the page's button still said «Continue».
+        if (isRunning) queueRevision.update { it + 1 }
     }
 
     /**
