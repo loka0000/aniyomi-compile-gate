@@ -258,8 +258,8 @@ fun MoreSheet(
                         label = {
                             Text(
                                 when (type) {
-                                    PlayerEngineType.MEDIA3 -> "Media3"
-                                    PlayerEngineType.MPV -> "mpv"
+                                    PlayerEngineType.MEDIA3 -> stringResource(AYMR.strings.player_engine_media3)
+                                    PlayerEngineType.MPV -> stringResource(AYMR.strings.player_engine_mpv)
                                 },
                             )
                         },
@@ -270,8 +270,8 @@ fun MoreSheet(
                 text = stringResource(
                     AYMR.strings.player_engine_active,
                     when (playerEnginePreference) {
-                        PlayerEngineType.MEDIA3 -> "Media3"
-                        PlayerEngineType.MPV -> "mpv"
+                        PlayerEngineType.MEDIA3 -> stringResource(AYMR.strings.player_engine_media3)
+                        PlayerEngineType.MPV -> stringResource(AYMR.strings.player_engine_mpv)
                     },
                 ),
                 style = MaterialTheme.typography.bodySmall,

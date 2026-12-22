@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -204,9 +205,19 @@ fun TopRightPlayerControls(
                     modifier = Modifier.size(20.dp),
                 )
                 Text(
-                    text = if (engineType == PlayerEngineType.MEDIA3) "MPV" else "Exo",
+                    // The engine this button switches to, under the name the player's own sheet uses:
+                    // it read "Exo" here and "Media3" there, and neither was translated.
+                    text = if (engineType == PlayerEngineType.MEDIA3) {
+                        stringResource(AYMR.strings.player_engine_mpv)
+                    } else {
+                        stringResource(AYMR.strings.player_engine_media3)
+                    },
                     color = Color.White,
                     style = MaterialTheme.typography.labelSmall,
+                    // The names carry their old forms in brackets, so the label is wider than the
+                    // two words it used to be: one line, and the row keeps its place.
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 2.dp),
                 )
             }
