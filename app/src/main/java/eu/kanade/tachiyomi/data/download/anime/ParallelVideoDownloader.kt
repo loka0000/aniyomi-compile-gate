@@ -469,6 +469,11 @@ class ParallelVideoDownloader(client: OkHttpClient) {
                 downloadClient.newCall(request).execute().use { response ->
                     throwIfExpired(response.code)
                     throwIfBusy(response.code, response.header("Retry-After"))
+                    // A resume of a file whose length the server never declared asks for the byte
+                    // after the last one written. When that is the end of the file the server
+                    // refuses the range with 416, and what is on disk is already whole: read as a
+                    // failure it was retried to the attempt limit and a finished download was lost.
+                    if (response.code == 416 && total <= 0L && position > 0L) return
                     if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
 
                     if (response.code == 206) {
@@ -651,7 +656,12 @@ class ParallelVideoDownloader(client: OkHttpClient) {
             return when (response.code) {
                 416 -> false
                 206 -> true
-                else -> false
+                // A 200 is the server ignoring the range: the end of the file cannot be checked
+                // without reading all of it again, so it stands as finished, as it did before.
+                200 -> false
+                // Anything else is the server failing to answer the question rather than an answer.
+                // A 500 here used to read as «the file is whole» and kept a cut file.
+                else -> throw IOException("HTTP ${response.code}")
             }
         }
     }
