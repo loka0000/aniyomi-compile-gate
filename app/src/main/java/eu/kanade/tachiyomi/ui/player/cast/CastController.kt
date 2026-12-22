@@ -481,7 +481,7 @@ object CastController : SessionManagerListener<CastSession> {
                 PreviousCast(it, queue, castFromPlayer, lastDlnaPosition, lastDlnaDuration, lastDlnaPlaying)
             }
             rememberCast(newItem, castQueue, fromPlayer)
-            scope.launch { sendToDlna(dlna, newItem, previous, fromPlayer) }
+            scope.launch { sendToDlna(dlna, newItem, previous) }
             return true
         }
         val client = session.remoteMediaClient ?: return false
@@ -1248,7 +1248,6 @@ object CastController : SessionManagerListener<CastSession> {
         session: DlnaSession,
         newItem: CastItem,
         previous: PreviousCast?,
-        fromPlayer: Boolean,
     ) {
         CastStatusHolder.connecting.value = session.deviceName
         val started = withContext(Dispatchers.IO) {
@@ -1267,7 +1266,11 @@ object CastController : SessionManagerListener<CastSession> {
         val refusal = dlnaRefusal(session)
         lastRefusal = refusal
         restorePrevious(session, previous, newItem.positionMs)
-        if (fromPlayer) showRefusal(refusal)
+        // Said whatever started the cast. A DLNA set answers after cast() has already returned
+        // true, so the bar's next/previous - which is only told by that answer - had nothing to
+        // report and the press looked like it did nothing at all. Only the player's own path used
+        // to be allowed to say it.
+        showRefusal(refusal)
     }
 
     /**
