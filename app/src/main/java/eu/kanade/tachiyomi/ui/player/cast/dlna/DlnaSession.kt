@@ -222,9 +222,10 @@ class DlnaSession(
         // picture. That is a copy of its own, made while the episode plays, and the set is moved onto
         // it when it is ready; a burn that fails leaves the cast exactly as it is and says so.
         carrySubtitle(video)
-        // A single file cannot be turned down as it goes, so a copy with the sound already lower in
-        // it is made here. It starts now, while the episode plays, at the level the volume button
-        // opens with: the wait is spent watching, not waiting on a press.
+        // Nothing is copied here: a copy is made when the level is asked for, and a burn only when a
+        // subtitle is carried. This comment used to describe a copy started at cast time, which the
+        // code no longer does - the wait it described was a wait on every cast, for a level he may
+        // never ask for.
         return true
     }
 
