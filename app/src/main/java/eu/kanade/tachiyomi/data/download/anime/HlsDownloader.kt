@@ -254,7 +254,14 @@ class HlsDownloader(client: OkHttpClient) {
             } catch (e: LinkExpiredException) {
                 throw e
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
+                if (e is CancellationException) {
+                    // A cancelled segment is a half-written file, and the resume path trusts any
+                    // segment file with bytes in it: the truncated segment was joined into the
+                    // episode, so the mux either failed and fell back to a full re-download or
+                    // produced a file with a corrupt stretch. It is removed before the throw.
+                    target.delete()
+                    throw e
+                }
                 target.delete()
                 attempt++
                 if (attempt > MAX_RETRIES) throw e
