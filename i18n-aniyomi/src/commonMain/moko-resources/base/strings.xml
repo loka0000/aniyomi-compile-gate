@@ -778,6 +778,10 @@
     <string name="cast_bar_expand">Show cast controls</string>
     <string name="cast_bar_connecting">Connecting to %1$s…</string>
     <string name="cast_bar_connecting_unknown">Connecting to the TV…</string>
+    <string name="cast_bar_seek_back_10">−10s</string>
+    <string name="cast_bar_seek_forward_10">+10s</string>
+    <string name="cast_bar_seek_back_minute">−1m</string>
+    <string name="cast_bar_seek_forward_minute">+1m</string>
     <string name="cast_lost_tv">Lost touch with %1$s, still trying</string>
     <string name="cast_volume_fixed">This TV keeps its own volume. Change it from the TV remote.</string>
     <string name="cast_volume_below_floor">Below the minimum</string>

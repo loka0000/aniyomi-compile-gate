@@ -267,6 +267,13 @@ private fun CastBarContent(
         "${DateUtils.formatElapsedTime(info.positionMs / 1000)} / " +
             DateUtils.formatElapsedTime(info.durationMs / 1000),
     )
+    // The skip labels come from the resources like every other word on this bar, and each one is
+    // isolated: a sign and a number are one left-to-right run that an Arabic line would otherwise
+    // turn around.
+    val backMinuteLabel = isolateLtr(stringResource(AYMR.strings.cast_bar_seek_back_minute))
+    val backTenLabel = isolateLtr(stringResource(AYMR.strings.cast_bar_seek_back_10))
+    val forwardTenLabel = isolateLtr(stringResource(AYMR.strings.cast_bar_seek_forward_10))
+    val forwardMinuteLabel = isolateLtr(stringResource(AYMR.strings.cast_bar_seek_forward_minute))
 
     Surface(
         modifier = modifier
@@ -395,10 +402,10 @@ private fun CastBarContent(
                                 icon = Icons.Default.SkipPrevious,
                                 onClick = { CastController.previousEpisode() },
                             )
-                            CastBarButton(text = "-1m") {
+                            CastBarButton(text = backMinuteLabel) {
                                 CastController.seekTo(info.positionMs - 60_000L)
                             }
-                            CastBarButton(text = "-10") {
+                            CastBarButton(text = backTenLabel) {
                                 CastController.seekTo(info.positionMs - 10_000L)
                             }
                             Spacer(Modifier.weight(1f))
@@ -407,10 +414,10 @@ private fun CastBarContent(
                                 onClick = { if (info.playing) CastController.pause() else CastController.resume() },
                             )
                             Spacer(Modifier.weight(1f))
-                            CastBarButton(text = "+10") {
+                            CastBarButton(text = forwardTenLabel) {
                                 CastController.seekTo(info.positionMs + 10_000L)
                             }
-                            CastBarButton(text = "+1m") {
+                            CastBarButton(text = forwardMinuteLabel) {
                                 CastController.seekTo(info.positionMs + 60_000L)
                             }
                             CastBarIcon(

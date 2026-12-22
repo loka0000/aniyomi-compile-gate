@@ -622,6 +622,10 @@
     <string name="cast_bar_expand">افتح أدوات الكاست</string>
     <string name="cast_bar_connecting">بيتوصل بـ%1$s…</string>
     <string name="cast_bar_connecting_unknown">بيتوصل بالتلفزيون…</string>
+    <string name="cast_bar_seek_back_10">−10 ث</string>
+    <string name="cast_bar_seek_forward_10">+10 ث</string>
+    <string name="cast_bar_seek_back_minute">−1 د</string>
+    <string name="cast_bar_seek_forward_minute">+1 د</string>
     <string name="cast_lost_tv">فقدنا الاتصال بـ%1$s، بجرّب تاني</string>
     <string name="cast_volume_fixed">التلفزيون ده بيحتفظ بصوته لوحده. غيّره من ريموت التلفزيون.</string>
     <string name="cast_volume_below_floor">تحت أقل درجة</string>
