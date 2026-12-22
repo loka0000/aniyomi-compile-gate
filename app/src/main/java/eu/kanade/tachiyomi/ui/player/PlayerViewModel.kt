@@ -2696,20 +2696,27 @@ class PlayerViewModel @JvmOverloads constructor(
         // An episode that is being downloaded is played from the part already on the phone, and
         // follows the download as it grows. Anything that cannot be served - not enough of it here,
         // the switch off, an index that is not there yet - leaves the stream exactly as it was.
-        val partialUrl = currentEpisode.value?.id?.let { episodeId ->
-            val app = Injekt.get<Application>()
-            // The title is part of the download's own fingerprint, so the partial is only offered
-            // when the bytes here really are this video - not another quality or source.
-            PartialStreamServer.urlFor(app, episodeId, resolvedVideo.videoUrl, resolvedVideo.videoTitle)
-                // An HLS download has no file to stream, so it is served as a playlist instead:
-                // the segments that are here from the phone, the rest from the source.
-                ?: HybridHls.urlFor(
-                    app,
-                    episodeId,
-                    resolvedVideo.videoUrl,
-                    resolvedVideo.headers,
-                    resolvedVideo.videoTitle,
-                )
+        // mpv reads a file's length once and stops there, so a download that grows underneath it -
+        // or pauses, or finishes - stops the picture with no way back to the stream. Until that is
+        // supported there, mpv opens the origin and only Media3 is offered the partial.
+        val partialUrl = if (_engineType.value != PlayerEngineType.MEDIA3) {
+            null
+        } else {
+            currentEpisode.value?.id?.let { episodeId ->
+                val app = Injekt.get<Application>()
+                // The title is part of the download's own fingerprint, so the partial is only offered
+                // when the bytes here really are this video - not another quality or source.
+                PartialStreamServer.urlFor(app, episodeId, resolvedVideo.videoUrl, resolvedVideo.videoTitle)
+                    // An HLS download has no file to stream, so it is served as a playlist instead:
+                    // the segments that are here from the phone, the rest from the source.
+                    ?: HybridHls.urlFor(
+                        app,
+                        episodeId,
+                        resolvedVideo.videoUrl,
+                        resolvedVideo.headers,
+                        resolvedVideo.videoTitle,
+                    )
+            }
         }
         val playable = if (partialUrl != null) resolvedVideo.copy(videoUrl = partialUrl) else resolvedVideo
 

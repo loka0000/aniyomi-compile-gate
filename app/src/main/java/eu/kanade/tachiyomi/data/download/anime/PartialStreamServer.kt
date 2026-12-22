@@ -143,7 +143,13 @@ object PartialStreamServer {
 
     /** How much of [episodeId] is on the phone right now, so a slow download is not called a stall. */
     fun downloadedBytes(context: Context, episodeId: Long): Long =
-        runCatching { PartialDownloadStore(context).dataFile(episodeId.toString()).length() }.getOrDefault(0L)
+        runCatching {
+            // How far the file is fetched without a gap, not how big it is on disk: the downloader
+            // preallocates the whole file, so its length is the episode's full size from the first
+            // second and a stalled download was reported as progress - the player never gave up on
+            // it, and never fell back to the stream.
+            PartialDownloadStore(context).load(episodeId.toString())?.coversFrom(0L) ?: 0L
+        }.getOrDefault(0L)
 
     /** The stream to fall back to for [episodeId]: a partial file and a playlist both use this. */
     fun registerOnline(episodeId: Long, onlineUrl: String) {
