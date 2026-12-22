@@ -280,6 +280,15 @@ object CastController : SessionManagerListener<CastSession> {
                 castContext?.sessionManager?.currentCastSession?.isConnected == true
             }.getOrDefault(false)
 
+    /**
+     * True while the television is reading the stream from this phone.
+     *
+     * Only a DLNA set is served by this phone: a Chromecast fetches the link itself, so nothing here
+     * is uploaded for it and nothing on this phone has to be kept awake for it.
+     */
+    val isServingTheStream: Boolean
+        get() = dlnaSession != null
+
     /** The timer that takes the "connecting" line away when no TV ever comes up. */
     private var connectWatchdog: Job? = null
 

@@ -144,6 +144,8 @@ class CastNotificationService : Service() {
                     }
                 } else {
                     hadStatus = true
+                    // The set is connected now, whatever the order of the two was.
+                    holdThePhoneAwake()
                     // What the set did with the last press decides the next step, and the comparison
                     // is against the level it was at BEFORE the command: a set that moved took the
                     // press, and one that stayed exactly where it was ignored it because its own
@@ -240,14 +242,21 @@ class CastNotificationService : Service() {
     }
 
     /**
-     * Keeps the processor and the wifi up for as long as the cast runs.
+     * Keeps the processor and the wifi up while a DLNA set is reading the stream from this phone.
      *
      * The TV pulls the stream from this phone one segment at a time, and every request has to be
      * answered there and then: a dozing processor answers late, and a parked wifi does not answer at
      * all. Both are released with the service, so nothing is held past the cast.
+     *
+     * A Chromecast fetches the link itself and this phone serves it nothing, so a Google cast takes
+     * neither: the card was holding a partial wake lock and a low-latency wifi lock for the whole of
+     * a cast that needed none of it.
      */
     @Suppress("DEPRECATION")
     private fun holdThePhoneAwake() {
+        // Asked again on every report, not only when the service starts: the service can be up
+        // before the set is connected, and a Chromecast needs neither lock at all.
+        if (!CastController.isServingTheStream || wakeLock?.isHeld == true) return
         runCatching {
             wakeLock = getSystemService(PowerManager::class.java)
                 ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, CAST_WAKE_LOCK_TAG)
