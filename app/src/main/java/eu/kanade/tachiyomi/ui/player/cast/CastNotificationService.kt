@@ -70,7 +70,7 @@ class CastNotificationService : Service() {
     /** How far one press asks the set to move, doubled when the set ignored the last press. */
     private var stepSize = VOLUME_STEP
 
-    /** The volume the last press asked for, so the next status can say whether it moved. */
+    /** The volume before the last press, so the next status can say whether the set moved at all. */
     private var pendingVolume: Float? = null
     private var commandedMute: Boolean? = null
 
@@ -144,12 +144,14 @@ class CastNotificationService : Service() {
                     }
                 } else {
                     hadStatus = true
-                    // What the set did with the last press decides the next step: a set whose own
-                    // steps are coarser than one percent ignored it, and a press that changes
-                    // nothing looks like a dead button. The next one asks for twice as much, up to a
-                    // ceiling - the same rule the bar uses.
-                    pendingVolume?.let { asked ->
-                        stepSize = if (abs(status.volume - asked) < VOLUME_EPSILON) {
+                    // What the set did with the last press decides the next step, and the comparison
+                    // is against the level it was at BEFORE the command: a set that moved took the
+                    // press, and one that stayed exactly where it was ignored it because its own
+                    // steps are coarser than one percent. Comparing against the level that was
+                    // asked for was backwards - a fine set that reached the target looked ignored
+                    // (the step grew to 25%) and a coarse set that stayed put looked obeyed.
+                    pendingVolume?.let { before ->
+                        stepSize = if (abs(status.volume - before) < VOLUME_EPSILON) {
                             (stepSize * 2).coerceAtMost(MAX_VOLUME_STEP)
                         } else {
                             VOLUME_STEP
@@ -308,8 +310,8 @@ class CastNotificationService : Service() {
         val from = commandedVolume ?: status.volume
         val target = (from + direction * stepSize).coerceIn(0f, 1f)
         commandedVolume = target
-        // Remembered so the next status can say whether the set moved at all.
-        pendingVolume = target
+        // The level before the command, so the next status can say whether the set moved at all.
+        pendingVolume = from
         CastController.setVolume(target)
     }
 
