@@ -1359,8 +1359,12 @@ class AnimeDownloader(
     private fun addAllToQueue(downloads: List<AnimeDownload>) {
         _queueState.update {
             downloads.forEach { download ->
-                // A download restored as paused stays paused.
-                if (download.status != AnimeDownload.State.PAUSED) {
+                // A download restored as paused stays paused, and one the downloader gave up on
+                // stays given up on: this line runs on restore and on every reorder, and setting an
+                // ERROR row back to QUEUE rewrote failed=false and retried it on the next start.
+                if (download.status != AnimeDownload.State.PAUSED &&
+                    download.status != AnimeDownload.State.ERROR
+                ) {
                     download.status = AnimeDownload.State.QUEUE
                 }
             }
