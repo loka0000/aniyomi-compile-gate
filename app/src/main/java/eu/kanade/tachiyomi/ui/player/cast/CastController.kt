@@ -109,6 +109,15 @@ interface CastQueue {
      * number would walk episodes he cannot play and in the other direction.
      */
     fun selection(): List<Long>? = null
+
+    /**
+     * Whether a neighbour exists at all, ignoring whether a video could be found for it.
+     *
+     * A null [next] means two different things - the end of the queue, or an episode whose source
+     * gave nothing - and only one of them is the end of the queue. The first says nothing is there;
+     * the second is a failure he can act on, and saying "not found" hid it.
+     */
+    suspend fun hasNeighbour(current: CastItem, forward: Boolean): Boolean = false
 }
 
 /** The player's side of a cast: what it is playing, and how to stop and resume it locally. */
@@ -352,14 +361,20 @@ object CastController : SessionManagerListener<CastSession> {
                     }.getOrNull()
                 }
                 if (target == null) {
+                    // Three different things end up here, and they used to read as one: no queue at
+                    // all, nothing next to this episode, or an episode that is there with no video
+                    // behind it. Only the middle one is "not found".
+                    val neighbourExists = castQueue?.let {
+                        runCatching { it.hasNeighbour(current, forward) }.getOrDefault(false)
+                    } ?: false
+                    val message = when {
+                        castQueue == null -> AYMR.strings.cast_no_episode_list
+                        neighbourExists -> AYMR.strings.cast_episode_no_video
+                        forward -> AYMR.strings.no_next_episode
+                        else -> AYMR.strings.no_prev_episode
+                    }
                     appContext?.let { context ->
-                        Toast.makeText(
-                            context,
-                            context.stringResource(
-                                if (forward) AYMR.strings.no_next_episode else AYMR.strings.no_prev_episode,
-                            ),
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                        Toast.makeText(context, context.stringResource(message), Toast.LENGTH_SHORT).show()
                     }
                     return@launch
                 }
@@ -1851,6 +1866,12 @@ class EpisodeCastQueue(
     private val ordered = if (keepOrder) episodes else episodes.sortedBy { it.episodeNumber }
 
     override fun selection(): List<Long> = ordered.map { it.id }
+
+    override suspend fun hasNeighbour(current: CastItem, forward: Boolean): Boolean {
+        val index = ordered.indexOfFirst { it.id == current.episodeId }
+        if (index < 0) return false
+        return if (forward) index < ordered.lastIndex else index > 0
+    }
 
     private val seenStatus: SetSeenStatus by lazy { Injekt.get<SetSeenStatus>() }
 

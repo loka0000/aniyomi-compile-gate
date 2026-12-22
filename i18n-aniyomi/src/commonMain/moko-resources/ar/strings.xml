@@ -154,6 +154,8 @@
     <string name="player_aniskip_skip_intro_toast">تخطي المقدمة: %1$s</string>
     <string name="no_next_episode">الحلقة التالية غير موجودة!</string>
     <string name="no_prev_episode">الحلقة السابقة غير موجودة!</string>
+    <string name="cast_episode_no_video">الحلقة موجودة، بس المصدر مارجّعش لينك ليها</string>
+    <string name="cast_no_episode_list">مش قادر أجيب حلقات المسلسل ده</string>
     <string name="player_sheets_delay_set_as_default">تعيين كافتراضي</string>
     <string name="player_sheets_audio_delay_title">تأخير الصوت</string>
     <string name="player_sheets_audio_delay_audio_sound_heard">صوت مسموع</string>
