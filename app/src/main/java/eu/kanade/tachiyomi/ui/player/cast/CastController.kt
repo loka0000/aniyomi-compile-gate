@@ -727,32 +727,13 @@ object CastController : SessionManagerListener<CastSession> {
         runCatching { Injekt.get<CastRecord>().clear() }
         val dlna = dlnaSession
         if (dlna != null) {
-            settleCastProgress()
-            dlnaSession = null
-            dlnaJob?.cancel()
-            dlnaJob = null
-            scope.launch {
-                runCatching { dlna.stop() }
-                dlna.close()
-            }
-            CastStatusHolder.state.value = null
-            CastStatusHolder.connecting.value = null
-            // The card in the shade goes with the cast, from wherever it was unlinked: a card left
-            // behind is a cast that looks alive after it ended.
-            appContext?.let { CastNotificationService.stop(it) }
-            val resumeOnPhone = castFromPlayer
-            val position = lastDlnaPosition
-            lastDlnaPosition = 0L
-            lastDlnaDuration = 0L
-            item = null
-            queue = null
-            castFromPlayer = false
-            if (resumeOnPhone) bridge?.resumeLocalAt(position)
-            googleMuted = false
-            googleVolumeBeforeMute = null
-            return
+            endDlna(dlna)
         }
         val context = appContext ?: return
+        // The other side is ended as well. The app keeps one target, but a session that was left
+        // over from before that rule must not stay connected with no bar to control it - which is
+        // what happened when a Chromecast was connected beside a running DLNA cast and the X was
+        // pressed: it ended the set and left the Chromecast playing.
         runCatching { CastContext.getSharedInstance(context).sessionManager.endCurrentSession(true) }
         // A cast that was still connecting leaves the same line behind as a playing one.
         CastStatusHolder.connecting.value = null
@@ -760,6 +741,33 @@ object CastController : SessionManagerListener<CastSession> {
         googleVolumeBeforeMute = null
         stopGoogleRelay()
         CastNotificationService.stop(context)
+    }
+
+    /** Ends a DLNA cast: the set, the stream it was given, and everything the bar shows about it. */
+    private fun endDlna(dlna: DlnaSession) {
+        settleCastProgress()
+        dlnaSession = null
+        dlnaJob?.cancel()
+        dlnaJob = null
+        scope.launch {
+            runCatching { dlna.stop() }
+            dlna.close()
+        }
+        CastStatusHolder.state.value = null
+        CastStatusHolder.connecting.value = null
+        // The card in the shade goes with the cast, from wherever it was unlinked: a card left
+        // behind is a cast that looks alive after it ended.
+        appContext?.let { CastNotificationService.stop(it) }
+        val resumeOnPhone = castFromPlayer
+        val position = lastDlnaPosition
+        lastDlnaPosition = 0L
+        lastDlnaDuration = 0L
+        item = null
+        queue = null
+        castFromPlayer = false
+        if (resumeOnPhone) bridge?.resumeLocalAt(position)
+        googleMuted = false
+        googleVolumeBeforeMute = null
     }
 
     override fun onSessionStarted(session: CastSession, sessionId: String) {
@@ -783,11 +791,15 @@ object CastController : SessionManagerListener<CastSession> {
 
     override fun onSessionEnded(session: CastSession, error: Int) {
         runCatching { session.remoteMediaClient?.removeListener(mediaListener) }
+        stopGoogleRelay()
+        // A DLNA set that took over from this session is the cast now: this ending is not its
+        // ending, and clearing the state here blanked a set that was still playing, with the record
+        // of it thrown away in the same breath.
+        if (dlnaSession != null) return
         // The session ended without this app asking for it - the remote, or the receiver closing it -
         // so the cast is over and the record of it goes with it. When he ends it himself this has
         // already been cleared by stop(), and clearing it twice costs nothing.
         runCatching { Injekt.get<CastRecord>().clear() }
-        stopGoogleRelay()
         val position = positionOnEnd
         positionOnEnd = 0L
         // Settle the last position the receiver reported, so an episode watched on a Chromecast is
@@ -814,6 +826,16 @@ object CastController : SessionManagerListener<CastSession> {
     private fun attach(session: CastSession) {
         runCatching { session.remoteMediaClient?.addListener(mediaListener) }
         CastStatusHolder.connecting.value = null
+        // One target: a DLNA set that is playing is ended when a Chromecast session comes up, so the
+        // bar, the auto-advance and the X all speak about the same television. Two connected at once
+        // meant auto-advance fed the Chromecast while the bar drove the set.
+        dlnaSession?.let { set ->
+            endDlna(set)
+            scope.launch {
+                runCatching { set.stop() }
+                set.close()
+            }
+        }
         // A cast that is already running keeps what it is playing; a fresh session takes the
         // player's episode when the player is the one that asked for it.
         if (item != null) {
@@ -971,6 +993,10 @@ object CastController : SessionManagerListener<CastSession> {
         fromPlayer: Boolean = false,
     ): Result<Unit> {
         val context = appContext ?: return Result.failure(IllegalStateException("Cast is not ready yet"))
+        // One target: a Chromecast session that is up is ended when a set is picked here, or both
+        // stay connected and the app drives one while the other is still playing.
+        runCatching { CastContext.getSharedInstance(context).sessionManager.endCurrentSession(true) }
+        stopGoogleRelay()
         dlnaJob?.cancel()
         dlnaJob = null
         dlnaSession?.close()
