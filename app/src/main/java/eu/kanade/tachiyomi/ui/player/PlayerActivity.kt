@@ -413,6 +413,11 @@ class PlayerActivity : BaseActivity() {
         )
 
         viewModel.saveCurrentEpisodeWatchingProgress()
+        // The next episode starts clean. Without this the finished episode's stream, its tracks and
+        // the «he turned subtitles off» flag all came along: the sheet showed the old file's tracks,
+        // a subtitle he had switched off stayed off on the new episode, and the cast queue could
+        // send the old address under the new title. The same reset the episode-change path runs.
+        viewModel.resetState()
 
         lifecycleScope.launchNonCancellable {
             viewModel.updateIsLoadingEpisode(true)
