@@ -55,6 +55,20 @@ class DlnaRelay(
     /** The tokens in the order they were published, so the oldest can be dropped first. */
     private val order = java.util.concurrent.ConcurrentLinkedQueue<String>()
 
+    /** Guards [order] and the eviction: NanoHTTPD serves on several threads at once. */
+    private val orderLock = Any()
+
+    /**
+     * How many links are kept: the cap, raised to fit the largest playlist served.
+     *
+     * A playlist longer than the cap publishes more links than the cap holds, and those are exactly
+     * the ones the set asks for next. The pin only covers the response being built, so the publish
+     * after it trimmed back to 512 and dropped the first segments of a playlist that was still being
+     * played. The cap grows with the largest playlist the relay has served and never shrinks.
+     */
+    @Volatile
+    private var cap = KEEP_TARGETS
+
     /** Streams this phone is still making: the file grows while the set reads it. */
     private val lives = ConcurrentHashMap<String, LiveCastGain.Live>()
 
@@ -124,22 +138,25 @@ class DlnaRelay(
      * that is not part of it trims back.
      */
     private fun trimPublished(keep: String, pinned: Set<String>) {
-        // A playlist fetched a second time publishes the same links again: without this the order
-        // grew a second copy of every line and the cap evicted the ones the first fetch handed out.
-        if (!order.contains(keep)) order.add(keep)
-        var excess = order.size - KEEP_TARGETS
-        if (excess <= 0) return
-        val stillNeeded = ArrayList<String>()
-        while (excess > 0) {
-            val oldest = order.poll() ?: break
-            if (oldest == keep || oldest in pinned) {
-                stillNeeded.add(oldest)
-                continue
+        synchronized(orderLock) {
+            // A playlist fetched a second time publishes the same links again: without this the
+            // order grew a second copy of every line and the cap evicted the ones the first fetch
+            // handed out.
+            if (!order.contains(keep)) order.add(keep)
+            var excess = order.size - cap
+            if (excess <= 0) return
+            val stillNeeded = ArrayList<String>()
+            while (excess > 0) {
+                val oldest = order.poll() ?: break
+                if (oldest == keep || oldest in pinned) {
+                    stillNeeded.add(oldest)
+                    continue
+                }
+                drop(oldest)
+                excess -= 1
             }
-            drop(oldest)
-            excess -= 1
+            order.addAll(stillNeeded)
         }
-        order.addAll(stillNeeded)
     }
 
     /** Forgets a published link: the set that asks for it now gets a 404. */
@@ -499,6 +516,10 @@ class DlnaRelay(
                 }
             }
         if (segments > 0) DlnaAudioGain.noteSegments(allTransportStream)
+        // The whole response's links are kept until they are replaced by newer ones: a playlist is
+        // fetched again and again while it plays, and it must not lose its own first segments to the
+        // cap in between.
+        if (pinned.size + KEEP_TARGETS > cap) cap = pinned.size + KEEP_TARGETS
         return rewritten
     }
 
