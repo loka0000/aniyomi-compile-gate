@@ -511,6 +511,26 @@ object AnimeParts {
             .getOrNull()
 
     /**
+     * Reads something the answer itself depends on, recording a failure instead of hiding it.
+     *
+     * The counterpart of [enriching] for the reads that are the answer and not the extra detail:
+     * a chain read that failed makes the answer partial, so it is not cached as complete and the
+     * guide cannot write a cut chain over the entry's stored parts.
+     */
+    private suspend fun <T> reading(
+        label: String,
+        failures: MutableList<String>,
+        block: suspend () -> T,
+    ): T? =
+        runCatching { block() }
+            .onFailure { error ->
+                if (error is CancellationException) throw error
+                failures.add(label)
+                logcat(LogPriority.DEBUG, error) { "parts: $label" }
+            }
+            .getOrNull()
+
+    /**
      * Reads [ids] a few at a time. One after another was the slow path: a long series asked its
      * neighbours one by one, two requests each, and the block waited on every one of them.
      */
@@ -572,9 +592,14 @@ object AnimeParts {
         title: String,
         failures: MutableList<String> = mutableListOf(),
     ): List<Season> {
-        val start = remoteId ?: anilistSearch(title) ?: return emptyList()
+        // The entry and its neighbours are the answer, not an enrichment: a 429, a 500 or a timeout
+        // used to be recorded nowhere, so the chain was cut at the entry he is on and, because the
+        // answer still had seasons in it and no failure, that short answer was cached as complete
+        // for six hours and could be written over the entry's stored parts.
+        val start = remoteId ?: reading("anilist:search", failures) { anilistSearch(title) }
+            ?: return emptyList()
         val nodes = LinkedHashMap<Long, Node>()
-        enriching("anilist:entry") { readAnilist(listOf(start)) }
+        reading("anilist:entry", failures) { readAnilist(listOf(start)) }
             ?.forEach { nodes[it.id] = it }
         // The chain is walked both ways from the entry he is on: its precursors back to the first
         // part, then its sequels forward. Two rounds are enough for the neighbours to name the rest.
@@ -585,7 +610,7 @@ object AnimeParts {
                 .distinct()
                 .take(MAX_ENTRIES)
             if (wanted.isEmpty()) return@repeat
-            enriching("anilist:neighbours") { readAnilist(wanted) }
+            reading("anilist:neighbours", failures) { readAnilist(wanted) }
                 ?.forEach { nodes[it.id] = it }
         }
         if (nodes.isEmpty()) return emptyList()
