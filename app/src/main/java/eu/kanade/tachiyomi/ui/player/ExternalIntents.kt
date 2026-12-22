@@ -442,12 +442,11 @@ class ExternalIntents {
         // Update the episode's progress and history
         launchIO {
             if (cause == "playback_completion") {
-                saveEpisodeProgress(
-                    currentExtEpisode,
-                    anime,
-                    currentExtEpisode.totalSeconds,
-                    currentExtEpisode.totalSeconds,
-                )
+                // The length the player itself reported, not the stored one: a first watch through
+                // an external player has nothing stored yet, so total_seconds is 0 and a real
+                // completion was written as 0/0 - never read as finished, never marked watched.
+                val end = duration.takeIf { it > 0L } ?: currentExtEpisode.totalSeconds
+                saveEpisodeProgress(currentExtEpisode, anime, end, end)
             } else if (hasPosition) {
                 saveEpisodeProgress(currentExtEpisode, anime, currentPosition, duration)
             }
