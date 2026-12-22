@@ -1087,6 +1087,11 @@ object CastController : SessionManagerListener<CastSession> {
         fromPlayer: Boolean = false,
     ): Result<Unit> {
         val context = appContext ?: return Result.failure(IllegalStateException("Cast is not ready yet"))
+        // The switch is a feature switch, not only a hidden button: nothing connects a set with it
+        // off, however the picker was reached.
+        if (!Injekt.get<FeaturePreferences>().cast().get()) {
+            return Result.failure(IllegalStateException("Casting is turned off"))
+        }
         // One target: a Chromecast session that is up is ended when a set is picked here, or both
         // stay connected and the app drives one while the other is still playing.
         runCatching { CastContext.getSharedInstance(context).sessionManager.endCurrentSession(true) }

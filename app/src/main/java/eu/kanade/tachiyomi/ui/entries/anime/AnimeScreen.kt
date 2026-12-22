@@ -130,6 +130,9 @@ class AnimeScreen(
         var castPickerOpen by remember { mutableStateOf(false) }
         var seasonActions by remember { mutableStateOf<SeasonAnime?>(null) }
         val serversSheetEnabled by remember { Injekt.get<FeaturePreferences>() }.serversSheet().collectAsState()
+        // The cast feature switch: with it off the player hides its cast button and the episode
+        // sheet does not offer one, and this page kept opening the picker anyway.
+        val castEnabled by remember { Injekt.get<FeaturePreferences>() }.cast().collectAsState()
 
         LaunchedEffect(successState.anime, screenModel.source) {
             if (isAnimeHttpSource) {
@@ -183,7 +186,11 @@ class AnimeScreen(
                         }
                     }
                 },
-                onClickCast = { castPickerOpen = true },
+                onClickCast = if (castEnabled) {
+                    { castPickerOpen = true }
+                } else {
+                    null
+                },
                 onCastEpisode = { episode -> serversEpisode = episode },
                 onDownloadEpisode = screenModel::runEpisodeDownloadActions.takeIf {
                     !successState.source.isLocalOrStub() && successState.anime.fetchType == FetchType.Episodes
