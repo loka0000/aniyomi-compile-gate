@@ -705,7 +705,11 @@ private fun AnimeScreenSmallImpl(
                             val showAiring = state.airingTime > 0L &&
                                 showNextEpisodeAirTime &&
                                 state.anime.status.toInt() != SAnime.COMPLETED
-                            var airingTimer by remember { mutableLongStateOf(state.airingTime) }
+                            // Keyed on the time itself: a refresh that moves the next episode left the
+                            // remembered value on the old one, so the countdown froze there.
+                            var airingTimer by remember(state.airingTime) {
+                                mutableLongStateOf(state.airingTime)
+                            }
                             LaunchedEffect(key1 = airingTimer) {
                                 if (airingTimer > 0L) {
                                     delay(1000L)
@@ -1124,7 +1128,11 @@ fun AnimeScreenLargeImpl(
                                 val showAiring = state.airingTime > 0L &&
                                     showNextEpisodeAirTime &&
                                     state.anime.status.toInt() != SAnime.COMPLETED
-                                var airingTimer by remember { mutableLongStateOf(state.airingTime) }
+                                // Keyed on the time itself: a refresh that moves the next episode left the
+                                // remembered value on the old one, so the countdown froze there.
+                                var airingTimer by remember(state.airingTime) {
+                                    mutableLongStateOf(state.airingTime)
+                                }
                                 LaunchedEffect(key1 = airingTimer) {
                                     if (airingTimer > 0L) {
                                         delay(1000L)
