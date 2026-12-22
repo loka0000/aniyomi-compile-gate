@@ -73,6 +73,9 @@ object PartialStreamServer {
     /** How long a read waits at the edge of the download before it gives up. */
     private const val WAIT_MS = 60_000L
 
+    /** How many episodes' fallback links are kept before the map is emptied. */
+    private const val ONLINE_KEEP = 32
+
     private var server: Server? = null
 
     /** The stream each episode would be played from if it were not being downloaded. */
@@ -154,6 +157,9 @@ object PartialStreamServer {
 
     /** The stream to fall back to for [episodeId]: a partial file and a playlist both use this. */
     fun registerOnline(episodeId: Long, onlineUrl: String) {
+        // One entry per episode played from a partial, and nothing removed them: a long session of
+        // episodes kept every address it had ever served.
+        if (online.size > ONLINE_KEEP) online.clear()
         online[episodeId] = onlineUrl
     }
 
@@ -215,7 +221,10 @@ object PartialStreamServer {
                 return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "no")
             }
             val range = session.headers["range"]
-            val spec = range?.substringAfter("bytes=", "")
+            // A multi-range request ("bytes=0-99,200-299") is answered with its first range: this
+            // server sends one body, and reading the whole spec as one range answered the whole
+            // file.
+            val spec = range?.substringAfter("bytes=", "")?.substringBefore(',')
             val start = spec?.substringBefore('-')?.toLongOrNull() ?: 0L
             val requestedEnd = spec?.substringAfter('-', "")?.toLongOrNull()
             // "bytes=-500" asks for the last five hundred bytes, not for the first five hundred and
