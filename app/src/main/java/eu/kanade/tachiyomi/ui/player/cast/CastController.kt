@@ -617,8 +617,6 @@ object CastController : SessionManagerListener<CastSession> {
         episodeId = castItem.episodeId,
         animeTitle = castItem.animeTitle,
         episodeName = castItem.episodeName,
-        position = castItem.positionMs,
-        at = System.currentTimeMillis(),
     )
 
     /** What every cast remembers, whichever way it went out. */
@@ -1393,7 +1391,10 @@ object CastController : SessionManagerListener<CastSession> {
             posterUrl = current.posterUrl,
             lost = lost,
             gainPercent = known?.gainPercent ?: 100,
-            gainMode = session.quietMode()?.name ?: "OFF",
+            // The set's own quiet mode only exists once the level was moved onto the set; for a
+            // stream this phone serves, the relay's stage is the one that is really doing it. This
+            // fell back to "OFF" on every poll, so the bar threw away what a press had just shown.
+            gainMode = session.quietMode()?.name ?: DlnaAudioGain.mode.name,
             // Asked of the session, which knows whether a copy or a stream of this phone's is what
             // the set is playing. The relay's mode said "unsupported" for every single-file stream
             // by design, so the bar told him to use the TV's volume while the copy was being made.

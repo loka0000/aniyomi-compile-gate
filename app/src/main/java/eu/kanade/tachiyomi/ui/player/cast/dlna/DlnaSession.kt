@@ -96,7 +96,6 @@ class DlnaSession(
 
     /** What the set said about the volume under its own floor; asked once per cast, then kept. */
     private var support: DlnaVolumeSupport? = null
-    private var supportAsked = false
 
     val deviceName: String get() = device.friendlyName
 
@@ -370,7 +369,6 @@ class DlnaSession(
         // failure is asked again the next time the sheet opens.
         if (support != null) return support
         support = runCatching { renderer.volumeSupport() }.getOrNull()
-        supportAsked = true
         return support
     }
 

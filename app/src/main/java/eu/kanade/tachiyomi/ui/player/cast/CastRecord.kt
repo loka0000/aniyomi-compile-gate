@@ -20,8 +20,6 @@ class CastRecord(
         val episodeId: Long,
         val animeTitle: String,
         val episodeName: String,
-        val position: Long,
-        val at: Long,
     )
 
     fun last(): Last? = runCatching {
@@ -36,8 +34,6 @@ class CastRecord(
             episodeId = episodeId,
             animeTitle = json.optString("animeTitle"),
             episodeName = json.optString("episodeName"),
-            position = json.optLong("position"),
-            at = json.optLong("at"),
         )
     }.getOrNull()
 
@@ -47,8 +43,6 @@ class CastRecord(
             .put("episodeId", last.episodeId)
             .put("animeTitle", last.animeTitle)
             .put("episodeName", last.episodeName)
-            .put("position", last.position)
-            .put("at", last.at)
         preferenceStore.getString(KEY, "").set(json.toString())
     }
 
