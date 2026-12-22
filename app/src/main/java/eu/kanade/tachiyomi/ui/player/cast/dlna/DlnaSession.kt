@@ -58,6 +58,20 @@ class DlnaSession(
     private var requestedLevel: Int = 100
     private var pendingSeekMs: Long? = null
 
+    /** The link the set was given before this phone started making one, so it can be put back. */
+    private var originalUrl: String? = null
+    private var originalMime: String? = null
+    private var originalLength: Long? = null
+
+    /**
+     * True once the set took a stream this phone made and then did not play it: the cast was put back
+     * on the link it had, and the level comes from the set's own volume. The bar says so instead of
+     * leaving a percentage that nothing is applying.
+     */
+    @Volatile
+    var gainFellBack: Boolean = false
+        private set
+
     /**
      * True while the set is being moved onto a copy. Its answers in that moment are about a link
      * that is not playing yet - a zero position, a length read before the file is open - so the
@@ -114,10 +128,15 @@ class DlnaSession(
         // under the set while it plays. A single file cannot be turned down as it is served, so the
         // set is given the stream this phone makes at that level from the start; a set that will not
         // take it keeps the plain link, and the level then comes from its own volume.
+        gainFellBack = false
+        // Nothing to put back until the set has been given a link of its own.
+        originalUrl = null
+        originalMime = null
+        originalLength = null
         val startLevel = DlnaAudioGain.percent
         if (startLevel < 100) {
             relay?.setGain(startLevel)
-            if (mimeType != HLS_MIME && startLiveGain(video, startLevel, startMs)) {
+            if (mimeType != HLS_MIME && startLiveGain(video, startLevel, startMs) == LiveSwitch.PLAYING) {
                 logcat(LogPriority.INFO) { "cast gain: the cast starts at $startLevel%" }
                 return true
             }
@@ -127,6 +146,11 @@ class DlnaSession(
             lastFailure = renderer.lastError
             return false
         }
+        // What the set is playing now, kept so a stream this phone makes can be undone: the level is
+        // only ever taken off here, and a set that will not play the phone's stream gets this back.
+        originalUrl = url
+        originalMime = mimeType
+        originalLength = file?.sizeBytes
         // A set takes the link and then loads it, and while it loads it refuses both the seek and
         // the play: the episode started at the beginning, or sat still until play was pressed on the
         // phone. It is given the time to finish loading before it is asked for either.
@@ -187,6 +211,21 @@ class DlnaSession(
         return false
     }
 
+    /**
+     * Whether the set is playing within [withinMs].
+     *
+     * A set given a playlist has to fetch it and its first segment before it reports anything, so
+     * the short check above is not enough to tell a slow start from a link it will not play.
+     */
+    private suspend fun playingWithin(withinMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + withinMs
+        while (System.currentTimeMillis() < deadline) {
+            if (renderer.transportState() == PLAYING) return true
+            delay(POLL_MS)
+        }
+        return false
+    }
+
     private fun streamUrl(video: Video, file: CastFile?): String? {
         val url = video.videoUrl
         // A downloaded episode is served from the phone, so the TV plays the file, not the stream.
@@ -223,7 +262,12 @@ class DlnaSession(
             val video = currentVideo ?: return false
             val level = requestedLevel
             stopLiveGain()
-            if (startLiveGain(video, level, positionMs)) return true
+            val switched = startLiveGain(video, level, positionMs)
+            if (switched == LiveSwitch.PLAYING) return true
+            // The stream the set was playing was stopped to make this one, so a switch that never
+            // got that far leaves it on a link that no longer answers: it goes back to its own link,
+            // at the second he asked for.
+            if (switched == LiveSwitch.NOT_STARTED && restoreOriginalLink(positionMs)) return true
         }
         if (switching) {
             // A set drops a seek while it loads a new link, so the press is kept and asked for once
@@ -348,14 +392,19 @@ class DlnaSession(
             requestedLevel = level
             // A stream this phone makes as it plays: no preparation at all, the level is in the
             // sound from the first second. The copy below is only for what cannot be streamed.
-            if (startLiveGain(video, level)) return Quiet.PHONE
-            val copy = copyFor(level)
-            if (copy != null) {
-                launchCopy { switchToCopy(copy) }
-            } else {
-                prepareCopy(level)
+            when (startLiveGain(video, level)) {
+                LiveSwitch.PLAYING -> return Quiet.PHONE
+                LiveSwitch.NOT_TAKEN -> Unit
+                LiveSwitch.NOT_STARTED -> {
+                    val copy = copyFor(level)
+                    if (copy != null) {
+                        launchCopy { switchToCopy(copy) }
+                    } else {
+                        prepareCopy(level)
+                    }
+                    return Quiet.PHONE
+                }
             }
-            return Quiet.PHONE
         }
         // This stream cannot be rebuilt here, so this stage steps out of the way and the set is
         // asked for the level instead: the level is taken off once, not twice.
@@ -452,18 +501,34 @@ class DlnaSession(
     // the button opens with meant twenty minutes of encoding in the background for a cast that may
     // never need it, with the bar reporting work nobody asked for.
 
+    /** What became of a switch onto a stream this phone makes. */
+    private enum class LiveSwitch {
+        /** The set is playing the stream. */
+        PLAYING,
+
+        /** Nothing was said to the set: it still has the link it had, and a copy is tried instead. */
+        NOT_STARTED,
+
+        /** The set took the playlist and did not play it: its own link was put back. */
+        NOT_TAKEN,
+    }
+
     /**
      * Points the set at a stream this phone makes as it plays, with the level already in its sound.
-     * False when the stream cannot be made, and the caller then falls back to a copy.
+     *
+     * [LiveSwitch.NOT_STARTED] when the stream cannot be made and the caller falls back to a copy,
+     * [LiveSwitch.NOT_TAKEN] when the set was moved onto it and did not play it - the link it had is
+     * put back at the second it was at, and the level is left to the set's own volume.
      */
-    private suspend fun startLiveGain(video: Video, level: Int, atMs: Long? = null): Boolean {
-        val relay = relay ?: return false
+    private suspend fun startLiveGain(video: Video, level: Int, atMs: Long? = null): LiveSwitch {
+        val relay = relay ?: return LiveSwitch.NOT_STARTED
         stopLiveGain()
         val position = atMs ?: pendingSeekMs ?: renderer.position()?.positionMs ?: 0L
-        val live = LiveCastGain.start(context, Uri.parse(video.videoUrl), level, position) ?: return false
+        val live = LiveCastGain.start(context, Uri.parse(video.videoUrl), level, position)
+            ?: return LiveSwitch.NOT_STARTED
         val url = relay.publishLive(live) ?: run {
             live.stop()
-            return false
+            return LiveSwitch.NOT_STARTED
         }
         liveGain = live
         // Nothing is said to the set until the stream has something behind it. The set used to be
@@ -480,24 +545,55 @@ class DlnaSession(
                 "cast gain: the stream did not start, the set keeps the original link"
             }
             stopLiveGain()
-            return false
+            return LiveSwitch.NOT_STARTED
         }
         // The set is given a playlist, not a file: it plays each closed segment while the next is
         // still being made, and a length would be a promise this phone cannot keep.
-        val accepted = renderer.setStream(url, "application/vnd.apple.mpegurl", currentTitle, null)
+        val accepted = renderer.setStream(url, HLS_MIME, currentTitle, null)
         if (!accepted) {
             logcat(LogPriority.INFO) { "cast gain: the set refused hls, falling back to a copy" }
             stopLiveGain()
-            return false
+            return LiveSwitch.NOT_STARTED
         }
         logcat(LogPriority.INFO) { "cast gain: hls accepted by the set" }
         switching = true
-        try {
+        val playing = try {
             renderer.play()
-            pendingSeekMs = null
+            // The set took the address; that is not the same as playing it. A set that stops on the
+            // playlist used to leave the cast dead on the television with nothing to bring it back,
+            // so it is given the time a link is given, and then the link it had is put back.
+            playingWithin(READY_TIMEOUT_MS).also {
+                if (it) pendingSeekMs = null
+            }
         } finally {
             switching = false
         }
+        if (playing) return LiveSwitch.PLAYING
+        logcat(LogPriority.INFO) { "cast gain: the set did not play the stream, putting its link back" }
+        // Put back before the stream is stopped: the link is what the set is being moved off.
+        val restored = restoreOriginalLink(position)
+        stopLiveGain()
+        gainFellBack = true
+        if (!restored) {
+            logcat(LogPriority.INFO) { "cast gain: there was no earlier link to put back" }
+        }
+        return LiveSwitch.NOT_TAKEN
+    }
+
+    /**
+     * Puts the set back on the link it was given before this phone made one, at [position].
+     *
+     * False when there is no such link yet, which is the case while a cast is still starting: the
+     * caller then hands the set its own link itself.
+     */
+    private suspend fun restoreOriginalLink(position: Long): Boolean {
+        val url = originalUrl ?: return false
+        val mime = originalMime ?: return false
+        if (!renderer.setStream(url, mime, currentTitle, originalLength)) return false
+        awaitReady()
+        renderer.seekTo(position)
+        if (!reached(position)) renderer.seekTo(position)
+        if (!playing()) renderer.play()
         return true
     }
 
@@ -573,16 +669,25 @@ class DlnaSession(
         // second he was at is the second to come back to.
         val position = pendingSeekMs ?: renderer.position()?.positionMs ?: 0L
         switching = true
-        try {
+        val playing = try {
             if (!renderer.setStream(link, "video/mp4", currentTitle, copy.length())) return
-            servedCopy = copy
             awaitReady()
             renderer.seekTo(position)
             if (!reached(position)) renderer.seekTo(position)
             if (!playing()) renderer.play()
+            // The same guard the stream gets: a set that took the link and never played it is not
+            // left on a copy it will not open, with the cast dead on the television.
+            playingWithin(READY_TIMEOUT_MS).also {
+                if (it) servedCopy = copy
+            }
         } finally {
             switching = false
             pendingSeekMs = null
+        }
+        if (!playing) {
+            logcat(LogPriority.INFO) { "cast gain: the set did not play the copy, putting its link back" }
+            restoreOriginalLink(position)
+            gainFellBack = true
         }
     }
 

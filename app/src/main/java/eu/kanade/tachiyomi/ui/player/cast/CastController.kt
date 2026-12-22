@@ -1064,7 +1064,8 @@ object CastController : SessionManagerListener<CastSession> {
             lost = lost,
             gainPercent = known?.gainPercent ?: 100,
             gainMode = session.quietMode()?.name ?: "OFF",
-            gainUnsupported = DlnaAudioGain.mode == DlnaAudioGain.Mode.UNSUPPORTED ||
+            gainUnsupported = session.gainFellBack ||
+                DlnaAudioGain.mode == DlnaAudioGain.Mode.UNSUPPORTED ||
                 DlnaAudioGain.Mode.FAILED == DlnaAudioGain.mode,
             // Only the stream being cast reports its own progress: a copy made for a link he has
             // already moved on from is not this bar's business.
