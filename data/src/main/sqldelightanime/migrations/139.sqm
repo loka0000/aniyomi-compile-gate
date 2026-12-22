@@ -14,4 +14,4 @@ SET last_second_seen = last_second_seen * 1000,
     total_seconds    = total_seconds * 1000
 WHERE (total_seconds > 0 AND total_seconds <= 14400)
    OR (total_seconds = 0 AND last_second_seen > 0 AND last_second_seen <= 14400)
-   OR (total_seconds > 0 AND last_second_seen > total_seconds);
+   OR (total_seconds > 0 AND total_seconds <= 14400 AND last_second_seen > total_seconds);
