@@ -62,7 +62,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import tachiyomi.domain.feature.service.FeaturePreferences
 import tachiyomi.i18n.aniyomi.AYMR
-import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -343,10 +343,11 @@ fun DoubleTapToSeekOvals(
     modifier: Modifier = Modifier,
 ) {
     // The number says how far, the words say what it is: a bare "10" was a number with no unit, and
-    // the sign alone carried the direction. The overlay reads like "-10 ث" / "-10 seconds".
+    // the sign alone carried the direction. The count is pluralized, so it reads like "-10 ث" in
+    // Arabic and "-10 seconds" in English; the sign is added outside the plural.
     val seconds = abs(amount)
     val label = text ?: seconds.takeIf { it != 0 }?.let { count ->
-        val spelled = stringResource(AYMR.strings.player_seek_n_seconds, count)
+        val spelled = pluralStringResource(AYMR.plurals.player_seek_seconds, count = count, count)
         if (amount > 0) "+$spelled" else "\u2212$spelled"
     }
     if (label != null) {

@@ -56,6 +56,10 @@
         <item quantity="one">Episodes %1$s and %2$d more</item>
         <item quantity="other">Episodes %1$s and %2$d more</item>
     </plurals>
+    <plurals name="player_seek_seconds">
+        <item quantity="one">%1$d second</item>
+        <item quantity="other">%1$d seconds</item>
+    </plurals>
     <plurals name="hoster_video_count">
         <item quantity="one">%d video</item>
         <item quantity="other">%d videos</item>

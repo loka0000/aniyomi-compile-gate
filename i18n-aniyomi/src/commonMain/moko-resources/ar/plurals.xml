@@ -112,6 +112,14 @@
         <item quantity="many">الحلقات %1$s و %2$d أخرى</item>
         <item quantity="other">الحلقات %1$s و %2$d أخرى</item>
     </plurals>
+    <plurals name="player_seek_seconds">
+        <item quantity="zero">%1$d ثانية</item>
+        <item quantity="one">%1$d ثانية</item>
+        <item quantity="two">ثانيتين</item>
+        <item quantity="few">%1$d ثوانٍ</item>
+        <item quantity="many">%1$d ثانية</item>
+        <item quantity="other">%1$d ثانية</item>
+    </plurals>
     <plurals name="hoster_video_count">
         <item quantity="zero">%d فيديو</item>
         <item quantity="one">%d فيديو</item>
