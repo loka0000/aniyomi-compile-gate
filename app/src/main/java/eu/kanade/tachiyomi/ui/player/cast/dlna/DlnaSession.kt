@@ -435,6 +435,12 @@ class DlnaSession(
             relay?.setGain(100)
             restoreSetVolume()
             quiet = null
+            // A copy already being made for a level he has since turned off is cancelled, and the
+            // level it was made for is forgotten: it finished after the switch and passed the check
+            // in prepareCopy, so the set was moved onto a quieter file while the bar read 100%.
+            requestedLevel = 100
+            copyJob?.cancel()
+            copyJob = null
             // A stream this phone is making has the level in its own sound - it was baked in when
             // the stream was made - so turning the relay's level off changes nothing on the
             // television: it played on quiet while the bar read 100% and off. The set is put back on
