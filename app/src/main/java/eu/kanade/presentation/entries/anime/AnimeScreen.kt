@@ -2094,7 +2094,9 @@ private fun formatAirDate(milliseconds: Long): String {
 
 /** A position or a length as hours, minutes and seconds; every caller passes milliseconds. */
 private fun formatTime(milliseconds: Long): String {
-    return if (milliseconds > 3600000L) {
+    // At one hour exactly the hour field is used: "> 3600000" left a one-hour episode reading
+    // "60:00", which is a length no player shows.
+    return if (milliseconds >= 3600000L) {
         String.format(
             "%d:%02d:%02d",
             TimeUnit.MILLISECONDS.toHours(milliseconds),
