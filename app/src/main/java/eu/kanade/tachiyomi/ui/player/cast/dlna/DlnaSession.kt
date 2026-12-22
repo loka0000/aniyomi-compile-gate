@@ -129,10 +129,13 @@ class DlnaSession(
         // set is given the stream this phone makes at that level from the start; a set that will not
         // take it keeps the plain link, and the level then comes from its own volume.
         gainFellBack = false
-        // Nothing to put back until the set has been given a link of its own.
-        originalUrl = null
-        originalMime = null
-        originalLength = null
+        // What the set is given when nothing else is happening, kept before anything is tried: a
+        // stream this phone makes can then always be undone, including the one this cast may start
+        // on. The level is only ever taken off here, and a set that will not play the phone's stream
+        // gets this back.
+        originalUrl = url
+        originalMime = mimeType
+        originalLength = file?.sizeBytes
         val startLevel = DlnaAudioGain.percent
         if (startLevel < 100) {
             relay?.setGain(startLevel)
@@ -146,11 +149,6 @@ class DlnaSession(
             lastFailure = renderer.lastError
             return false
         }
-        // What the set is playing now, kept so a stream this phone makes can be undone: the level is
-        // only ever taken off here, and a set that will not play the phone's stream gets this back.
-        originalUrl = url
-        originalMime = mimeType
-        originalLength = file?.sizeBytes
         // A set takes the link and then loads it, and while it loads it refuses both the seek and
         // the play: the episode started at the beginning, or sat still until play was pressed on the
         // phone. It is given the time to finish loading before it is asked for either.
@@ -391,6 +389,32 @@ class DlnaSession(
             relay?.setGain(100)
             restoreSetVolume()
             quiet = null
+            // A stream this phone is making has the level in its own sound - it was baked in when
+            // the stream was made - so turning the relay's level off changes nothing on the
+            // television: it played on quiet while the bar read 100% and off. The set is put back on
+            // the link it had, at the second it is at, the same way back the failed switch takes.
+            if (liveGain != null || servedCopy != null) {
+                val position = pendingSeekMs ?: renderer.position()?.positionMs ?: 0L
+                switching = true
+                val restored = try {
+                    restoreOriginalLink(position)
+                } finally {
+                    switching = false
+                    pendingSeekMs = null
+                }
+                if (restored) {
+                    stopLiveGain()
+                    servedCopy = null
+                    gainFellBack = false
+                } else {
+                    // Nothing to go back to, or the set would not take it: stopping the stream now
+                    // would leave the cast dead, so it is left playing at the level it has and the
+                    // log says why the bar and the television disagree.
+                    logcat(LogPriority.INFO) {
+                        "cast gain: the level is off but the phone's stream could not be undone"
+                    }
+                }
+            }
             return Quiet.OFF
         }
         // The bytes pass through this phone, so the level is taken off here first: it is the one
