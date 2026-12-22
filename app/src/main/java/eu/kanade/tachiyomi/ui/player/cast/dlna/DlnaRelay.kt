@@ -94,32 +94,59 @@ class DlnaRelay(
      */
     fun publishOwn(url: String, headers: Headers?): String? = publish(url, headers, own = true)
 
-    private fun publish(url: String, headers: Headers?, own: Boolean): String? {
+    private fun publish(
+        url: String,
+        headers: Headers?,
+        own: Boolean = false,
+        pinned: MutableSet<String>? = null,
+    ): String? {
         if (!own && !isRelayable(url)) return null
         val host = lanAddress() ?: return null
         if (!ensureStarted()) return null
         val token = tokens[url] ?: UUID.randomUUID().toString().replace("-", "").also { tokens[url] = it }
         targets[token] = Target(url, headers)
-        trimPublished(token)
+        pinned?.add(token)
+        trimPublished(token, pinned ?: emptySet())
         return "http://$host:$listeningPort/s/$token.${CastStreams.extensionOf(CastStreams.mimeOf(url))}"
     }
 
     /**
-     * Keeps the published links bounded, oldest first, and never the one just published.
+     * Keeps the published links bounded, oldest first, and never one a response still needs.
      *
      * A long live cast publishes a segment per refresh and nothing removed them, so both maps grew
      * for the whole cast. Emptying them when they got big was worse: it dropped the links the set
      * was playing from, and the copy a level had just published. The oldest go, the newest stay.
+     *
+     * [pinned] is every token the playlist being built right now names. A playlist longer than the
+     * cap publishes more links than the cap holds, and those are exactly the ones the set asks for
+     * next: trimming them evicted the response's own first segments, and the set 404'd a few
+     * seconds into the episode. While a response is being built the cap gives way; the next publish
+     * that is not part of it trims back.
      */
-    private fun trimPublished(keep: String) {
-        order.add(keep)
-        while (order.size > KEEP_TARGETS) {
+    private fun trimPublished(keep: String, pinned: Set<String>) {
+        // A playlist fetched a second time publishes the same links again: without this the order
+        // grew a second copy of every line and the cap evicted the ones the first fetch handed out.
+        if (!order.contains(keep)) order.add(keep)
+        var excess = order.size - KEEP_TARGETS
+        if (excess <= 0) return
+        val stillNeeded = ArrayList<String>()
+        while (excess > 0) {
             val oldest = order.poll() ?: break
-            if (oldest == keep) continue
-            targets.remove(oldest)
-            for (url in tokens.keys.toList()) {
-                if (tokens[url] == oldest) tokens.remove(url)
+            if (oldest == keep || oldest in pinned) {
+                stillNeeded.add(oldest)
+                continue
             }
+            drop(oldest)
+            excess -= 1
+        }
+        order.addAll(stillNeeded)
+    }
+
+    /** Forgets a published link: the set that asks for it now gets a 404. */
+    private fun drop(token: String) {
+        targets.remove(token)
+        for (url in tokens.keys.toList()) {
+            if (tokens[url] == token) tokens.remove(url)
         }
     }
 
@@ -133,7 +160,7 @@ class DlnaRelay(
         val key = uri.toString()
         val token = tokens[key] ?: UUID.randomUUID().toString().replace("-", "").also { tokens[key] = it }
         targets[token] = Target(key, null, mimeType)
-        trimPublished(token)
+        trimPublished(token, emptySet())
         // The path ends in the file's own extension: a set picks its decoder from the link it is
         // given, and a link with no extension is one many sets will not take at all.
         return "http://$host:$listeningPort/s/$token.${CastStreams.extensionOf(mimeType)}"
@@ -435,6 +462,8 @@ class DlnaRelay(
     private fun rewrite(text: String, baseUrl: String, headers: Headers?): String {
         var segments = 0
         var allTransportStream = true
+        // Every link this response names, so the cap cannot evict one of them while it is built.
+        val pinned = HashSet<String>()
         val rewritten = text
             .lineSequence()
             .joinToString("\n") { line ->
@@ -447,7 +476,7 @@ class DlnaRelay(
                     // they resolved against this relay and answered 404 - an fMP4 playlist played
                     // nothing at all, and the television sat on a black screen. They are published
                     // and pointed back here, the same way the segments are.
-                    rewriteTag(trimmed, baseUrl, headers)
+                    rewriteTag(trimmed, baseUrl, headers, pinned)
                 } else {
                     val absolute = runCatching { URL(URL(baseUrl), trimmed).toString() }.getOrNull()
                     if (absolute != null) {
@@ -463,7 +492,7 @@ class DlnaRelay(
                         // publish answers with the link the set can fetch, or with nothing when the
                         // segment cannot be served: the line itself is kept then, instead of the
                         // word "null" being written into the playlist where a link should be.
-                        publish(absolute, headers) ?: line
+                        publish(absolute, headers, pinned = pinned) ?: line
                     } else {
                         line
                     }
@@ -479,7 +508,7 @@ class DlnaRelay(
      * A tag with no URI is returned as it came; so is one whose link cannot be published, so the
      * playlist keeps a line rather than gaining the word "null".
      */
-    private fun rewriteTag(line: String, baseUrl: String, headers: Headers?): String {
+    private fun rewriteTag(line: String, baseUrl: String, headers: Headers?, pinned: MutableSet<String>): String {
         val key = "URI=\""
         val start = line.indexOf(key)
         if (start < 0) return line
@@ -487,7 +516,7 @@ class DlnaRelay(
         if (end < 0) return line
         val uri = line.substring(start + key.length, end)
         val absolute = runCatching { URL(URL(baseUrl), uri).toString() }.getOrNull() ?: return line
-        val published = publish(absolute, headers) ?: return line
+        val published = publish(absolute, headers, pinned = pinned) ?: return line
         return line.substring(0, start + key.length) + published + line.substring(end)
     }
 
