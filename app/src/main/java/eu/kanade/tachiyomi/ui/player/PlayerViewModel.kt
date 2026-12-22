@@ -542,6 +542,9 @@ class PlayerViewModel @JvmOverloads constructor(
      */
     private var subtitlesOffByUser = false
 
+    /** The same for the sound track: a reload does not turn the sound back on. */
+    private var audioOffByUser = false
+
     private val _audioTracks = MutableStateFlow<List<VideoTrack>>(emptyList())
     val audioTracks = _audioTracks.asStateFlow()
     private val _selectedAudio = MutableStateFlow(-1)
@@ -901,13 +904,24 @@ class PlayerViewModel @JvmOverloads constructor(
         }
 
         val preferredAudio = trackSelect.getPreferredTrackIndex(audioTracks.value, subtitle = false)
-        (preferredAudio ?: audioTracks.value.getOrNull(1))?.let {
-            // What the engine ends up playing is what the sheet ticks, from the first load on.
-            _selectedAudio.update { _ -> it.id }
+        if (audioOffByUser) {
+            // Off stays off, the way the subtitle does: a reload of the list does not turn the
+            // sound back on by itself.
+            _selectedAudio.update { _ -> -1 }
             if (engine != null) {
-                engine.selectAudioTrack(engineAudioTrackIds.getOrNull(it.id))
-            } else if (it.id >= 0) {
-                activity.player.aid = it.id
+                engine.selectAudioTrack(null)
+            } else {
+                MPVLib.setPropertyString("aid", "no")
+            }
+        } else {
+            (preferredAudio ?: audioTracks.value.getOrNull(1))?.let {
+                // What the engine ends up playing is what the sheet ticks, from the first load on.
+                _selectedAudio.update { _ -> it.id }
+                if (engine != null) {
+                    engine.selectAudioTrack(engineAudioTrackIds.getOrNull(it.id))
+                } else if (it.id >= 0) {
+                    activity.player.aid = it.id
+                }
             }
         }
 
@@ -1043,6 +1057,7 @@ class PlayerViewModel @JvmOverloads constructor(
         // and this is the same value; on Media3 nothing did, so «Off» stayed ticked whatever he
         // picked and an engine switch restored a track that had never been recorded.
         _selectedAudio.update { id }
+        audioOffByUser = id < 0
         media3Engine()?.let { engine ->
             // -1 is the sheet's «Off», and there is no engine id for it: the null says sound off.
             engine.selectAudioTrack(engineAudioTrackIds.getOrNull(id))
@@ -2101,6 +2116,7 @@ class PlayerViewModel @JvmOverloads constructor(
         _selectedAudio.update { -1 }
         _selectedSubtitles.update { Pair(-1, -1) }
         subtitlesOffByUser = false
+        audioOffByUser = false
         engineAudioTrackIds = emptyList()
         engineSubtitleTrackIds = emptyList()
         engineTrackSignature = null
