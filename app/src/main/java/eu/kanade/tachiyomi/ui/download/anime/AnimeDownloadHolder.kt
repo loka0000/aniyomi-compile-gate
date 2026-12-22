@@ -71,6 +71,9 @@ class AnimeDownloadHolder(private val view: View, val adapter: AnimeDownloadAdap
             binding.downloadProgress.progress = 0
             binding.downloadProgress.max = 1
             binding.downloadProgressText.text = ""
+            // Cleared with the rest: a recycled holder kept the last episode's speed and time left
+            // under a row that has no transfer at all.
+            binding.downloadStatsText.text = ""
         } else {
             binding.downloadProgress.max = 100
             notifyProgress()
