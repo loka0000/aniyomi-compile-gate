@@ -266,10 +266,26 @@ class PlayerViewModel @JvmOverloads constructor(
      * another series keeps its own.
      */
     fun setSubtitleDelay(delayMs: Int) {
-        _subtitleDelayMs.value = delayMs
-        currentAnimeId()?.let { playerPreferences.seriesSubtitleDelay(it).set(delayMs) }
-        playerEngine?.setSubtitleDelay(delayMs.toLong())
-        MPVLib.setPropertyDouble("sub-delay", delayMs / 1000.0)
+        val delay = media3SubtitleDelay(delayMs)
+        _subtitleDelayMs.value = delay
+        currentAnimeId()?.let { playerPreferences.seriesSubtitleDelay(it).set(delay) }
+        playerEngine?.setSubtitleDelay(delay.toLong())
+        MPVLib.setPropertyDouble("sub-delay", delay / 1000.0)
+    }
+
+    /**
+     * The offset the engine that is playing can actually apply.
+     *
+     * libmpv takes a negative offset and shows the line earlier. The Media3 engine cannot: it draws
+     * the delay by replaying cues it has already been handed, and a cue it has not been handed yet
+     * cannot be drawn, so a negative value is a number nothing applies. It used to be stored and
+     * then clamped to zero inside the engine, which left the panel saying -500 while the subtitles
+     * had not moved; it is refused here instead, where the value comes in, and the panel's own field
+     * refuses it too.
+     */
+    private fun media3SubtitleDelay(delayMs: Int): Int {
+        if (!isMedia3Engine) return delayMs
+        return delayMs.coerceIn(0, MAX_SUBTITLE_DELAY_MS.toInt())
     }
 
     /**
@@ -296,7 +312,10 @@ class PlayerViewModel @JvmOverloads constructor(
      * set for that series with the global one.
      */
     fun applyOpenSubtitleDelay() {
-        val delay = openSubtitleDelay()
+        // A negative offset stored while libmpv was playing is applied as far as the engine that is
+        // playing now can apply it, and the stored value is left alone: switching back to libmpv
+        // finds it where he left it.
+        val delay = media3SubtitleDelay(openSubtitleDelay())
         _subtitleDelayMs.value = delay
         playerEngine?.setSubtitleDelay(delay.toLong())
         MPVLib.setPropertyDouble("sub-delay", delay / 1000.0)
@@ -308,7 +327,11 @@ class PlayerViewModel @JvmOverloads constructor(
      * then, and going back to the preference would lose a reset to zero.
      */
     fun applyCurrentSubtitleDelay() {
-        val delay = _subtitleDelayMs.value
+        // The same refusal, on the same terms: what the engine that is playing can apply is what it
+        // is given and what the panel shows. The stored offset is not touched here, so the next
+        // episode opens at the value he actually set.
+        val delay = media3SubtitleDelay(_subtitleDelayMs.value)
+        _subtitleDelayMs.value = delay
         playerEngine?.setSubtitleDelay(delay.toLong())
         MPVLib.setPropertyDouble("sub-delay", delay / 1000.0)
     }
