@@ -485,6 +485,10 @@ object LiveCastGain {
                 }
             }
             closeSegment()
+            // The playlist's own total, so the published figure includes the last frame: the loop's
+            // last write came from the last sample's start, one frame short of where the segment
+            // closes, and this is the number the cast's end test reads.
+            live.writtenMs = (live.durations.sumOf { it } * 1000.0).toLong().coerceAtLeast(0L)
         } finally {
             runCatching { muxer?.stop() }
             runCatching { muxer?.release() }
