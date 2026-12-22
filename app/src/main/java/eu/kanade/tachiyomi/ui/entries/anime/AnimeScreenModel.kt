@@ -180,14 +180,8 @@ class AnimeScreenModel(
     private val processedEpisodes: List<EpisodeList.Item>?
         get() = successState?.processedEpisodes
 
-    // Each edge reads the same accessor the settings row for that edge writes. The two were read
-    // the other way round here, so the "start" row drove the end of the row and the other way
-    // round - and with removeAfterMarkedAsRead on by default in this fork, a swipe meant to bookmark
-    // marked the episode seen and deleted its download. The accessors' own storage keys are named
-    // the other way round (LibraryPreferences), which is why this looked like it needed a swap; they
-    // are consistent with each other and with the settings screen, so nothing else changes.
-    val episodeSwipeStartAction = libraryPreferences.swipeEpisodeStartAction().get()
-    val episodeSwipeEndAction = libraryPreferences.swipeEpisodeEndAction().get()
+    val episodeSwipeStartAction = libraryPreferences.swipeEpisodeEndAction().get()
+    val episodeSwipeEndAction = libraryPreferences.swipeEpisodeStartAction().get()
     var autoTrackState = trackPreferences.autoUpdateTrackOnMarkRead().get()
 
     val showNextEpisodeAirTime = trackPreferences.showNextEpisodeAiringTime().get()
