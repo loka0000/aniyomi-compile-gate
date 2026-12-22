@@ -52,7 +52,20 @@ class DownloadPreferences(
     fun downloadConnections() = preferenceStore.getInt("pref_download_connections", 12)
 
     /** How many episodes are downloaded at the same time, from 1 to 10. */
-    fun downloadSlots() = preferenceStore.getInt("pref_download_slots", 3)
+    fun downloadSlots(): Preference<Int> {
+        val slots = preferenceStore.getInt("pref_download_slots", 3)
+        // The count used to live under "download_slots" with a default of one, and the key changed
+        // without a migration: a number he had set was silently dropped and every install came back
+        // at three. It is carried over the first time this is asked for, once.
+        if (!slots.isSet()) {
+            val old = preferenceStore.getInt(OLD_DOWNLOAD_SLOTS_KEY, 1)
+            if (old.isSet()) {
+                slots.set(old.get())
+                old.delete()
+            }
+        }
+        return slots
+    }
 
     fun externalDownloaderSelection() = preferenceStore.getString(
         "external_downloader_selection",
@@ -113,6 +126,9 @@ class DownloadPreferences(
     fun downloadNewUnseenEpisodesOnly() = preferenceStore.getBoolean("download_new_unread_episodes_only", false)
 
     companion object {
+        /** Where the number of downloads used to be stored, before the key was renamed. */
+        private const val OLD_DOWNLOAD_SLOTS_KEY = "download_slots"
+
         private const val REMOVE_EXCLUDE_MANGA_CATEGORIES_PREF_KEY = "remove_exclude_categories"
         private const val REMOVE_EXCLUDE_ANIME_CATEGORIES_PREF_KEY = "remove_exclude_anime_categories"
         private const val DOWNLOAD_NEW_MANGA_CATEGORIES_PREF_KEY = "download_new_categories"
