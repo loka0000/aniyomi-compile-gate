@@ -49,7 +49,7 @@
         <item quantity="other">الحلقات %d الغير مشاهدة التالية</item>
     </plurals>
     <plurals name="anime_num_episodes">
-        <item quantity="zero">حلقة</item>
+        <item quantity="zero">%1$s حلقة</item>
         <item quantity="one">%1$s حلقة</item>
         <item quantity="two">حلقتان</item>
         <item quantity="few">%1$s حلقات</item>
@@ -97,9 +97,9 @@
         <item quantity="other">%1$d حلقات جديدة</item>
     </plurals>
     <plurals name="seconds">
-        <item quantity="zero">ثانية</item>
+        <item quantity="zero">%d ثانية</item>
         <item quantity="one">%d ثانية واحدة</item>
-        <item quantity="two">%d ثانيتان</item>
+        <item quantity="two">ثانيتين</item>
         <item quantity="few">%d ثواني</item>
         <item quantity="many">%d ثانية</item>
         <item quantity="other">%d ثانية</item>
