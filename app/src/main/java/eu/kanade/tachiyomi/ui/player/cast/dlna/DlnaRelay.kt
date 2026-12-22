@@ -95,6 +95,13 @@ class DlnaRelay(
         if (!own && !isRelayable(url)) return null
         val host = lanAddress() ?: return null
         if (!ensureStarted()) return null
+        // A long live cast publishes a segment per refresh, and nothing removed them: the two maps
+        // grew for the whole cast. They are emptied rather than trimmed - a token that is dropped
+        // only costs the set a re-resolve if it asks for it again, and the cast re-publishes.
+        if (targets.size > KEEP_TARGETS) {
+            targets.clear()
+            tokens.clear()
+        }
         val token = tokens[url] ?: UUID.randomUUID().toString().replace("-", "").also { tokens[url] = it }
         targets[token] = Target(url, headers)
         return "http://$host:$listeningPort/s/$token.${CastStreams.extensionOf(CastStreams.mimeOf(url))}"
@@ -475,6 +482,9 @@ class DlnaRelay(
     }
 
     private companion object {
+        /** How many published links are kept before the maps are emptied. */
+        const val KEEP_TARGETS = 512
+
         const val PLAYLIST_BYTES = 2L * 1024L * 1024L
     }
 }
