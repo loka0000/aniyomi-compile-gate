@@ -103,6 +103,9 @@ fun EpisodeServersSheet(
     // What each server holds, so the chips can say it before a server is opened. The list of one
     // server is loaded when it is picked, so without this the sheet showed names and nothing else.
     var hosterQualities by remember(episode.id) { mutableStateOf<Map<Int, List<String>>>(emptyMap()) }
+    // What was read for the chip labels, kept so tapping a chip does not ask the source a second
+    // time for a list the sheet is already holding.
+    var resolvedVideos by remember(episode.id) { mutableStateOf<Map<Int, List<Video>>>(emptyMap()) }
     var castButton by remember { mutableStateOf<MediaRouteButton?>(null) }
     var choosingDevice by remember(episode.id) { mutableStateOf(false) }
     var castDeviceName by remember(episode.id) { mutableStateOf<String?>(null) }
@@ -124,6 +127,13 @@ fun EpisodeServersSheet(
         videosFailed = false
         loadingVideos = true
         scope.launch {
+            // The list this sheet already read for the chip label is the list he is asking for.
+            resolvedVideos[index]?.let { known ->
+                videos = known
+                selectedVideo = known.firstOrNull()
+                loadingVideos = false
+                return@launch
+            }
             val state = try {
                 EpisodeLoader.loadHosterVideos(source, hoster)
             } catch (e: CancellationException) {
@@ -192,6 +202,7 @@ fun EpisodeServersSheet(
         videos = emptyList()
         selectedVideo = null
         hosterQualities = emptyMap()
+        resolvedVideos = emptyMap()
         status = null
         error = null
         // The extensions make their own requests, so the sheet asks off the main thread, and it asks
@@ -223,6 +234,7 @@ fun EpisodeServersSheet(
         if (hosters.size < 2) return@LaunchedEffect
         val found = withContext(Dispatchers.IO) {
             val qualities = mutableMapOf<Int, List<String>>()
+            val lists = mutableMapOf<Int, List<Video>>()
             hosters.forEachIndexed { index, hoster ->
                 val state = try {
                     EpisodeLoader.loadHosterVideos(source, hoster)
@@ -233,14 +245,16 @@ fun EpisodeServersSheet(
                     null
                 }
                 if (state is HosterState.Ready) {
+                    lists[index] = state.videoList
                     qualities[index] = state.videoList
                         .mapNotNull { video -> video.videoTitle.trim().takeIf(String::isNotEmpty) }
                         .distinct()
                 }
             }
-            qualities
+            qualities to lists
         }
-        hosterQualities = found
+        hosterQualities = found.first
+        resolvedVideos = found.second
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
