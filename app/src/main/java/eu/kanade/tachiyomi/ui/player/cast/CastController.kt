@@ -1118,7 +1118,14 @@ object CastController : SessionManagerListener<CastSession> {
                     // end does.
                     runCatching { bridge?.episodeFinished(current.episodeId) }
                 }
-                val next = castQueue?.let { runCatching { it.next(current) }.getOrNull() }
+                // Auto-play is a setting, not a side effect of where the cast was started: the
+                // phone's own end reads it, and the TV's end used to advance whatever it said - with
+                // auto-play off, an episode that finished on the television pulled the next one in.
+                val next = if (playerPreferences.autoplayEnabled().get()) {
+                    castQueue?.let { runCatching { it.next(current) }.getOrNull() }
+                } else {
+                    null
+                }
                 if (next != null && !cast(next, castQueue, fromPlayer = castFromPlayer)) {
                     // The next episode was refused - a container the receiver cannot decode, a relay
                     // that could not publish - and the refusal used to be dropped here, so the cast
