@@ -101,6 +101,12 @@ class DlnaSession(
     suspend fun start(video: Video, title: String, startMs: Long): Boolean {
         lastFailure = null
         lastFailureIsLocal = false
+        // A level taken off the set's own volume belongs to the cast that took it. The next episode
+        // on the same set starts from the volume he set the television to, not from six decibels
+        // under it - which is what a set left turned down played at, with the bar reading 100%,
+        // because only taking the level back to 100% ever put it back.
+        restoreSetVolume()
+        quiet = null
         val file = if (CastStreams.isLocal(video.videoUrl)) {
             CastStreams.fileInfo(context, video.videoUrl)
         } else {
@@ -738,7 +744,11 @@ class DlnaSession(
         }
     }
 
-    fun close() {
+    suspend fun close() {
+        // The set is given its own volume back on the way out: a cast that ends with it turned down
+        // would leave the television quieter than he set it, long after the app is done with it.
+        restoreSetVolume()
+        quiet = null
         closed = true
         stopLiveGain()
         copyJob?.cancel()
