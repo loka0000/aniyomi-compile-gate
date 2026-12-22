@@ -186,7 +186,16 @@ class DlnaSession(
                     // The same for the play: a set that was still loading takes it later, so a set
                     // that is not playing a moment later is asked again.
                     if (!playing()) renderer.play()
-                    true
+                    // Accepted is not started. A set can answer Play and never begin, and this
+                    // reported a successful cast with the phone's copy paused and the television on
+                    // a still frame. The start is believed only once the set says it is playing,
+                    // within the same bound the copy switch waits.
+                    if (!playingWithin(READY_TIMEOUT_MS)) {
+                        lastFailure = renderer.lastError
+                        false
+                    } else {
+                        true
+                    }
                 }
             }
         } finally {
