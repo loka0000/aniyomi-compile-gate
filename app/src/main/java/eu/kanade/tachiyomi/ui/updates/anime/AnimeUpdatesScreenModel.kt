@@ -37,6 +37,7 @@ import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.entries.anime.interactor.GetAnime
@@ -351,13 +352,15 @@ class AnimeUpdatesScreenModel(
                         downloadManager.episodesThatWouldBeDeleted(ofAnime, anime)
                     }
                 if (willDelete.isNotEmpty()) {
+                    // The selection stays while the confirmation is up: it is what the dialog is
+                    // asking about, and cancelling must leave it as it was.
                     setDialog(Dialog.ConfirmMarkSeen(episodes, willDelete.size))
                     return@launchIO
                 }
             }
             markSeenNow(episodes, seen)
+            withUIContext { toggleAllSelection(false) }
         }
-        toggleAllSelection(false)
     }
 
     private suspend fun markSeenNow(episodes: List<Episode>, seen: Boolean) {
@@ -370,6 +373,7 @@ class AnimeUpdatesScreenModel(
     /** Marks them watched after the confirmation. */
     fun confirmMarkSeen(dialog: Dialog.ConfirmMarkSeen) {
         setDialog(null)
+        toggleAllSelection(false)
         screenModelScope.launchIO { markSeenNow(dialog.episodes, seen = true) }
     }
 
