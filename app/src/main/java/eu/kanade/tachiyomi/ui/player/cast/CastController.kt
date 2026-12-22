@@ -569,7 +569,7 @@ object CastController : SessionManagerListener<CastSession> {
             // and gets a refusal the phone never sees - so the bytes come through the relay, which
             // asks the source the way the player does. The header values never leave the phone.
             CastStreams.isLoopback(newItem.video.videoUrl) ||
-                (newItem.video.videoUrl.startsWith("http") && !newItem.video.headers.isNullOrEmpty()) ->
+                (newItem.video.videoUrl.startsWith("http") && (newItem.video.headers?.size ?: 0) > 0) ->
                 relayedOwnUrl(context, newItem.video.videoUrl, newItem.video.headers)
                     ?: return refuse(relayRefusal ?: CastRefusal(CastRefusal.Reason.RELAY_FAILED))
             newItem.video.videoUrl.startsWith("http") -> newItem.video.videoUrl
