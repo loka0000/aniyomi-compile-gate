@@ -337,6 +337,9 @@ class DlnaSession(
 
     fun cachedVolume(): Float? = lastVolume
 
+    /** Whether the set has a volume service at all; false means every volume call answers nothing. */
+    val hasVolume: Boolean get() = renderer.hasVolume
+
     suspend fun muted(): Boolean? = renderer.muted()?.also { lastMuted = it }
 
     fun cachedMuted(): Boolean? = lastMuted

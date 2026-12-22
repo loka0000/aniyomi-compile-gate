@@ -441,46 +441,52 @@ private fun CastBarContent(
                                 onClick = { CastController.stop() },
                             )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            // Sound on is a speaker with its waves, not a speaker with none: the
-                            // muted glyph on an unmuted set read as muted.
-                            VolumeIcon(
-                                icon = if (commandedMute) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                                enabled = true,
-                                label = if (commandedMute) {
-                                    stringResource(AYMR.strings.cast_bar_unmute)
-                                } else {
-                                    stringResource(AYMR.strings.cast_bar_mute)
-                                },
-                                onClick = { toggleMute() },
-                            )
-                            VolumeIcon(
-                                icon = Icons.Default.VolumeDown,
-                                enabled = true,
-                                label = stringResource(AYMR.strings.pref_cast_volume_down),
-                                onClick = { stepVolume(-1) },
-                            )
-                            Slider(
-                                value = (dragVolume ?: info.volume).coerceIn(0f, 1f),
-                                onValueChange = {
-                                    dragVolume = it
-                                    requestVolume(it)
-                                },
-                                onValueChangeFinished = { dragVolume = null },
-                                valueRange = 0f..1f,
-                                enabled = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            VolumeIcon(
-                                icon = Icons.Default.VolumeUp,
-                                enabled = true,
-                                label = stringResource(AYMR.strings.pref_cast_volume_up),
-                                onClick = { stepVolume(1) },
-                            )
+                        // A set with no volume service gets no volume row: the controls were drawn
+                        // enabled and every press was dropped, because the bar only shows what the
+                        // set reports back. The level row below still works, it goes through this
+                        // phone's stream.
+                        if (info.volumeSupported) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                // Sound on is a speaker with its waves, not a speaker with none: the
+                                // muted glyph on an unmuted set read as muted.
+                                VolumeIcon(
+                                    icon = if (commandedMute) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                    enabled = true,
+                                    label = if (commandedMute) {
+                                        stringResource(AYMR.strings.cast_bar_unmute)
+                                    } else {
+                                        stringResource(AYMR.strings.cast_bar_mute)
+                                    },
+                                    onClick = { toggleMute() },
+                                )
+                                VolumeIcon(
+                                    icon = Icons.Default.VolumeDown,
+                                    enabled = true,
+                                    label = stringResource(AYMR.strings.pref_cast_volume_down),
+                                    onClick = { stepVolume(-1) },
+                                )
+                                Slider(
+                                    value = (dragVolume ?: info.volume).coerceIn(0f, 1f),
+                                    onValueChange = {
+                                        dragVolume = it
+                                        requestVolume(it)
+                                    },
+                                    onValueChangeFinished = { dragVolume = null },
+                                    valueRange = 0f..1f,
+                                    enabled = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                VolumeIcon(
+                                    icon = Icons.Default.VolumeUp,
+                                    enabled = true,
+                                    label = stringResource(AYMR.strings.pref_cast_volume_up),
+                                    onClick = { stepVolume(1) },
+                                )
+                            }
                         }
                         // Closed before the rows that carry Arabic labels: those stay in the
                         // paragraph's own direction.

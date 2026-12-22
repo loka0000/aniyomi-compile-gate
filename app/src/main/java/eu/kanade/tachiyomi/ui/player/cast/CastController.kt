@@ -1373,6 +1373,9 @@ object CastController : SessionManagerListener<CastSession> {
             playing = playing,
             volume = volume ?: session.cachedVolume() ?: 0f,
             muted = muted ?: session.cachedMuted() ?: false,
+            // A set with no RenderingControl service has no volume to drive, and the bar says so
+            // instead of drawing a slider that does nothing.
+            volumeSupported = session.hasVolume,
             volumeDb = volumeDb ?: known?.volumeDb,
             volumeDbMin = volumeSupport?.dbMin ?: known?.volumeDbMin,
             volumeDbMax = volumeSupport?.dbMax ?: known?.volumeDbMax,

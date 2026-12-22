@@ -13,6 +13,12 @@ data class CastStatus(
     val volume: Float,
     /** The set's own mute, so silence is shown as silence and not as a volume of zero. */
     val muted: Boolean = false,
+    /**
+     * Whether the set has a volume this phone can drive at all. A DLNA set with no RenderingControl
+     * service answers nothing about its volume, and the bar drew a slider and a mute for it that did
+     * nothing: every press was dropped because the bar only shows what the set reports back.
+     */
+    val volumeSupported: Boolean = true,
     /** The set's volume under its own steps, in 1/256 dB, when it has one. */
     val volumeDb: Int? = null,
     /** The range that volume may take. Both null: the set has no volume under its steps. */
