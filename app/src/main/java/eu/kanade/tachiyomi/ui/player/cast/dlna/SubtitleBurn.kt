@@ -122,6 +122,8 @@ object SubtitleBurn {
         // One burn at a time: a second one on a phone that is already encoding is what makes both
         // of them useless.
         if (!running.compareAndSet(false, true)) return@withContext null
+        // The running burn, so a cast that ends can stop it: the flag below only stops the waiting.
+        var burnSessionId: Long? = null
         val target = File(dir(context), "${key(subtitle, level)}.mp4")
         val partial = File(dir(context), "${key(subtitle, level)}.part.mp4")
         try {
@@ -183,6 +185,7 @@ object SubtitleBurn {
                 // FFmpegKit reports time as a Double.
                 doneMs.set(statistics.time.toLong())
             }
+            burnSessionId = session.sessionId
             var waited = 0L
             while (running.get() && waited < BURN_TIMEOUT_MS) {
                 kotlinx.coroutines.delay(1_000)
@@ -204,6 +207,11 @@ object SubtitleBurn {
             }
             target.takeIf { it.length() > 0L }?.also { prune(context) }
         } catch (e: Exception) {
+            // The coroutine is cancelled when the cast ends or another series is opened, and the
+            // flag alone left ffmpeg re-encoding the whole episode at full CPU with the screen off
+            // for up to the 45 minute cap - and, because the flag was reset, a second burn could
+            // start beside it. The session is cancelled here the same way the timeout path does.
+            runCatching { burnSessionId?.let { FFmpegKit.cancel(it) } }
             logcat(LogPriority.WARN, e) { "cast subtitles: the burn could not run" }
             running.set(false)
             runCatching { partial.delete() }
