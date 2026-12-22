@@ -769,6 +769,13 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
                 return@onPlayerThread
             }
             externalSubtitles += config
+            // A subtitle file added after the embedded ones were turned off was listed and never
+            // drawn: selecting a track re-enables the text type, and adding a file is not a
+            // selection. It is turned back on with the file that is about to be opened.
+            player.trackSelectionParameters = player.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .build()
             scheduleReopen()
         }
     }
