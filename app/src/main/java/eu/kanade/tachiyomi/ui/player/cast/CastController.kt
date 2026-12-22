@@ -290,11 +290,28 @@ object CastController : SessionManagerListener<CastSession> {
 
     private fun switchEpisode(forward: Boolean) {
         val current = item ?: return
-        val castQueue = queue ?: return
+        val castQueue = queue
         scope.launch {
-            val target = runCatching {
-                if (forward) castQueue.next(current) else castQueue.previous(current)
-            }.getOrNull() ?: return@launch
+            // The queue can have no neighbour: the last episode, the first one, or a next episode
+            // whose source gives no video. The press used to be dropped in silence - a button that
+            // does nothing at all - where the phone's own player says which of the two it is.
+            val target = castQueue?.let {
+                runCatching {
+                    if (forward) it.next(current) else it.previous(current)
+                }.getOrNull()
+            }
+            if (target == null) {
+                appContext?.let { context ->
+                    Toast.makeText(
+                        context,
+                        context.stringResource(
+                            if (forward) AYMR.strings.no_next_episode else AYMR.strings.no_prev_episode,
+                        ),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                return@launch
+            }
             // Skipping away from an episode does not mark it watched: only reaching its end does.
             cast(target, castQueue, fromPlayer = castFromPlayer)
         }
