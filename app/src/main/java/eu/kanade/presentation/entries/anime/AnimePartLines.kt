@@ -85,7 +85,12 @@ fun rememberAnimePartLines(
     }
     // Read whether or not they are merged in below: they decide which tracker lines are drawn.
     val seasons = mergeGuide(answer.seasons, if (includePicks) picks else emptyList())
-    if (seasons.isEmpty()) return emptyList()
+    if (seasons.isEmpty()) {
+        // A wholly failed read has no seasons and no lines, and returning here is what kept the
+        // marker from ever being drawn: the note was only added when there was a line to add it to.
+        // It is drawn on its own instead, so a cut read says so instead of showing an empty block.
+        return if (answer.partial) partLines(emptyList(), approximate = false, partial = true) else emptyList()
+    }
     val lines = partLines(seasons, answer.approximate, libraryMaxEpisode = null, partial = answer.partial)
     // One line per part, in the order the parts come: a pick for the same season and part replaces
     // the tracker's shorter line rather than standing beside it. The key is the part's own number,
@@ -396,7 +401,7 @@ internal fun partLines(
             )
         }
     }
-    if (partial && lines.isNotEmpty()) {
+    if (partial) {
         // A chain cut by failed reads is not a short series, and drawing it as one says the
         // catalogue's last word when it is not. The answer is never cached, so the next read asks
         // again.
