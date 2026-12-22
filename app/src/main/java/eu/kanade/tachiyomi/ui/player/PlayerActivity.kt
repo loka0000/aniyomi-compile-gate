@@ -1759,16 +1759,24 @@ class PlayerActivity : BaseActivity() {
                     cacheKey = bufferKey,
                 )
             }
-            return
-        }
-        // libmpv starts a file the moment it is loaded, so a cast's local load opens paused - the
-        // same rule the non-torrent branch below follows.
-        val options = if (CastController.isCastingFromPlayer()) {
-            if (videoOptions.isBlank()) "pause=yes" else "$videoOptions,pause=yes"
         } else {
-            videoOptions
+            // libmpv starts a file the moment it is loaded, so a cast's local load opens paused -
+            // the same rule the non-torrent branch follows.
+            val options = if (CastController.isCastingFromPlayer()) {
+                if (videoOptions.isBlank()) "pause=yes" else "$videoOptions,pause=yes"
+            } else {
+                videoOptions
+            }
+            MPVLib.command(arrayOf("loadfile", url, "replace", "0", options))
         }
-        MPVLib.command(arrayOf("loadfile", url, "replace", "0", options))
+        // Every episode starts with the resize and rotation in force for it - this episode's own,
+        // then this series', then the app-wide one - exactly the step the non-torrent branch takes
+        // after loading. This road skipped it, so a resize stored for the series never reached a
+        // torrent, on either engine.
+        launchUI {
+            viewModel.applyCurrentAspect()
+            if (viewModel.isMedia3Engine) setupPlayerOrientation()
+        }
     }
 
     /**
