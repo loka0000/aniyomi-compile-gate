@@ -304,58 +304,59 @@ class CastNotificationService : Service() {
         // the speed, so the bar moves on its own between the reports from the TV. Its custom actions
         // are the card's own buttons on Android 13 and later, where the notification's action list
         // is not read at all.
-        mediaSession.setPlaybackState(
-            PlaybackStateCompat.Builder()
-                .setActions(ACTIONS)
-                .setState(
-                    if (status.playing) {
-                        PlaybackStateCompat.STATE_PLAYING
-                    } else {
-                        PlaybackStateCompat.STATE_PAUSED
-                    },
-                    status.positionMs,
-                    if (status.playing) 1f else 0f,
-                )
-                // The episode before comes first, the way the bar has it: the session's actions are
-                // the card's buttons from Android 13 on, and without this one the card offered only
-                // "next" - going back an episode was not possible from the shade at all.
-                .addCustomAction(
-                    PlaybackStateCompat.CustomAction.Builder(
-                        ACTION_PREVIOUS,
-                        stringResource(AYMR.strings.pref_cast_previous),
-                        R.drawable.ic_skip_previous_24dp,
-                    ).build(),
-                )
-                .addCustomAction(
-                    PlaybackStateCompat.CustomAction.Builder(
-                        ACTION_NEXT,
-                        stringResource(AYMR.strings.pref_cast_next),
-                        R.drawable.ic_skip_next_24dp,
-                    ).build(),
-                )
-                .addCustomAction(
-                    PlaybackStateCompat.CustomAction.Builder(
-                        ACTION_VOLUME_UP,
-                        stringResource(AYMR.strings.pref_cast_volume_up),
-                        R.drawable.ic_volume_up_24dp,
-                    ).build(),
-                )
-                .addCustomAction(
-                    PlaybackStateCompat.CustomAction.Builder(
-                        ACTION_VOLUME_DOWN,
-                        stringResource(AYMR.strings.pref_cast_volume_down),
-                        R.drawable.ic_volume_down_24dp,
-                    ).build(),
-                )
-                .addCustomAction(
-                    PlaybackStateCompat.CustomAction.Builder(
-                        ACTION_STOP,
-                        stringResource(AYMR.strings.pref_cast_unlink),
-                        R.drawable.ic_close_24dp,
-                    ).build(),
-                )
-                .build(),
+        val playback = PlaybackStateCompat.Builder()
+            .setActions(ACTIONS)
+            .setState(
+                if (status.playing) {
+                    PlaybackStateCompat.STATE_PLAYING
+                } else {
+                    PlaybackStateCompat.STATE_PAUSED
+                },
+                status.positionMs,
+                if (status.playing) 1f else 0f,
+            )
+            // The episode before comes first, the way the bar has it: the session's actions are the
+            // card's buttons from Android 13 on, and without this one the card offered only "next".
+            .addCustomAction(
+                PlaybackStateCompat.CustomAction.Builder(
+                    ACTION_PREVIOUS,
+                    stringResource(AYMR.strings.pref_cast_previous),
+                    R.drawable.ic_skip_previous_24dp,
+                ).build(),
+            )
+            .addCustomAction(
+                PlaybackStateCompat.CustomAction.Builder(
+                    ACTION_NEXT,
+                    stringResource(AYMR.strings.pref_cast_next),
+                    R.drawable.ic_skip_next_24dp,
+                ).build(),
+            )
+        // A set with no volume service answers nothing about its volume: the two buttons were still
+        // offered and every press was dropped.
+        if (status.volumeSupported) {
+            playback.addCustomAction(
+                PlaybackStateCompat.CustomAction.Builder(
+                    ACTION_VOLUME_UP,
+                    stringResource(AYMR.strings.pref_cast_volume_up),
+                    R.drawable.ic_volume_up_24dp,
+                ).build(),
+            )
+            playback.addCustomAction(
+                PlaybackStateCompat.CustomAction.Builder(
+                    ACTION_VOLUME_DOWN,
+                    stringResource(AYMR.strings.pref_cast_volume_down),
+                    R.drawable.ic_volume_down_24dp,
+                ).build(),
+            )
+        }
+        playback.addCustomAction(
+            PlaybackStateCompat.CustomAction.Builder(
+                ACTION_STOP,
+                stringResource(AYMR.strings.pref_cast_unlink),
+                R.drawable.ic_close_24dp,
+            ).build(),
         )
+        mediaSession.setPlaybackState(playback.build())
         startForegroundNow(build(mediaSession, status))
     }
 
@@ -399,8 +400,11 @@ class CastNotificationService : Service() {
                 action(ACTION_TOGGLE, REQUEST_TOGGLE),
             )
             addAction(R.drawable.ic_skip_next_24dp, null, action(ACTION_NEXT, REQUEST_NEXT))
-            addAction(R.drawable.ic_volume_up_24dp, null, action(ACTION_VOLUME_UP, REQUEST_VOLUME_UP))
-            addAction(R.drawable.ic_volume_down_24dp, null, action(ACTION_VOLUME_DOWN, REQUEST_VOLUME_DOWN))
+            // The same rule as the session's own actions: no volume service, no volume buttons.
+            if (status.volumeSupported) {
+                addAction(R.drawable.ic_volume_up_24dp, null, action(ACTION_VOLUME_UP, REQUEST_VOLUME_UP))
+                addAction(R.drawable.ic_volume_down_24dp, null, action(ACTION_VOLUME_DOWN, REQUEST_VOLUME_DOWN))
+            }
             addAction(R.drawable.ic_close_24dp, null, action(ACTION_STOP, REQUEST_STOP))
             setStyle(style)
         }.build()
