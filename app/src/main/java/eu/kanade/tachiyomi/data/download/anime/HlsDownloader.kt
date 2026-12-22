@@ -83,6 +83,14 @@ class HlsDownloader(client: OkHttpClient) {
     ): PartialDownloadState = withContext(Dispatchers.IO) {
         dir.mkdirs()
         val resumed = resume?.takeIf { it.fingerprint == fingerprint && it.segments.isNotEmpty() }
+        // A partial made from another rendition is not continued: its segments and its init segment
+        // belong to a different playlist, and the init file was reused whatever happened, so a
+        // download paused at 1080p and started again at 720p was joined behind the 1080p
+        // initialisation segment - a mux that either failed (and paid for the transfer twice) or
+        // played wrong. The fingerprint already refused the state; the files it describes go too.
+        if (resume != null && resumed == null) {
+            dir.listFiles()?.forEach { it.delete() }
+        }
         var state = resumed ?: PartialDownloadState(fingerprint = fingerprint, totalBytes = plan.segments.size.toLong())
         onState(state)
 
