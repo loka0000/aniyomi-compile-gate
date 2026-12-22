@@ -22,6 +22,8 @@ import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import tachiyomi.core.common.util.system.logcat
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -455,7 +457,7 @@ object ProgressiveAudioGain {
             .header("Accept-Encoding", "identity")
             .apply { headers?.let { this.headers(it) } }
             .build()
-        val client = copyClient()
+        val client = copyClient
         runCatching {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
