@@ -95,6 +95,9 @@ object EpisodeFrameCache {
      */
     private const val RETRY_MS = 7L * 24 * 60 * 60 * 1000L
 
+    /** How often a frame that is already made has its timestamp renewed for the pruning. */
+    private const val TOUCH_INTERVAL_MS = 60L * 60 * 1000L
+
     /** How many episodes of a series are made when it opens; the rest are made as they are reached. */
     private const val MAX_WARM = 60
 
@@ -146,7 +149,13 @@ object EpisodeFrameCache {
     fun cached(context: Context, episodeId: Long): String? {
         val file = fileFor(context, episodeId)
         if (file.length() <= 0L) return null
-        runCatching { file.setLastModified(System.currentTimeMillis()) }
+        // The touch only feeds the cache's own pruning, and it was a stat and a write on the main
+        // thread for every row on every composition. Once an hour is plenty for a timestamp that
+        // decides what to delete days from now.
+        val now = System.currentTimeMillis()
+        if (now - file.lastModified() > TOUCH_INTERVAL_MS) {
+            runCatching { file.setLastModified(now) }
+        }
         return Uri.fromFile(file).toString()
     }
 
