@@ -456,7 +456,17 @@ object AnimeParts {
     private suspend fun <T> readNeighbours(ids: List<Long>, read: suspend (Long) -> T?): List<T> =
         coroutineScope {
             ids.chunked(NEIGHBOURS_AT_ONCE).flatMap { chunk ->
-                chunk.map { id -> async { read(id) } }.awaitAll().filterNotNull()
+                chunk.map { id ->
+                    async {
+                        // One entry that answers non-2xx or times out is that entry's problem. An
+                        // async that throws cancels the whole scope, and the caller's runCatching
+                        // then reported the tracker as having no parts at all - so one flaky sequel
+                        // cost every part line of a long series.
+                        runCatching { read(id) }
+                            .onFailure { logcat(LogPriority.DEBUG, it) { "parts: neighbour $id" } }
+                            .getOrNull()
+                    }
+                }.awaitAll().filterNotNull()
             }
         }
 
