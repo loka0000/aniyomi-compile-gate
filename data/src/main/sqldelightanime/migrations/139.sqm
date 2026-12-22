@@ -1,31 +1,42 @@
--- The player and the cast have written these two columns in milliseconds since 1.9.10, while the
--- column itself held seconds before that, so one install may carry either unit in either column.
--- The two are compared with each other, not with a fixed bound: a bound cannot tell the units apart
--- for a short clip - ten seconds is 10 000 in milliseconds and 10 in seconds, and both are under
--- four hours - so a row whose position and length agree with each other is left exactly as it is.
--- Multiplying such a row is what turned a ten-second clip's 10 000 into two hours and forty-six
--- minutes, for ever. Only a pair that disagrees is converted, and only the column that is out of
--- scale with the other.
+-- Which unit these two columns hold, and why the length decides it.
+--
+-- The column held seconds until 1.9.10 and milliseconds from 1.9.10 on, and nothing in the schema
+-- says which: a build before that wrote last_second_seen and total_seconds in seconds, and the
+-- player and the cast have written both in milliseconds since. 1.9.10 and 1.9.11 shipped that way
+-- with no migration, so an install upgraded through them carries rows of both kinds - the old ones
+-- in seconds, everything played since in milliseconds - and a row can even be mixed, with a
+-- millisecond position against a seconds length. No earlier migration touches these columns; this
+-- is the only one that does.
+--
+-- Everything reads milliseconds now (EpisodeProgress, PlayerActivity, the anime screen), so a row
+-- left in seconds reads as a thousandth of itself: a resume point of 0:00 and a length of 0:01.
+-- Everything is therefore converted, and the length is what tells the unit apart. A real episode is
+-- at least a minute and at most about four hours: as seconds that is 60 to 14,400, and as
+-- milliseconds it is 60,000 to 14,400,000. A length of 14,400 or less read as milliseconds would be
+-- an episode shorter than fifteen seconds, which is not a thing a series has, so such a row is
+-- seconds. A length above it is milliseconds and is left exactly as it is.
 
--- The length is in milliseconds and the position in seconds: the position is a thousandth of the
--- length when it is read as seconds, and the pair agrees once the position is brought up to
--- milliseconds.
+-- Both columns in seconds: the ordinary row of a pre-1.9.10 install, with a position inside its
+-- length.
 UPDATE episodes
-SET last_second_seen = last_second_seen * 1000
-WHERE total_seconds > 14400
-  AND last_second_seen > 0
-  AND last_second_seen <= 14400
-  AND last_second_seen * 1000 <= total_seconds;
+SET last_second_seen = last_second_seen * 1000,
+    total_seconds    = total_seconds * 1000
+WHERE total_seconds > 0
+  AND total_seconds <= 14400
+  AND last_second_seen <= total_seconds;
 
--- The position is in milliseconds and the length in seconds: the position is past the length, and
--- the pair agrees once the length is brought up to milliseconds.
+-- The same row written across the change: the position is already in milliseconds and the length is
+-- still in seconds, so the position is past the length. Only the length is brought up, and the two
+-- agree again. It cannot also match the statement above - that one wants a position inside its
+-- length - so no row is ever multiplied twice.
 UPDATE episodes
 SET total_seconds = total_seconds * 1000
 WHERE total_seconds > 0
   AND total_seconds <= 14400
-  AND last_second_seen > total_seconds
-  AND last_second_seen <= 14400 * 1000;
+  AND last_second_seen > total_seconds;
 
--- A row with a position but no length at all cannot be told apart in either direction, and it is
--- left alone: a wrong unit there reads as "it started over", while a wrong multiplication reads as
--- a position past the end of the episode that never goes away.
+-- A row with no length at all is the one shape that cannot be decided: 600 is ten minutes in
+-- seconds and six hundred milliseconds in milliseconds, and there is nothing to compare it with.
+-- It is left alone on purpose. Read as milliseconds when it was seconds, it resumes at a thousandth
+-- of where he stopped, which reads as "it started over" and costs him a seek; multiplied when it
+-- was already milliseconds, it points past the end of the episode and stays that way for ever.
