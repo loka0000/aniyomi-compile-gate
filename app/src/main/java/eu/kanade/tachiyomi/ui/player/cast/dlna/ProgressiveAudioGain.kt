@@ -289,6 +289,12 @@ object ProgressiveAudioGain {
             reached[id] = 0
             preparingPercent = 0
             detail = ""
+            // A copy he has moved on from is cancelled, and everything below is blocking codec and
+            // muxer work with no suspension point to be cancelled at - cancel() marked the job and
+            // the encode ran to the end anyway, so pressing the level twice ran two full passes at
+            // once. This is what the loops check.
+            val job = coroutineContext[Job]
+            val alive: () -> Boolean = { job?.isActive != false }
             // A file already on this phone is read where it is: nothing is pulled down and nothing
             // is copied first, so only the sound is worked on.
             val local = CastStreams.isLocal(url)
@@ -318,7 +324,7 @@ object ProgressiveAudioGain {
                 // A file on this phone has no download half: its bar is the rebuild alone, from the
                 // first byte of the file, not from the middle of a download that never happens.
                 val floor = if (local) 0 else 50
-                if (!remux(context, sourceFile, sourceUri, building) { done ->
+                if (!remux(context, sourceFile, sourceUri, building, alive) { done ->
                         // The rebuild's own half of the bar, spread over whatever the download left:
                         // nothing of the bar is left over at the end.
                         publish(id, floor + done * (100 - floor) / 100)
@@ -655,6 +661,7 @@ object ProgressiveAudioGain {
         sourceUri: Uri?,
         target: File,
         durationUs: Long,
+        alive: () -> Boolean,
         onProgress: (Int) -> Unit,
     ): Boolean {
         var video: MediaExtractor? = null
@@ -694,6 +701,7 @@ object ProgressiveAudioGain {
             var lastDone = 0
             var lastMoveAt = System.currentTimeMillis()
             while (true) {
+                if (!alive()) return false
                 val videoTime = if (reader.done) Long.MAX_VALUE else reader.time
                 val soundTime = sound.peekTime() ?: Long.MAX_VALUE
                 if (videoTime == Long.MAX_VALUE && soundTime == Long.MAX_VALUE) {
@@ -780,6 +788,7 @@ object ProgressiveAudioGain {
         source: File?,
         sourceUri: Uri?,
         target: File,
+        alive: () -> Boolean,
         onProgress: (Int) -> Unit,
     ): Boolean {
         val audioOnly = File(target.parentFile, "${target.nameWithoutExtension}.aac.mp4")
@@ -790,7 +799,7 @@ object ProgressiveAudioGain {
             // checked - both tracks, and a length that matches the source - and a copy that fails
             // the check is thrown away rather than served.
             val onePass = runCatching {
-                rewriteInOnePass(context, source, sourceUri, target, durationUs, onProgress)
+                rewriteInOnePass(context, source, sourceUri, target, durationUs, alive, onProgress)
             }.getOrDefault(false) &&
                 verify(target, durationUs)
             road = if (onePass) "one-pass" else "two-pass"
@@ -799,14 +808,14 @@ object ProgressiveAudioGain {
             // The older road, kept as the fallback: the sound is written to a file of its own and
             // then put together with the picture in a second pass. Slower, and it reads the source
             // twice, but it is a path that already ran on his phone.
-            if (!encodeAudio(context, source, sourceUri, audioOnly, durationUs) { done ->
+            if (!encodeAudio(context, source, sourceUri, audioOnly, durationUs, alive) { done ->
                     onProgress(done / 2)
                 }
             ) {
                 detail = "the sound could not be re-encoded"
                 return false
             }
-            merge(context, source, sourceUri, audioOnly, target, durationUs) { done ->
+            merge(context, source, sourceUri, audioOnly, target, durationUs, alive) { done ->
                 onProgress(50 + done / 2)
             } &&
                 verify(target, durationUs)
@@ -837,6 +846,7 @@ object ProgressiveAudioGain {
         sourceUri: Uri?,
         target: File,
         durationUs: Long,
+        alive: () -> Boolean,
         onProgress: (Int) -> Unit,
     ): Boolean {
         val extractor = MediaExtractor()
@@ -905,6 +915,7 @@ object ProgressiveAudioGain {
             var lastProgress = 0
 
             while (!outputDone) {
+                if (!alive()) return false
                 if (!inputDone) {
                     val index = decode.dequeueInputBuffer(TIMEOUT_US)
                     if (index >= 0) {
@@ -1013,6 +1024,7 @@ object ProgressiveAudioGain {
         audioOnly: File,
         target: File,
         durationUs: Long,
+        alive: () -> Boolean,
         onProgress: (Int) -> Unit,
     ): Boolean {
         var openedVideo: MediaExtractor? = null
@@ -1042,6 +1054,7 @@ object ProgressiveAudioGain {
             audioReader.advance()
             var lastDone = 0
             while (!videoReader.done || !audioReader.done) {
+                if (!alive()) return false
                 if (durationUs > 0L && !videoReader.done) {
                     val done = ((videoReader.time * 100) / durationUs).toInt().coerceIn(0, 100)
                     if (done != lastDone) {
