@@ -1182,8 +1182,9 @@ class PlayerViewModel @JvmOverloads constructor(
         CastSubtitleSource.current = if (index >= 0) {
             CastSubtitle(videoUrl = video, embeddedIndex = index)
         } else {
-            CastSubtitleSource.current?.takeIf { it.videoUrl == video && it.filePath != null }
-                ?: CastSubtitle(videoUrl = video)
+            // Off is off. A subtitle file picked earlier was kept here when the selection went off,
+            // so the phone showed the subtitle as off and the television went on burning it.
+            CastSubtitle(videoUrl = video)
         }
     }
 
