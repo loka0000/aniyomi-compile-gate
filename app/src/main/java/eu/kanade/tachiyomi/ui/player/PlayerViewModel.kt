@@ -1290,10 +1290,21 @@ class PlayerViewModel @JvmOverloads constructor(
         val video = currentVideo.value?.videoUrl ?: return
         val index = _selectedSubtitles.value.first
         CastSubtitleSource.current = if (index >= 0) {
-            // The burn names the subtitle by its place among the file's own subtitle streams, and the
-            // id held here is the engine's: a 0-based index on Media3, but mpv's track id on libmpv,
-            // where the first subtitle is usually 1. The ordinal is what the burn needs.
-            CastSubtitle(videoUrl = video, embeddedIndex = subtitleOrdinal(index))
+            val track = subtitleTracks.value.firstOrNull { it.id == index }
+            val added = track?.let { selected ->
+                addedTracks.firstOrNull { !it.isAudio && it.label == selected.name }
+            }
+            if (added != null) {
+                // A file he picked, or one fetched for the episode, is not inside the video: the
+                // burn reads it by path. Sent as an embedded index it named a stream that is not
+                // there, so the TV drew nothing.
+                CastSubtitle(videoUrl = video, filePath = Uri.parse(added.uri).path ?: added.uri)
+            } else {
+                // The burn names the subtitle by its place among the file's own subtitle streams, and
+                // the id held here is the engine's: a 0-based index on Media3, but mpv's track id on
+                // libmpv, where the first subtitle is usually 1. The ordinal is what the burn needs.
+                CastSubtitle(videoUrl = video, embeddedIndex = subtitleOrdinal(index))
+            }
         } else {
             // Off is off. A subtitle file picked earlier was kept here when the selection went off,
             // so the phone showed the subtitle as off and the television went on burning it.
