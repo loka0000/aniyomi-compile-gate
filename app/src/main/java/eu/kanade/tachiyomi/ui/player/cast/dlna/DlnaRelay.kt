@@ -675,8 +675,12 @@ private fun isRelayable(url: String): Boolean = runCatching {
         !isThisNetwork(host)
 }.getOrDefault(false)
 
+/** How long a resolved name is trusted before it is asked again: a name can be pointed elsewhere. */
+private const val RESOLVED_TTL_MS = 10L * 60 * 1000
+
 /** Resolved names, so a playlist that names the same host on every line costs one lookup. */
-private val resolvedHosts = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+private val resolvedHosts =
+    java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, Long>>()
 
 /**
  * True for a host that is this phone or the network it sits on.
@@ -692,14 +696,36 @@ private fun isThisNetwork(host: String): Boolean {
     val literal = ipv4Literal(host)
     if (literal != null) return isPrivateAddress(literal)
     if (host.contains(':')) return isPrivateAddress(host)
-    // Not an address at all: a name. Anything it resolves to decides.
-    return resolvedHosts.getOrPut(host) {
-        runCatching {
-            java.net.InetAddress.getAllByName(host).any { address ->
-                isPrivateAddress(address.hostAddress.orEmpty().trim('[', ']'))
-            }
-        }.getOrDefault(false)
-    }
+    // Not an address at all: a name. Anything it resolves to decides, and the answer is kept for a
+    // while rather than for the life of the process: a name that points at the internet now and at
+    // the router later is the whole point of the check, and a cached answer never asked again.
+    val now = System.currentTimeMillis()
+    resolvedHosts[host]?.let { (local, at) -> if (now - at < RESOLVED_TTL_MS) return local }
+    val local = runCatching {
+        java.net.InetAddress.getAllByName(host).any { address ->
+            isPrivateAddress(address.hostAddress.orEmpty().trim('[', ']'))
+        }
+    }.getOrDefault(false)
+    resolvedHosts[host] = local to now
+    return local
+}
+
+/**
+ * The IPv4 address carried inside an IPv6 one, as dotted text, or null when there is none.
+ *
+ * ::ffff:192.168.1.1 is the usual spelling, but the same address is written ::ffff:c0a8:101 and, in
+ * full, 0:0:0:0:0:ffff:c0a8:101: the last two groups are the four bytes.
+ */
+private fun mappedIpv4(host: String): String? {
+    val groups = host.split(':')
+    if (groups.size < 2) return null
+    val head = groups.dropLast(2).filter { it.isNotEmpty() }
+    if (head.lastOrNull() != "ffff" || head.dropLast(1).any { it != "0" }) return null
+    val high = groups[groups.size - 2].toLongOrNull(16) ?: return null
+    val low = groups.last().toLongOrNull(16) ?: return null
+    if (high !in 0L..0xFFFFL || low !in 0L..0xFFFFL) return null
+    val value = (high shl 16) or low
+    return "${(value shr 24) and 0xFF}.${(value shr 16) and 0xFF}.${(value shr 8) and 0xFF}.${value and 0xFF}"
 }
 
 /**
@@ -732,6 +758,8 @@ private fun isPrivateAddress(host: String): Boolean {
         // An IPv4 address carried inside IPv6 is the same address: ::ffff:192.168.1.1.
         val mapped = lower.substringAfterLast(':', "")
         if (mapped.contains('.')) return isPrivateAddress(mapped)
+        // The same address written in hex: ::ffff:7f00:1 is ::ffff:127.0.0.1.
+        mappedIpv4(lower)?.let { return isPrivateAddress(it) }
         // Link-local, the unique-local range, and the unspecified address.
         return lower.startsWith("fe80:") ||
             lower.startsWith("fc") ||
@@ -746,6 +774,9 @@ private fun isPrivateAddress(host: String): Boolean {
     val a = octets[0]
     val b = octets[1]
     return when {
+        // «This network» and loopback: 0.0.0.0/8 and 127.0.0.0/8 are this phone, whichever way they
+        // are written - 0, 0.0.0.1, ::ffff:7f00:1.
+        a == 0 || a == 127 -> true
         a == 10 -> true
         a == 172 && b in 16..31 -> true
         a == 192 && b == 168 -> true
