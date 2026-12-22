@@ -184,22 +184,29 @@ object AnimeParts {
             // The same deadline the linked services get below. This path had none at all, and the
             // chain AniList is walked through reads its neighbours one request at a time, so an
             // untracked series' strip could hang on it with nothing bounding the wait.
+            // A read that never came back is not a series with no parts: marked, so the strip says
+            // so and the retry fires.
             val only = withTimeoutOrNull(deadlineMs) { seasons("anilist", null, title) }
-                ?: Answer(emptyList())
+                ?: Answer(emptyList(), partial = true)
             onAnswer?.invoke(only)
             return only
         }
         val deadline = System.currentTimeMillis() + deadlineMs
         var best = Answer(emptyList())
+        // How many services were asked and answered nothing: counted here, because a wholly failed
+        // read is indistinguishable from a series no catalogue knows.
+        val missed = java.util.concurrent.atomic.AtomicInteger()
         coroutineScope {
             val inbox = Channel<Answer>(Channel.UNLIMITED)
             val jobs = services.map { service ->
                 launch {
                     val left = deadline - System.currentTimeMillis()
-                    if (left > 0L) {
+                    val answer = if (left > 0L) {
                         withTimeoutOrNull(left) { seasons(service.source, service.remoteId, title) }
-                            ?.let { inbox.send(it) }
+                    } else {
+                        null
                     }
+                    if (answer == null) missed.incrementAndGet() else inbox.send(answer)
                 }
             }
             val watcher = launch {
@@ -213,6 +220,10 @@ object AnimeParts {
             jobs.forEach { it.join() }
             inbox.close()
             watcher.join()
+        }
+        // Nothing at all came back and something was asked: that is a cut read, not an empty series.
+        if (best.seasons.isEmpty() && missed.get() > 0) {
+            best = Answer(emptyList(), partial = true)
         }
         return best
     }
