@@ -294,6 +294,12 @@ object ProgressiveAudioGain {
             val local = CastStreams.isLocal(url)
             val source = File(dir(context), "$id.part")
             val target = File(dir(context), "$id.mp4")
+            // The copy is muxed under a name the cache does not answer for, and renamed into place
+            // only once it has passed its own check. A copy killed mid-encode - the app killed in the
+            // background, the phone out of room - used to leave a non-empty MP4 at the final name,
+            // and cachedFile serves any file with bytes in it: that episode at that level then failed
+            // on the set for up to three days, with nothing in the app to clear it.
+            val building = File(dir(context), "$id.mp4.building")
             // The copy goes on with the app in the background and the screen off, which is where
             // the work used to freeze: the phone dozed and the codecs stopped being fed. The lock
             // is held for this copy only, and it is never held past it.
@@ -312,7 +318,7 @@ object ProgressiveAudioGain {
                 // A file on this phone has no download half: its bar is the rebuild alone, from the
                 // first byte of the file, not from the middle of a download that never happens.
                 val floor = if (local) 0 else 50
-                if (!remux(context, sourceFile, sourceUri, target) { done ->
+                if (!remux(context, sourceFile, sourceUri, building) { done ->
                         // The rebuild's own half of the bar, spread over whatever the download left:
                         // nothing of the bar is left over at the end.
                         publish(id, floor + done * (100 - floor) / 100)
@@ -324,6 +330,11 @@ object ProgressiveAudioGain {
                 // phone has no download in it, so the numbers say which half to look at. Info, not
                 // debug: a log taken from the phone keeps info, and a number nobody can read is a
                 // number nobody has.
+                // Only a finished copy gets the name the cache answers to.
+                if (building.length() <= 0L || !building.renameTo(target)) {
+                    detail = "the copy could not be put in place"
+                    return@withContext null
+                }
                 val rebuildMs = System.currentTimeMillis() - rebuildStartedAt
                 val summary = "cast gain: ${target.length()} bytes, local=$local, road=$road, " +
                     "download ${downloadMs}ms, rebuild ${rebuildMs}ms, level $percent%, " +
@@ -334,6 +345,7 @@ object ProgressiveAudioGain {
             } finally {
                 runCatching { lock?.let { if (it.isHeld) it.release() } }
                 runCatching { source.delete() }
+                runCatching { building.delete() }
                 if (publishedKey == id) {
                     preparingPercent = null
                     preparingUrl = null
