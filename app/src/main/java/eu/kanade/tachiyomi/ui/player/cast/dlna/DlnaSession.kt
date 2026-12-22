@@ -345,7 +345,7 @@ class DlnaSession(
      * the end of a finished stream looked like a set that had gone, and the cast ended there
      * instead of the episode being marked and the next one sent.
      */
-    val liveFinished: Boolean get() = liveGain?.finished?.get() == true
+    val liveFinished: Boolean get() = liveGain?.settled() == true
 
     /**
      * What the set itself is doing, from the cast's own poll.

@@ -75,7 +75,9 @@ object LiveCastGain {
      * is written to flash and read minutes later - the whole rest of the episode, in the first
      * minutes, on a phone with a wake lock held. Twenty seconds is enough for a slow set to refill.
      */
-    private const val LEAD_SECONDS = 20.0
+    private const val LEAD_MS = 20_000L
+
+    private const val LEAD_SECONDS = LEAD_MS / 1000.0
 
     /** How long the producer sleeps when it is ahead of the lead. */
     private const val PACE_SLEEP_MS = 150L
@@ -84,8 +86,12 @@ object LiveCastGain {
 
     /** One live stream: the folder of segments that grows as it is played, and the job filling it. */
     class Live internal constructor(val dir: File) {
-        /** True once every sample of the file has been written; a reader may then finish. */
+        /** True once every sample of the file has been written and nothing went wrong. */
         val finished = AtomicBoolean(false)
+
+        /** When [finished] was set, or 0 while it has not been. */
+        @Volatile
+        var finishedAtMs = 0L
 
         /** What went wrong, when the stream stopped before the end of the file. */
         @Volatile
@@ -122,10 +128,21 @@ object LiveCastGain {
         @Volatile
         var paused = false
 
-        fun stop() {
-            stopped = true
-            job?.cancel()
-        }
+        /**
+         * True when this stream ended by writing its last sample, and the set has had the time to
+         * play the lead out.
+         *
+         * Two things the flag alone could not say. A stream whose codec died at minute three also
+         * leaves the producer loop, and the cast treats this as the episode's end - it marked the
+         * episode watched and sent the next one from wherever the producer died. And the producer
+         * runs [LEAD_MS] ahead of the set, so it writes its last sample that much before the set
+         * reaches the end: a stop inside that window is a stop, not the end of the episode.
+         */
+        fun settled(): Boolean =
+            finished.get() &&
+                failed == null &&
+                finishedAtMs > 0L &&
+                System.currentTimeMillis() - finishedAtMs >= LEAD_MS
 
         fun segment(index: Int): File = File(dir, "seg$index.mp4")
     }
@@ -152,8 +169,10 @@ object LiveCastGain {
         // before the first segment closes. A renderer told to play a 404 stops and does not retry.
         runCatching { writePlaylist(live, 0, finished = false) }
         live.job = scope.launch {
+            var wroteEverything = false
             try {
                 run(context, uri, level, startMs, live)
+                wroteEverything = true
             } catch (e: Throwable) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 live.failed = e.message.orEmpty()
@@ -161,7 +180,13 @@ object LiveCastGain {
             } finally {
                 // The playlist says the stream is over, so a set that is still reading ends by itself.
                 runCatching { writePlaylist(live, live.ready, finished = true) }
-                live.finished.set(true)
+                // Only a producer that walked the file to its end without failing is finished. This
+                // block runs on every way out, including a codec that died and a cast that was
+                // stopped, and "the loop exited" is not "the episode ended".
+                if (wroteEverything && live.failed == null) {
+                    live.finishedAtMs = System.currentTimeMillis()
+                    live.finished.set(true)
+                }
             }
         }
         val deadline = System.currentTimeMillis() + FIRST_SEGMENT_TIMEOUT_MS
