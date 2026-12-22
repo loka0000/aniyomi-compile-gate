@@ -984,13 +984,20 @@ object CastController : SessionManagerListener<CastSession> {
 
     /** The end of an episode, however it is being cast: it is acted on once, not on every report. */
     private fun checkEnd(positionMs: Long, durationMs: Long, finished: Boolean) {
+        // The receiver saying the media finished is the end, and it is the only end that does not
+        // need a length: an episode that was never played has none stored, and returning on that
+        // first meant even IDLE_REASON_FINISHED was thrown away - the episode stayed unwatched and
+        // the next one was never sent.
+        if (finished) {
+            advance()
+            return
+        }
         if (durationMs <= 0L) return
         // The watched threshold is where an episode counts as watched, not where it ends. Using it
         // here handed the TV the next episode with the last stretch of this one never watched; on
         // the phone the same number only sets the flag. The cast's own end decides, and the flag is
         // still written at his threshold by saveCastProgress.
-        val atTheEnd = positionMs >= durationMs - END_TOLERANCE_MS
-        if (finished || atTheEnd) advance()
+        if (positionMs >= durationMs - END_TOLERANCE_MS) advance()
     }
 
     /** The TV reached the end: mark it watched and send the next episode, from any screen. */
