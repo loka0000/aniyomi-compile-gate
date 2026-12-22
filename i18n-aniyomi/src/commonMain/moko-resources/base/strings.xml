@@ -941,7 +941,7 @@
     <string name="social_download_sign_in">Sign in to the site</string>
     <string name="social_download_sign_in_done">I signed in</string>
     <string name="pref_features_cast_subtitles_title">Subtitles on the cast</string>
-    <string name="pref_features_cast_subtitles_summary">Burns the selected subtitle into a copy of the episode and sends that, because a TV takes no subtitle file of its own. It is a full re-encode, so it is slower to start.</string>
+    <string name="pref_features_cast_subtitles_summary">On a Chromecast the selected subtitle is sent as a WebVTT track of its own, when it is a file the phone can serve. On a DLNA set it is burned into a copy of the episode, which is a full re-encode and slower to start.</string>
     <string name="next_episode_line">next ep %1$s&#8239;· %2$s</string>
     <string name="next_episode_countdown_days">%1$d days to go</string>
     <string name="next_episode_countdown_hours">%1$d hours to go</string>

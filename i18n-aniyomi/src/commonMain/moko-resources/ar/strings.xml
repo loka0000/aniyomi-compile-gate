@@ -794,7 +794,7 @@
     <string name="social_download_sign_in">تسجيل الدخول للموقع</string>
     <string name="social_download_sign_in_done">سجّلت الدخول</string>
     <string name="pref_features_cast_subtitles_title">ترجمة الكاست</string>
-    <string name="pref_features_cast_subtitles_summary">بتحرق الترجمة المختارة في نسخة من الحلقة وتبعت النسخة دي، لأن التلفزيون مش بياخد ملف ترجمة لوحده. النسخة دي إعادة ترميز كاملة، فبدايتها أبطأ.</string>
+    <string name="pref_features_cast_subtitles_summary">على Chromecast الترجمة المختارة بتتبعت كتراك WebVTT لوحده، لو كانت ملف الموبايل يقدر يقدّمه. وعلى سِت DLNA بتتحرق في نسخة من الحلقة، ودي إعادة ترميز كاملة فبدايتها أبطأ.</string>
     <string name="next_episode_line">الحلقة الجاية %1$s&#8239;· %2$s</string>
     <string name="next_episode_countdown_days">باقي %1$d أيام</string>
     <string name="next_episode_countdown_hours">باقي %1$d ساعات</string>
