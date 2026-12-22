@@ -226,8 +226,15 @@ class AnimeDownloader(
         // gate leave the bytes good, so those are pauses; losing the network used to turn every row
         // red, which reads as "these files are broken". A stop the downloader gave up on is an
         // error, because resuming would fail the same way and the row has to say so.
+        // «Stop all» has to stop what is waiting as well, not only what is transferring: rows left
+        // QUEUE went on downloading at the next start trigger, which is not what the button says.
+        val toStop = if (reason == null) {
+            listOf(AnimeDownload.State.DOWNLOADING, AnimeDownload.State.QUEUE)
+        } else {
+            listOf(AnimeDownload.State.DOWNLOADING)
+        }
         val paused = queueState.value
-            .filter { it.status == AnimeDownload.State.DOWNLOADING }
+            .filter { it.status in toStop }
             .onEach { it.status = if (failed) AnimeDownload.State.ERROR else AnimeDownload.State.PAUSED }
             .filter { it.status == AnimeDownload.State.PAUSED }
             // A stop with a reason is the world's: the network went, the wifi-only rule, or the
