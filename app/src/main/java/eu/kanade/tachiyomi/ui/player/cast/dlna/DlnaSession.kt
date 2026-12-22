@@ -10,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import okhttp3.Headers
 import okhttp3.OkHttpClient
@@ -465,6 +466,22 @@ class DlnaSession(
             return false
         }
         liveGain = live
+        // Nothing is said to the set until the stream has something behind it. The set used to be
+        // handed the address the moment it was published, and for the first seconds the relay
+        // answered "not ready": a renderer told to play that stops, does not retry, and the cast
+        // died on the TV. If the first segment does not close, the set is never touched at all and
+        // the copy path takes over.
+        val started = withTimeoutOrNull(LIVE_READY_TIMEOUT_MS) {
+            while (live.ready < 1 && live.failed == null) delay(100)
+            live.failed == null
+        } ?: false
+        if (!started) {
+            logcat(LogPriority.INFO) {
+                "cast gain: the stream did not start, the set keeps the original link"
+            }
+            stopLiveGain()
+            return false
+        }
         // The set is given a playlist, not a file: it plays each closed segment while the next is
         // still being made, and a length would be a promise this phone cannot keep.
         val accepted = renderer.setStream(url, "application/vnd.apple.mpegurl", currentTitle, null)
@@ -596,6 +613,9 @@ private const val DB_STEPS_ACROSS_RANGE = 20
 
 /** How long a set is given to load the link it was handed. */
 private const val READY_TIMEOUT_MS = 10_000L
+
+/** How long the first segment of a live-gain stream is given before the set is left alone. */
+private const val LIVE_READY_TIMEOUT_MS = 8_000L
 
 /** How often the set is asked what it is doing while it settles. */
 private const val POLL_MS = 300L

@@ -96,6 +96,10 @@ object LiveCastGain {
         root.listFiles()?.forEach { it.deleteRecursively() }
         val dir = File(root, "live-${counter++}").apply { mkdirs() }
         val live = Live(dir)
+        // Written before the stream is published, so the address the set is given already answers
+        // with a valid playlist that has no segments yet, instead of a 404 for the few seconds
+        // before the first segment closes. A renderer told to play a 404 stops and does not retry.
+        runCatching { writePlaylist(live, 0, finished = false) }
         live.job = scope.launch {
             try {
                 run(context, uri, level, startMs, live)
