@@ -12,11 +12,11 @@ class PosterQualityTest {
 
     @Test
     fun `cinema recordings are read in both languages`() {
-        assertEquals("تصوير سينما", posterQualityLabel("فيلم كذا تصوير سينما"))
-        assertEquals("تصوير سينما", posterQualityLabel("فيلم كذا كام"))
-        assertEquals("تصوير سينما", posterQualityLabel("Movie.2024.HDCAM.x264"))
-        assertEquals("تصوير سينما", posterQualityLabel("Movie 2024 CAM"))
-        assertEquals("تصوير سينما", posterQualityLabel("Movie 2024 CAMRip"))
+        assertEquals("CAM", posterQualityLabel("فيلم كذا تصوير سينما"))
+        assertEquals("CAM", posterQualityLabel("فيلم كذا كام"))
+        assertEquals("CAM", posterQualityLabel("Movie.2024.HDCAM.x264"))
+        assertEquals("CAM", posterQualityLabel("Movie 2024 CAM"))
+        assertEquals("CAM", posterQualityLabel("Movie 2024 CAMRip"))
     }
 
     @Test
@@ -67,7 +67,7 @@ class PosterQualityTest {
     fun `a higher quality wins when the name states several`() {
         assertEquals("BluRay", posterQualityLabel("Movie 2024 BluRay 1080p"))
         assertEquals("4K", posterQualityLabel("Movie 2024 4K BluRay"))
-        assertEquals("تصوير سينما", posterQualityLabel("Movie 2024 CAM 720p"))
+        assertEquals("CAM", posterQualityLabel("Movie 2024 CAM 720p"))
         assertEquals("TS", posterQualityLabel("Movie 2024 TS 1080p"))
         assertEquals("DVD", posterQualityLabel("Movie 2024 DVD 720p"))
         assertEquals("HDRip", posterQualityLabel("Movie 2024 HDRip 480p"))
