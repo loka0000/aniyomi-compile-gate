@@ -29,7 +29,6 @@ import okio.BufferedSource
 import tachiyomi.decoder.Format
 import tachiyomi.decoder.ImageDecoder
 import java.io.InputStream
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -271,7 +270,6 @@ object ImageUtil {
     private fun splitImageName(filenamePrefix: String, index: Int) = "${filenamePrefix}__${String.format(
         java.util.Locale.ROOT,
         "%03d",
-        Locale.ENGLISH,
         index + 1,
     )}.jpg"
 
