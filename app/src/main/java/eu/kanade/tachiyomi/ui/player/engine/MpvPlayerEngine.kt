@@ -79,7 +79,11 @@ class MpvPlayerEngine(
 
     private fun setPaused(paused: Boolean) {
         MPVLib.setPropertyString("pause", if (paused) "yes" else "no")
-        refreshState()
+        // What was just set is published here; nothing is read back. refreshState reads five
+        // properties and each one takes mpv's core lock, on the thread that pressed the button -
+        // which is the main thread, at the moment the picture must not stutter. The half-second
+        // poller reports everything else, the same way it does after a seek or a speed change.
+        _state.update { it.copy(isPlaying = !paused) }
     }
 
     override fun seekTo(positionMs: Long, exact: Boolean) {
