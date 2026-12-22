@@ -695,6 +695,10 @@ object CastController : SessionManagerListener<CastSession> {
 
     override fun onSessionEnded(session: CastSession, error: Int) {
         runCatching { session.remoteMediaClient?.removeListener(mediaListener) }
+        // The session ended without this app asking for it - the remote, or the receiver closing it -
+        // so the cast is over and the record of it goes with it. When he ends it himself this has
+        // already been cleared by stop(), and clearing it twice costs nothing.
+        runCatching { Injekt.get<CastRecord>().clear() }
         stopGoogleRelay()
         val position = positionOnEnd
         positionOnEnd = 0L
@@ -949,6 +953,7 @@ object CastController : SessionManagerListener<CastSession> {
         dlnaJob = scope.launch {
             var tick = 0
             var unanswered = 0
+            var stopped = 0
             while (isActive) {
                 val session = dlnaSession ?: break
                 val current = item ?: break
@@ -978,6 +983,21 @@ object CastController : SessionManagerListener<CastSession> {
                     }
                 }
                 if (state != null) lastDlnaPlaying = state == "PLAYING"
+
+                // A set stopped by its own remote answers STOPPED, and nothing here asked for it: a
+                // pause answers PAUSED, and a set being moved onto another link is left alone above.
+                // A stop part way through is the cast he ended on the television, so the record of it
+                // goes, the same way it goes when he ends it from the bar - otherwise the next launch
+                // offers to carry on with a cast he had already finished with. A stop near the end of
+                // the episode is that episode finishing, and the next one is written a moment later,
+                // so nothing is cleared there.
+                stopped = if (!switching && state == "STOPPED") stopped + 1 else 0
+                if (stopped >= DLNA_STOPPED_LIMIT) {
+                    stopped = 0
+                    val atTheEnd = lastDlnaDuration > 0L &&
+                        lastDlnaPosition >= lastDlnaDuration - END_TOLERANCE_MS
+                    if (!atTheEnd) runCatching { Injekt.get<CastRecord>().clear() }
+                }
 
                 // A set that is still answering can still answer with nothing usable: a zero position
                 // while it rebuffers, or a "not implemented". Writing those into the bar blanked it
@@ -1079,6 +1099,9 @@ object CastController : SessionManagerListener<CastSession> {
     /** Ends a DLNA cast whose set stopped answering, and puts the phone back where the TV was. */
     private fun endDlnaBecauseGone(session: DlnaSession) {
         if (dlnaSession !== session) return
+        // The set went away on its own: the cast ended from the other side, so there is nothing left
+        // to offer to carry on with.
+        runCatching { Injekt.get<CastRecord>().clear() }
         settleCastProgress()
         dlnaSession = null
         dlnaJob = null
@@ -1149,6 +1172,9 @@ object CastController : SessionManagerListener<CastSession> {
     private const val END_TOLERANCE_MS = 2_000L
 
     private const val DLNA_UNANSWERED_LIMIT = 10
+
+    /** How many polls in a row a set may report STOPPED before the cast counts as ended on the TV. */
+    private const val DLNA_STOPPED_LIMIT = 5
 
     /** How many seconds of unusable answers before the bar says it has lost touch with the set. */
     private const val DLNA_LOST_AFTER_MS = 10_000L
