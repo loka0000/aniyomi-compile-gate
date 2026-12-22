@@ -38,6 +38,7 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.entries.anime.interactor.GetAnime
 import tachiyomi.domain.items.episode.interactor.GetEpisode
 import tachiyomi.domain.items.episode.interactor.UpdateEpisode
@@ -55,6 +56,7 @@ class AnimeUpdatesScreenModel(
     private val sourceManager: AnimeSourceManager = Injekt.get(),
     private val downloadManager: AnimeDownloadManager = Injekt.get(),
     private val downloadCache: AnimeDownloadCache = Injekt.get(),
+    private val downloadPreferences: DownloadPreferences = Injekt.get(),
     private val updateEpisode: UpdateEpisode = Injekt.get(),
     private val setSeenStatus: SetSeenStatus = Injekt.get(),
     private val getUpdates: GetAnimeUpdates = Injekt.get(),
@@ -277,7 +279,11 @@ class AnimeUpdatesScreenModel(
                     cancelDownload(episodeId)
                 }
                 EpisodeDownloadAction.DELETE -> {
-                    deleteEpisodes(items)
+                    if (downloadPreferences.confirmBeforeDeleteDownloads().get()) {
+                        setDialog(Dialog.DeleteConfirmation(items))
+                    } else {
+                        deleteEpisodes(items)
+                    }
                 }
                 EpisodeDownloadAction.SHOW_QUALITIES -> {
                     val update = items.singleOrNull()?.update ?: return@launch

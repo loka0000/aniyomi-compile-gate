@@ -89,6 +89,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.anime.interactor.GetAnimeCategories
 import tachiyomi.domain.category.anime.interactor.SetAnimeCategories
 import tachiyomi.domain.category.model.Category
+import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.entries.anime.interactor.GetAnimeWithEpisodesAndSeasons
 import tachiyomi.domain.entries.anime.interactor.GetDuplicateLibraryAnime
 import tachiyomi.domain.entries.anime.interactor.GetRelatedAnime
@@ -139,6 +140,7 @@ class AnimeScreenModel(
     private val sourceManager: AnimeSourceManager = Injekt.get(),
     private val downloadManager: AnimeDownloadManager = Injekt.get(),
     private val downloadCache: AnimeDownloadCache = Injekt.get(),
+    private val downloadPreferences: DownloadPreferences = Injekt.get(),
     private val getAnimeAndEpisodesAndSeasons: GetAnimeWithEpisodesAndSeasons = Injekt.get(),
     private val getAnimeSeasonsByParentId: GetAnimeSeasonsByParentId = Injekt.get(),
     private val getDuplicateLibraryAnime: GetDuplicateLibraryAnime = Injekt.get(),
@@ -891,7 +893,20 @@ class AnimeScreenModel(
                 cancelDownload(episodeId)
             }
             EpisodeDownloadAction.DELETE -> {
-                deleteEpisodes(items.map { it.episode })
+                val episodes = items.map { it.episode }
+                if (needsDeleteConfirmation(episodes, thenMarkSeen = false)) {
+                    updateSuccessState {
+                        it.copy(
+                            dialog = Dialog.ConfirmDeleteDownloads(
+                                episodes = episodes,
+                                thenMarkSeen = false,
+                                wholeSeason = false,
+                            ),
+                        )
+                    }
+                } else {
+                    deleteEpisodes(episodes)
+                }
             }
             EpisodeDownloadAction.SHOW_QUALITIES -> {
                 val episode = items.singleOrNull()?.episode ?: return
@@ -966,11 +981,61 @@ class AnimeScreenModel(
                 withUIContext { context.toast(AYMR.strings.season_download_empty) }
                 return@launchIO
             }
-            setSeenStatus.await(seen = true, episodes = episodes.toTypedArray())
-            withUIContext { context.toast(context.stringResource(AYMR.strings.season_marked_seen, episodes.size)) }
-            // The same tracker step the selection bar takes: marking a season left MAL or AniList
-            // behind with no message at all, because only markEpisodesSeen refreshed and prompted.
-            afterEpisodesSeen(episodes, seen = true)
+            if (needsDeleteConfirmation(episodes, thenMarkSeen = true)) {
+                updateSuccessState {
+                    it.copy(
+                        dialog = Dialog.ConfirmDeleteDownloads(
+                            episodes = episodes,
+                            thenMarkSeen = true,
+                            wholeSeason = true,
+                        ),
+                    )
+                }
+                return@launchIO
+            }
+            markSeasonSeenNow(episodes)
+        }
+    }
+
+    private suspend fun markSeasonSeenNow(episodes: List<Episode>) {
+        setSeenStatus.await(seen = true, episodes = episodes.toTypedArray())
+        withUIContext { context.toast(context.stringResource(AYMR.strings.season_marked_seen, episodes.size)) }
+        // The same tracker step the selection bar takes: marking a season left MAL or AniList
+        // behind with no message at all, because only markEpisodesSeen refreshed and prompted.
+        afterEpisodesSeen(episodes, seen = true)
+    }
+
+    /**
+     * Whether deleting the downloads of [episodes] has to ask first.
+     *
+     * Only when something is actually going to be deleted: the user left the confirmation on, the
+     * episodes are downloaded, and - for the paths that delete as a side effect of marking watched
+     * episodes - that side effect is switched on. A local folder is not the download store, so it
+     * never asks.
+     */
+    private fun needsDeleteConfirmation(episodes: List<Episode>, thenMarkSeen: Boolean): Boolean {
+        if (episodes.isEmpty()) return false
+        if (!downloadPreferences.confirmBeforeDeleteDownloads().get()) return false
+        if (thenMarkSeen && !downloadPreferences.removeAfterMarkedAsRead().get()) return false
+        val anime = successState?.anime ?: return false
+        if (anime.isLocal()) return false
+        return episodes.any { episode ->
+            downloadManager.isEpisodeDownloaded(
+                episode.name,
+                episode.scanlator,
+                anime.title,
+                anime.source,
+            )
+        }
+    }
+
+    /** Runs the deletion the confirmation was asked for. */
+    fun confirmDeleteDownloads(dialog: Dialog.ConfirmDeleteDownloads) {
+        dismissDialog()
+        when {
+            !dialog.thenMarkSeen -> deleteEpisodes(dialog.episodes)
+            dialog.wholeSeason -> screenModelScope.launchIO { markSeasonSeenNow(dialog.episodes) }
+            else -> markEpisodesSeen(dialog.episodes, seen = true, confirmed = true)
         }
     }
 
@@ -993,9 +1058,21 @@ class AnimeScreenModel(
      * @param episodes the list of selected episodes.
      * @param seen whether to mark episodes as seen or unseen.
      */
-    fun markEpisodesSeen(episodes: List<Episode>, seen: Boolean) {
+    fun markEpisodesSeen(episodes: List<Episode>, seen: Boolean, confirmed: Boolean = false) {
         toggleAllSelection(false)
         if (episodes.isEmpty()) return
+        if (seen && !confirmed && needsDeleteConfirmation(episodes, thenMarkSeen = true)) {
+            updateSuccessState {
+                it.copy(
+                    dialog = Dialog.ConfirmDeleteDownloads(
+                        episodes = episodes,
+                        thenMarkSeen = true,
+                        wholeSeason = false,
+                    ),
+                )
+            }
+            return
+        }
         screenModelScope.launchIO {
             setSeenStatus.await(
                 seen = seen,
@@ -1787,6 +1864,11 @@ class AnimeScreenModel(
             val initialSelection: ImmutableList<CheckboxState<Category>>,
         ) : Dialog
         data class DeleteEpisodes(val episodes: List<Episode>) : Dialog
+        data class ConfirmDeleteDownloads(
+            val episodes: List<Episode>,
+            val thenMarkSeen: Boolean,
+            val wholeSeason: Boolean,
+        ) : Dialog
         data class DuplicateAnime(val anime: Anime, val duplicate: Anime) : Dialog
         data class Migrate(val newAnime: Anime, val oldAnime: Anime) : Dialog
         data class SetAnimeFetchInterval(val anime: Anime) : Dialog

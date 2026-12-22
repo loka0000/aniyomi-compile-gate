@@ -68,6 +68,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.manga.interactor.GetMangaCategories
 import tachiyomi.domain.category.manga.interactor.SetMangaCategories
 import tachiyomi.domain.category.model.Category
+import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.entries.applyFilter
 import tachiyomi.domain.entries.manga.interactor.GetDuplicateLibraryManga
 import tachiyomi.domain.entries.manga.interactor.GetMangaWithChapters
@@ -102,6 +103,7 @@ class MangaScreenModel(
     private val trackerManager: TrackerManager = Injekt.get(),
     private val trackChapter: TrackChapter = Injekt.get(),
     private val downloadManager: MangaDownloadManager = Injekt.get(),
+    private val downloadPreferences: DownloadPreferences = Injekt.get(),
     private val downloadCache: MangaDownloadCache = Injekt.get(),
     private val getMangaAndChapters: GetMangaWithChapters = Injekt.get(),
     private val getDuplicateLibraryManga: GetDuplicateLibraryManga = Injekt.get(),
@@ -713,7 +715,19 @@ class MangaScreenModel(
                 cancelDownload(chapterId)
             }
             ChapterDownloadAction.DELETE -> {
-                deleteChapters(items.map { it.chapter })
+                val chapters = items.map { it.chapter }
+                if (needsDeleteConfirmation(chapters, thenMarkRead = false)) {
+                    updateSuccessState {
+                        it.copy(
+                            dialog = Dialog.ConfirmDeleteDownloads(
+                                chapters = chapters,
+                                thenMarkRead = false,
+                            ),
+                        )
+                    }
+                } else {
+                    deleteChapters(chapters)
+                }
             }
         }
     }
@@ -751,9 +765,20 @@ class MangaScreenModel(
      * @param chapters the list of selected chapters.
      * @param read whether to mark chapters as read or unread.
      */
-    fun markChaptersRead(chapters: List<Chapter>, read: Boolean) {
+    fun markChaptersRead(chapters: List<Chapter>, read: Boolean, confirmed: Boolean = false) {
         toggleAllSelection(false)
         if (chapters.isEmpty()) return
+        if (read && !confirmed && needsDeleteConfirmation(chapters, thenMarkRead = true)) {
+            updateSuccessState {
+                it.copy(
+                    dialog = Dialog.ConfirmDeleteDownloads(
+                        chapters = chapters,
+                        thenMarkRead = true,
+                    ),
+                )
+            }
+            return
+        }
         screenModelScope.launchIO {
             setReadStatus.await(
                 read = read,
@@ -844,6 +869,41 @@ class MangaScreenModel(
      *
      * @param chapters the list of chapters to delete.
      */
+
+    /**
+     * Whether deleting the downloads of [chapters] has to ask first.
+     *
+     * Only when something is actually going to be deleted: the user left the confirmation on, the
+     * chapters are downloaded, and - for the paths that delete as a side effect of marking chapters
+     * read - that side effect is switched on. A local folder is not the download store, so it never
+     * asks.
+     */
+    private fun needsDeleteConfirmation(chapters: List<Chapter>, thenMarkRead: Boolean): Boolean {
+        if (chapters.isEmpty()) return false
+        if (!downloadPreferences.confirmBeforeDeleteDownloads().get()) return false
+        if (thenMarkRead && !downloadPreferences.removeAfterMarkedAsRead().get()) return false
+        val manga = successState?.manga ?: return false
+        if (manga.isLocal()) return false
+        return chapters.any { chapter ->
+            downloadManager.isChapterDownloaded(
+                chapter.name,
+                chapter.scanlator,
+                manga.title,
+                manga.source,
+            )
+        }
+    }
+
+    /** Runs the deletion the confirmation was asked for. */
+    fun confirmDeleteDownloads(dialog: Dialog.ConfirmDeleteDownloads) {
+        dismissDialog()
+        if (dialog.thenMarkRead) {
+            markChaptersRead(dialog.chapters, read = true, confirmed = true)
+        } else {
+            deleteChapters(dialog.chapters)
+        }
+    }
+
     fun deleteChapters(chapters: List<Chapter>) {
         screenModelScope.launchNonCancellable {
             try {
@@ -1097,6 +1157,10 @@ class MangaScreenModel(
             val initialSelection: ImmutableList<CheckboxState<Category>>,
         ) : Dialog
         data class DeleteChapters(val chapters: List<Chapter>) : Dialog
+        data class ConfirmDeleteDownloads(
+            val chapters: List<Chapter>,
+            val thenMarkRead: Boolean,
+        ) : Dialog
         data class DuplicateManga(val manga: Manga, val duplicate: Manga) : Dialog
         data class Migrate(val newManga: Manga, val oldManga: Manga) : Dialog
         data class SetMangaFetchInterval(val manga: Manga) : Dialog

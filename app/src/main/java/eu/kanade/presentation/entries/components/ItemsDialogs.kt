@@ -66,6 +66,42 @@ fun DeleteItemsDialog(
     )
 }
 
+/**
+ * Asks before downloaded files are deleted. The message says what is going and how much of it,
+ * so it is not a bare "are you sure".
+ */
+@Composable
+fun ConfirmDeleteDownloadsDialog(
+    onDismissRequest: () -> Unit,
+    onConfirm: () -> Unit,
+    message: String,
+) {
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        dismissButton = {
+            TextButton(onClick = onDismissRequest) {
+                Text(text = stringResource(MR.strings.action_cancel))
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onDismissRequest()
+                    onConfirm()
+                },
+            ) {
+                Text(text = stringResource(MR.strings.action_ok))
+            }
+        },
+        title = {
+            Text(text = stringResource(AYMR.strings.confirm_delete_downloads_title))
+        },
+        text = {
+            Text(text = message)
+        },
+    )
+}
+
 @Composable
 fun SetIntervalDialog(
     interval: Int,

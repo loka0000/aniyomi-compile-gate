@@ -44,6 +44,7 @@ import eu.kanade.presentation.entries.anime.components.CastEpisodeDialog
 import eu.kanade.presentation.entries.anime.components.EpisodeServerPick
 import eu.kanade.presentation.entries.anime.components.EpisodeServersSheet
 import eu.kanade.presentation.entries.anime.components.SeasonCardActionsDialog
+import eu.kanade.presentation.entries.components.ConfirmDeleteDownloadsDialog
 import eu.kanade.presentation.entries.components.DeleteItemsDialog
 import eu.kanade.presentation.entries.components.SetIntervalDialog
 import eu.kanade.presentation.more.settings.screen.player.PlayerSettingsGesturesScreen.SkipIntroLengthDialog
@@ -375,6 +376,21 @@ class AnimeScreen(
                     onConfirm = { include, _ ->
                         screenModel.moveAnimeToCategoriesAndAddToLibrary(dialog.anime, include)
                     },
+                )
+            }
+            is AnimeScreenModel.Dialog.ConfirmDeleteDownloads -> {
+                val count = dialog.episodes.size
+                val message = when {
+                    dialog.wholeSeason ->
+                        stringResource(AYMR.strings.confirm_delete_downloads_season_message, count)
+                    dialog.thenMarkSeen ->
+                        stringResource(AYMR.strings.confirm_delete_downloads_mark_seen_message, count)
+                    else -> stringResource(AYMR.strings.confirm_delete_downloads_message, count)
+                }
+                ConfirmDeleteDownloadsDialog(
+                    onDismissRequest = onDismissRequest,
+                    onConfirm = { screenModel.confirmDeleteDownloads(dialog) },
+                    message = message,
                 )
             }
             is AnimeScreenModel.Dialog.DeleteEpisodes -> {

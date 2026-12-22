@@ -23,6 +23,13 @@
     <string name="pref_library_update_show_tab_badge">Show unseen/unread count on Updates icon</string>
     <string name="pref_category_delete_chapters">Delete chapters/episodes</string>
     <string name="pref_remove_after_marked_as_read">After manually marked as read/watched</string>
+    <string name="pref_confirm_before_delete_downloads">Confirm before deleting downloads</string>
+    <string name="confirm_delete_downloads_title">Delete downloads?</string>
+    <string name="confirm_delete_downloads_message">This deletes the downloaded files of %1$d episodes.</string>
+    <string name="confirm_delete_downloads_mark_seen_message">Marking %1$d episodes as watched also deletes their downloaded files.</string>
+    <string name="confirm_delete_downloads_season_message">Marking the whole season as watched also deletes its %1$d downloaded episodes.</string>
+    <string name="confirm_delete_downloads_chapters_message">This deletes the downloaded files of %1$d chapters.</string>
+    <string name="confirm_delete_downloads_mark_read_message">Marking %1$d chapters as read also deletes their downloaded files.</string>
     <string name="pref_remove_after_read">After reading/watching automatically delete</string>
     <string name="pref_remove_bookmarked_chapters">Allow deleting bookmarked chapters/episodes</string>
     <string name="pref_auto_update_manga_sync">Update progress after reading/watching</string>

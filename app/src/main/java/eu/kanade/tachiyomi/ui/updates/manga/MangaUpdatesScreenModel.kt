@@ -35,6 +35,7 @@ import logcat.LogPriority
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.entries.manga.interactor.GetManga
 import tachiyomi.domain.items.chapter.interactor.GetChapter
 import tachiyomi.domain.items.chapter.interactor.UpdateChapter
@@ -51,6 +52,7 @@ class MangaUpdatesScreenModel(
     private val sourceManager: MangaSourceManager = Injekt.get(),
     private val downloadManager: MangaDownloadManager = Injekt.get(),
     private val downloadCache: MangaDownloadCache = Injekt.get(),
+    private val downloadPreferences: DownloadPreferences = Injekt.get(),
     private val updateChapter: UpdateChapter = Injekt.get(),
     private val setReadStatus: SetReadStatus = Injekt.get(),
     private val getUpdates: GetMangaUpdates = Injekt.get(),
@@ -173,7 +175,11 @@ class MangaUpdatesScreenModel(
                     cancelDownload(chapterId)
                 }
                 ChapterDownloadAction.DELETE -> {
-                    deleteChapters(items)
+                    if (downloadPreferences.confirmBeforeDeleteDownloads().get()) {
+                        setDialog(Dialog.DeleteConfirmation(items))
+                    } else {
+                        deleteChapters(items)
+                    }
                 }
             }
             toggleAllSelection(false)

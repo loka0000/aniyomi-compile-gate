@@ -30,6 +30,7 @@ import eu.kanade.domain.entries.manga.model.toSManga
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.components.NavigatorAdaptiveSheet
 import eu.kanade.presentation.entries.EditCoverAction
+import eu.kanade.presentation.entries.components.ConfirmDeleteDownloadsDialog
 import eu.kanade.presentation.entries.components.DeleteItemsDialog
 import eu.kanade.presentation.entries.components.SetIntervalDialog
 import eu.kanade.presentation.entries.manga.ChapterSettingsDialog
@@ -66,6 +67,8 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.entries.manga.model.Manga
 import tachiyomi.domain.items.chapter.model.Chapter
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
 
 class MangaScreen(
@@ -196,6 +199,19 @@ class MangaScreen(
                     onConfirm = { include, _ ->
                         screenModel.moveMangaToCategoriesAndAddToLibrary(dialog.manga, include)
                     },
+                )
+            }
+            is MangaScreenModel.Dialog.ConfirmDeleteDownloads -> {
+                val count = dialog.chapters.size
+                val message = if (dialog.thenMarkRead) {
+                    stringResource(AYMR.strings.confirm_delete_downloads_mark_read_message, count)
+                } else {
+                    stringResource(AYMR.strings.confirm_delete_downloads_chapters_message, count)
+                }
+                ConfirmDeleteDownloadsDialog(
+                    onDismissRequest = onDismissRequest,
+                    onConfirm = { screenModel.confirmDeleteDownloads(dialog) },
+                    message = message,
                 )
             }
             is MangaScreenModel.Dialog.DeleteChapters -> {

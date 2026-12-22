@@ -88,6 +88,15 @@ class DownloadPreferences(
 
     fun removeBookmarkedChapters() = preferenceStore.getBoolean("pref_remove_bookmarked", false)
 
+    /**
+     * Whether deleting downloaded files asks first. Guards the deletion itself, whichever path
+     * triggered it; it does not change what [removeAfterMarkedAsRead] means.
+     */
+    fun confirmBeforeDeleteDownloads() = preferenceStore.getBoolean(
+        "pref_confirm_before_delete_downloads",
+        true,
+    )
+
     fun downloadFillermarkedItems() = preferenceStore.getBoolean("pref_download_fillermarked", false)
 
     fun removeExcludeCategories() = preferenceStore.getStringSet(

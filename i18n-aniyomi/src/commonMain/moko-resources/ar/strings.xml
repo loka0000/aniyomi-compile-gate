@@ -446,6 +446,13 @@
     <string name="download_ahead_info">لا يشتغل إلا حين يكون الفصل أو الحلقة الحاليِّة والتي تليها منزَّلين.</string>
     <string name="non_library_settings">جميع الفصول المقروءة أو المشاهدة</string>
     <string name="pref_remove_after_marked_as_read">بعد وضع علامة \"مقروءة\" يدوياً</string>
+    <string name="pref_confirm_before_delete_downloads">تأكيد قبل مسح التحميلات</string>
+    <string name="confirm_delete_downloads_title">مسح التحميلات؟</string>
+    <string name="confirm_delete_downloads_message">سيتم مسح ملفات %1$d حلقة محمّلة.</string>
+    <string name="confirm_delete_downloads_mark_seen_message">تعليم %1$d حلقة كمشاهدة سيمسح ملفاتها المحمّلة أيضًا.</string>
+    <string name="confirm_delete_downloads_season_message">تعليم الموسم كله كمشاهد سيمسح %1$d حلقة محمّلة فيه.</string>
+    <string name="confirm_delete_downloads_chapters_message">سيتم مسح ملفات %1$d فصل محمّلة.</string>
+    <string name="confirm_delete_downloads_mark_read_message">تعليم %1$d فصل كمقروء سيمسح ملفاتها المحمّلة أيضًا.</string>
     <string name="pref_auto_update_manga_sync">تحديث تقدّم الفصول بعد القراءة</string>
     <string name="pref_auto_update_manga_on_mark_read">تحديث تلقائيًا عند التحديد كمقروء</string>
     <string name="pref_clear_chapter_cache">مسح الذاكرة المؤقتة للفصول</string>

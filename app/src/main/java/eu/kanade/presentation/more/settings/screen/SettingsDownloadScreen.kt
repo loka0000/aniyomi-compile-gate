@@ -144,6 +144,10 @@ object SettingsDownloadScreen : SearchableSettings {
                     preference = downloadPreferences.removeAfterMarkedAsRead(),
                     title = stringResource(AYMR.strings.pref_remove_after_marked_as_read),
                 ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = downloadPreferences.confirmBeforeDeleteDownloads(),
+                    title = stringResource(AYMR.strings.pref_confirm_before_delete_downloads),
+                ),
                 Preference.PreferenceItem.ListPreference(
                     preference = downloadPreferences.removeAfterReadSlots(),
                     entries = persistentMapOf(
