@@ -4,8 +4,8 @@ import android.content.Context
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
-import eu.kanade.tachiyomi.source.anime.isVideosFolder
 import eu.kanade.tachiyomi.source.anime.AnimeVideosSource
+import eu.kanade.tachiyomi.source.anime.isVideosFolder
 import eu.kanade.tachiyomi.util.size
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
