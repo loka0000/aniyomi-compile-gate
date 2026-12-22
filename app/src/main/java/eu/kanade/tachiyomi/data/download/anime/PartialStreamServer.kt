@@ -230,7 +230,10 @@ object PartialStreamServer {
             // A range has two ends. Only the first was read, so a player asking for the first
             // megabyte was answered with the whole rest of the file: an index read pulled gigabytes
             // through the phone and the player waited for bytes it never asked for.
-            val to = (requestedEnd ?: (total - 1)).coerceIn(from, total - 1)
+            // A suffix range's number is a length, not an end: "bytes=-500" of a 100000-byte file
+            // starts at 99500 and ends at 99999, not at 500. Reading it as an end answered the last
+            // byte only - and a set reading an MP4's index from the tail asks exactly this way.
+            val to = (if (suffix) total - 1 else requestedEnd ?: (total - 1)).coerceIn(from, total - 1)
             val response = newFixedLengthResponse(
                 if (range != null) Response.Status.PARTIAL_CONTENT else Response.Status.OK,
                 "video/mp4",
