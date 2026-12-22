@@ -104,6 +104,10 @@ internal class AnimeDownloadNotifier(private val context: Context) {
             // looking stuck at a percentage that is not moving.
             val downloadingProgressText = when {
                 download.waiting -> context.stringResource(AYMR.strings.episode_download_waiting)
+                // A server that declares no length leaves the percentage at -1, which read as
+                // "-1%" on the lock screen and on the row for the whole transfer.
+                download.progress < 0 ->
+                    context.stringResource(MR.strings.update_check_notification_download_in_progress)
                 download.progress == 0 ->
                     context.stringResource(MR.strings.update_check_notification_download_in_progress)
                 else -> context.stringResource(AYMR.strings.episode_downloading_progress, download.progress)
@@ -131,8 +135,8 @@ internal class AnimeDownloadNotifier(private val context: Context) {
                 setContentTitle("$title - $episode".chop(30))
                 setContentText(progressWithTransfer)
             }
-            if (download.progress == 0) {
-                setProgress(100, download.progress, true)
+            if (download.progress <= 0) {
+                setProgress(100, download.progress.coerceAtLeast(0), true)
             } else {
                 setProgress(100, download.progress, false)
             }

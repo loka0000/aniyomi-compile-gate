@@ -142,8 +142,10 @@ private fun DownloadingIndicator(
         val arrowColor: Color
         val strokeColor = MaterialTheme.colorScheme.onSurfaceVariant
         val downloadProgress = downloadProgressProvider()
+        // A transfer whose length the server never declared reports -1: there is no ring to draw,
+        // and -1/100 was a negative sweep.
         val indeterminate = downloadState == AnimeDownload.State.QUEUE ||
-            (downloadState == AnimeDownload.State.DOWNLOADING && downloadProgress == 0)
+            (downloadState == AnimeDownload.State.DOWNLOADING && downloadProgress <= 0)
         if (indeterminate) {
             arrowColor = strokeColor
             CircularProgressIndicator(
