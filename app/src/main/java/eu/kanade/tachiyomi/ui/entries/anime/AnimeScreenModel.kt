@@ -1054,18 +1054,15 @@ class AnimeScreenModel(
         val anime = successState?.anime ?: return emptyList()
         val candidates = if (thenMarkSeen) episodes.filterNot { it.seen } else episodes
         if (candidates.isEmpty()) return emptyList()
-        // Two different folders, two different answers.
-        //
-        // The «Aniyomi videos» folder is a download store as far as deletion goes: SetSeenStatus
-        // deletes through AnimeDownloadManager.deleteEpisodesNow, which takes those files, their
-        // pictures and their sidecars away. The download cache does not index it, so asking the
-        // cache would answer zero and the deletion would run with no confirmation at all - so every
-        // episode there is a file, and the candidates are the files that will go.
-        if (anime.isVideosFolder()) return candidates
-        // A local library series is not: marking watched writes the flag and deletes nothing (the
-        // same reason DeleteLibraryEntryDialog hides its delete checkbox for local entries), so
-        // asking here would promise a deletion that never happens.
+        // A local library series promises nothing: marking watched writes the flag and deletes
+        // nothing (the same reason DeleteLibraryEntryDialog hides its delete checkbox for local
+        // entries), so asking here would promise a deletion that never happens.
         if (anime.isLocal()) return emptyList()
+        // Everything else is the downloader's own answer, the «Aniyomi videos» folder included: it
+        // is a download store as far as deletion goes, and it applies the bookmark and
+        // excluded-category filters the deletion itself applies. Answering «every candidate» here
+        // counted bookmarked videos that the deletion keeps, so the dialog named a file that was
+        // still on the phone.
         return downloadManager.episodesThatWouldBeDeleted(candidates, anime)
     }
 
