@@ -26,11 +26,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * A set that is loud at its own lowest step leaves nothing to ask it for, and a file served whole
  * cannot be turned down byte by byte. The old answer was to re-encode the whole file first, which
- * costs sixteen minutes on a two hour episode and is spent before the first picture appears. The
- * same work costs nothing at the speed it is watched: this pipeline reads the file from where he is,
- * copies the picture untouched, decodes the sound, multiplies it by the level and encodes it again,
- * and writes both into short MP4 segments, each closed and named in a playlist the moment it is
- * full - so a set plays what exists while the rest is still being made.
+ * costs sixteen minutes on a two hour episode and is spent before the first picture appears. This
+ * pipeline reads the file from where he is, copies the picture untouched, decodes the sound,
+ * multiplies it by the level and encodes it again, and writes both into short MP4 segments, each
+ * closed and named in a playlist the moment it is full - so a set plays what exists while the rest
+ * is still being made. It runs at the speed it is watched, not at the speed the phone can encode:
+ * a television reads three seconds ahead, and producing the whole episode into flash in the first
+ * minutes cost about a gigabyte of writes and a pinned core for a file nobody would read.
  *
  * One instance is one stream from one position. A seek stops it and starts another.
  */
@@ -65,6 +67,18 @@ object LiveCastGain {
 
     /** How many sound pumps a segment cut may wait for the sound to catch up with the picture. */
     private const val SOUND_CATCHUP_STEPS = 200
+
+    /**
+     * How far ahead of real time the stream may be made.
+     *
+     * A set reads a few seconds ahead and plays in real time, so everything produced past that lead
+     * is written to flash and read minutes later - the whole rest of the episode, in the first
+     * minutes, on a phone with a wake lock held. Twenty seconds is enough for a slow set to refill.
+     */
+    private const val LEAD_SECONDS = 20.0
+
+    /** How long the producer sleeps when it is ahead of the lead. */
+    private const val PACE_SLEEP_MS = 150L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -273,11 +287,25 @@ object LiveCastGain {
             if (lastSoundUs > segmentLastUs) segmentLastUs = lastSoundUs
         }
 
+        val startedAt = System.currentTimeMillis()
+        var firstMediaUs = -1L
+
         try {
             while (!pictureDone || !soundDone) {
                 // A cast stopped from the bar has nothing to write anywhere: the loops here are
                 // blocking codec calls, so this flag is the only way out of them.
                 if (live.stopped) throw kotlinx.coroutines.CancellationException("the cast was stopped")
+                // The stream is made at the speed it is watched, not at the speed the phone can
+                // encode: without this the rest of the episode was muxed into flash in the first
+                // minutes, for a television reading three seconds ahead of the picture.
+                if (firstMediaUs >= 0L) {
+                    val produced = (segmentLastUs - firstMediaUs) / 1_000_000.0
+                    val elapsed = (System.currentTimeMillis() - startedAt) / 1000.0
+                    if (produced > elapsed + LEAD_SECONDS) {
+                        Thread.sleep(PACE_SLEEP_MS)
+                        continue
+                    }
+                }
                 // The picture is written whenever it is not more than a lead ahead of the sound, so
                 // the two stay interleaved and the set keeps them in step.
                 val pictureFirst =
@@ -326,6 +354,10 @@ object LiveCastGain {
                 } else {
                     soundDone = !sound.pump(baseUs, ::writeSound)
                 }
+                // Where the media itself starts, which is what the lead is measured against: the
+                // clock begins when the first segment has something in it, not when the codecs
+                // were opened.
+                if (firstMediaUs < 0L && samplesInSegment > 0) firstMediaUs = segmentStartUs
             }
             closeSegment()
         } finally {
