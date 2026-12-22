@@ -67,7 +67,13 @@ fun ContinueWatchingBar(
     val progressThreshold by Injekt.get<PlayerPreferences>().progressPreference().collectAsState()
     var resumeEpisode by remember(animeId) { mutableStateOf<Episode?>(null) }
 
-    LaunchedEffect(animeId, episodes) {
+    // The row list is rebuilt whenever a download's progress changes, so keying the effect on the
+    // list itself re-queried the history on every tick. What the effect actually reads is here: the
+    // ids, the watched flags and the saved positions.
+    val episodeKey = remember(episodes) {
+        episodes.joinToString(",") { "${it.episode.id}:${it.episode.seen}:${it.episode.lastSecondSeen}" }
+    }
+    LaunchedEffect(animeId, episodeKey) {
         val ordered = episodes.map { it.episode }.sortedBy { it.episodeNumber }
         val last = history.await(animeId)
             .maxByOrNull { it.seenAt?.time ?: 0L }
