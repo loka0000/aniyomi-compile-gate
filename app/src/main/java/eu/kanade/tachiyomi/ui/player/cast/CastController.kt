@@ -1861,11 +1861,10 @@ object CastController : SessionManagerListener<CastSession> {
     /** How long a screen waits for the receiver to answer a load before it stops waiting. */
     private const val LOAD_ANSWER_TIMEOUT_MS = 15_000L
 
-    /** How many seconds in a row the set may stay silent before the cast is treated as over. */
-
     /** How close to the reported end counts as the end, when a set never reports that it finished. */
     private const val END_TOLERANCE_MS = 2_000L
 
+    /** How many polls in a row may go unanswered before the cast counts as over. */
     private const val DLNA_UNANSWERED_LIMIT = 10
 
     /** The id the subtitle track is given, so it can be made the active one after the load. */

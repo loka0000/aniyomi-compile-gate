@@ -284,12 +284,6 @@ object ProgressiveAudioGain {
     }
 
     /**
-     * Called when the cast ends. The copies are not thrown away with it: making one is a full read
-     * and a full write of the file, and casting the same episode again should not pay for it twice.
-     * The last few are kept, and anything older than a few days goes.
-     */
-
-    /**
      * Stops every copy being made, keeping the files already made.
      *
      * The copies run in this object's own scope, not the caller's, so cancelling the session's job
