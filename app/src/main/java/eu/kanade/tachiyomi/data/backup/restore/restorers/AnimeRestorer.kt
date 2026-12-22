@@ -238,13 +238,17 @@ class AnimeRestorer(
      * nothing would leave every pre-1.9.10 row reading 0:00 of 0:01 for ever, which is the larger
      * harm, so the trade is taken.
      *
-     * A row with no length, or a position that does not fit inside its own length, is left exactly
-     * as the backup has it: a wrong guess in a restore is worse than a number he can still fix by
-     * seeking.
+     * A row with no length, or a negative position, is left exactly as the backup has it: a wrong
+     * guess there is worse than a number he can still fix by seeking. A position past its own length
+     * is the mixed shape the migration already handles, and it is handled the same way here.
      */
     private fun Episode.withMilliseconds(): Episode {
         if (totalSeconds <= 0L || totalSeconds > MAX_SECONDS_LENGTH) return this
-        if (lastSecondSeen < 0L || lastSecondSeen > totalSeconds) return this
+        if (lastSecondSeen < 0L) return this
+        // The shape the migration's second statement handles: a position already in milliseconds
+        // against a length still in seconds. Only the length comes up, exactly as 139 does it - left
+        // as it is, the length reads as a thousandth of itself and the episode reads as watched.
+        if (lastSecondSeen > totalSeconds) return copy(totalSeconds = totalSeconds * 1000L)
         return copy(
             lastSecondSeen = lastSecondSeen * 1000L,
             totalSeconds = totalSeconds * 1000L,
