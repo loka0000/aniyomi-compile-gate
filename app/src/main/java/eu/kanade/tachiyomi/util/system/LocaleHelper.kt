@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.util.system
 
 import android.content.Context
+import android.content.res.Resources
 import androidx.core.os.LocaleListCompat
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
@@ -68,9 +69,16 @@ object LocaleHelper {
 
     /**
      * Return the default languages enabled for the sources.
+     *
+     * The device's own language, read from the system's configuration, not the language the app is
+     * drawn in: this default is what decides which sources are listed, and the app's language is a
+     * choice he makes and can change at any time. Reading it here made the set move with it, so
+     * switching the app to Arabic hid every English extension and showed the Arabic ones, and
+     * switching back did the reverse, with nothing said about why his sources had gone.
      */
     fun getDefaultEnabledLanguages(): Set<String> {
-        return setOf("all", "en", Locale.getDefault().language)
+        val deviceLanguage = Resources.getSystem().configuration.locales.get(0)?.language
+        return setOfNotNull("all", "en", deviceLanguage)
     }
 
     /**
