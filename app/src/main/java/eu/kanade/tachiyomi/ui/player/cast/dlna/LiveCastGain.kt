@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
@@ -46,6 +47,12 @@ object LiveCastGain {
 
     /** The longest a codec is given to answer, in microseconds. */
     private const val CODEC_TIMEOUT_US = 10_000L
+
+    /** How long the first segment is given before the stream is handed over regardless. */
+    private const val FIRST_SEGMENT_TIMEOUT_MS = 8_000L
+
+    /** How often the first segment is looked for. */
+    private const val SEGMENT_POLL_MS = 100L
 
     /** The sound is re-encoded for a television's speakers, not for a shelf. */
     private const val MAX_BITRATE = 160_000
@@ -89,8 +96,12 @@ object LiveCastGain {
      * Starts the stream of [uri] at [startMs], with the sound at [level] per cent of the original.
      * Null when this file cannot be streamed this way - no picture, a picture a television will not
      * take, or a codec that would not start - and the caller then uses a copy.
+     *
+     * All of that is decided inside the coroutine, after this function used to have returned, so the
+     * answer was always the same: a stream. The first segment is waited for here, and a stream that
+     * failed before it is null, which is what the caller has always been told it would get.
      */
-    fun start(context: Context, uri: Uri, level: Int, startMs: Long): Live? {
+    suspend fun start(context: Context, uri: Uri, level: Int, startMs: Long): Live? {
         val root = File(context.cacheDir, "cast-live").apply { mkdirs() }
         // One stream at a time: the segments of the last one are not a stream any more.
         root.listFiles()?.forEach { it.deleteRecursively() }
@@ -112,6 +123,15 @@ object LiveCastGain {
                 runCatching { writePlaylist(live, live.ready, finished = true) }
                 live.finished.set(true)
             }
+        }
+        val deadline = System.currentTimeMillis() + FIRST_SEGMENT_TIMEOUT_MS
+        while (live.ready < 1 && live.failed == null && System.currentTimeMillis() < deadline) {
+            delay(SEGMENT_POLL_MS)
+        }
+        // A stream that has said why it stopped, before writing anything, is no stream at all.
+        if (live.failed != null && live.ready < 1) {
+            live.stop()
+            return null
         }
         return live
     }
