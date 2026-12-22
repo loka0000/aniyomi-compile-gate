@@ -447,6 +447,8 @@ class ExternalIntents {
                 // completion was written as 0/0 - never read as finished, never marked watched.
                 val end = duration.takeIf { it > 0L } ?: currentExtEpisode.totalSeconds
                 saveEpisodeProgress(currentExtEpisode, anime, end, end)
+                // A completion did learn something, so it keeps its history row.
+                saveEpisodeHistory(currentExtEpisode)
             } else if (hasPosition) {
                 saveEpisodeProgress(currentExtEpisode, anime, currentPosition, duration)
                 saveEpisodeHistory(currentExtEpisode)
