@@ -55,8 +55,17 @@ class DlnaRelay(
     /** The tokens in the order they were published, so the oldest can be dropped first. */
     private val order = java.util.concurrent.ConcurrentLinkedQueue<String>()
 
-    /** Guards [order] and the eviction: NanoHTTPD serves on several threads at once. */
+    /** Guards [order], [inOrder] and the eviction: NanoHTTPD serves on several threads at once. */
     private val orderLock = Any()
+
+    /**
+     * The same tokens as [order], for an O(1) "is this already published".
+     *
+     * Asking the queue itself is a linear scan, and a playlist rewrite asks once per segment: a
+     * three-thousand-segment playlist cost millions of string comparisons on the HTTP thread while
+     * the set waited for its playlist.
+     */
+    private val inOrder = HashSet<String>()
 
     /**
      * What the source itself said each published link is, by token.
@@ -158,12 +167,13 @@ class DlnaRelay(
             // A playlist fetched a second time publishes the same links again: without this the
             // order grew a second copy of every line and the cap evicted the ones the first fetch
             // handed out.
-            if (!order.contains(keep)) order.add(keep)
+            if (inOrder.add(keep)) order.add(keep)
             var excess = order.size - cap
             if (excess <= 0) return
             val stillNeeded = ArrayList<String>()
             while (excess > 0) {
                 val oldest = order.poll() ?: break
+                inOrder.remove(oldest)
                 if (oldest == keep || oldest in pinned) {
                     stillNeeded.add(oldest)
                     continue
@@ -171,7 +181,10 @@ class DlnaRelay(
                 drop(oldest)
                 excess -= 1
             }
-            order.addAll(stillNeeded)
+            for (token in stillNeeded) {
+                order.add(token)
+                inOrder.add(token)
+            }
         }
     }
 
@@ -255,10 +268,13 @@ class DlnaRelay(
     }
 
     fun clear() {
-        targets.clear()
-        tokens.clear()
-        types.clear()
-        order.clear()
+        synchronized(orderLock) {
+            targets.clear()
+            tokens.clear()
+            types.clear()
+            order.clear()
+            inOrder.clear()
+        }
     }
 
     private fun serveLive(session: IHTTPSession): Response {
