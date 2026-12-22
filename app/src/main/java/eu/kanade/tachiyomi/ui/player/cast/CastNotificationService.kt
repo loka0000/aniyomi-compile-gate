@@ -146,6 +146,11 @@ class CastNotificationService : Service() {
                     hadStatus = true
                     // The set is connected now, whatever the order of the two was.
                     holdThePhoneAwake()
+                    // And when the cast is not this phone serving a DLNA set any more - it moved to a
+                    // Chromecast, or the set is gone - the locks go: they were only ever released
+                    // with the service, so a cast that moved kept a wake lock and a low-latency wifi
+                    // lock for the whole of the next one.
+                    if (!CastController.isServingTheStream) releaseThePhone()
                     // What the set did with the last press decides the next step, and the comparison
                     // is against the level it was at BEFORE the command: a set that moved took the
                     // press, and one that stayed exactly where it was ignored it because its own
