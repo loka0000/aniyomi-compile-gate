@@ -605,14 +605,21 @@ fun AnimeEpisodeGridItem(
             }
 
             if (downloadStats != null) {
-                val fraction = (downloadProgressProvider() / 100f).coerceIn(0f, 1f)
-                LinearProgressIndicator(
-                    progress = { fraction },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp)
-                        .height(3.dp),
-                )
+                val progress = downloadProgressProvider()
+                val barModifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .height(3.dp)
+                // A length the server never declared reports -1, and coercing that into 0..1 drew a
+                // bar sitting at zero: a download that is working reads as one that is stuck.
+                if (progress <= 0) {
+                    LinearProgressIndicator(modifier = barModifier)
+                } else {
+                    LinearProgressIndicator(
+                        progress = { (progress / 100f).coerceIn(0f, 1f) },
+                        modifier = barModifier,
+                    )
+                }
                 EpisodeDownloadStats(downloadStats, Modifier.padding(top = 2.dp))
             } else {
                 Row(
