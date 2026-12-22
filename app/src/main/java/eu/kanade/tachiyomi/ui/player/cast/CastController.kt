@@ -868,6 +868,12 @@ object CastController : SessionManagerListener<CastSession> {
         val dlna = dlnaSession
         if (dlna != null) {
             endDlna(dlna)
+        } else {
+            // A Chromecast is settled before the session is ended and the state below is cleared:
+            // ending the session fires onSessionEnded, which is where the last position is written
+            // and the phone picks up where the TV was - and it found item, queue and castFromPlayer
+            // already nulled, so neither happened. A DLNA cast settles in endDlna, above.
+            settleGoogleEnd()
         }
         // Whatever the bar is showing goes with the cast, even when no session is left to end: a bar
         // with nothing behind it could not be cleared at all, because only endDlna and the end of a
@@ -1148,6 +1154,21 @@ object CastController : SessionManagerListener<CastSession> {
         val published = relay.publishOwn(url, headers)
         relayRefusal = if (published == null) CastRefusal(CastRefusal.Reason.RELAY_FAILED) else null
         return published
+    }
+
+    /**
+     * Writes the last position a Chromecast reported and puts the phone back where the TV was.
+     *
+     * Called by [stop] before it clears anything, and the same work [onSessionEnded] does for a cast
+     * that ends from the other side. Both run only once, because whichever comes second finds the
+     * item and castFromPlayer already cleared.
+     */
+    private fun settleGoogleEnd() {
+        val current = item ?: return
+        val position = runCatching { currentClient()?.approximateStreamPosition ?: 0L }.getOrDefault(0L)
+        val duration = CastStatusHolder.state.value?.durationMs ?: 0L
+        if (position > 0L) scope.launch { saveCastProgress(current, position, duration) }
+        if (castFromPlayer && position > 0L) bridge?.resumeLocalAt(position)
     }
 
     /** Stops the file server a Google Cast used, so the phone serves nothing once the cast ends. */
