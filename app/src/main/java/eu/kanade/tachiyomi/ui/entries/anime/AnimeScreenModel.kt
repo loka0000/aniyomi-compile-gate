@@ -1727,10 +1727,26 @@ class AnimeScreenModel(
             }
                 .distinctUntilChanged()
                 .collectLatest { trackItems ->
+                    // The rows go into the state whatever happened: the availability card counts
+                    // against them.
+                    if (successState?.trackItems != trackItems) {
+                        updateSuccessState { it.copy(trackItems = trackItems) }
+                    }
+                    // The airing lookup depends on which services are linked and how many episodes
+                    // they carry, not on how far he has watched. A tracker refresh changes the rows
+                    // on every episode marked seen, and each of those changes ran a request to
+                    // AniChart and a write to the database - once per press, for as long as the page
+                    // stayed open. Upstream asked once per fetch.
+                    val airingKey = trackItems.map { item -> item.tracker.id to item.track?.totalEpisodes }
+                    if (airingKey == lastAiringKey) return@collectLatest
+                    lastAiringKey = airingKey
                     updateAiringTime(anime, trackItems, manualFetch = false)
                 }
         }
     }
+
+    /** What the airing lookup was last run for, so a change in progress does not run it again. */
+    private var lastAiringKey: List<Pair<Long, Long?>>? = null
 
     private suspend fun updateAiringTime(
         anime: Anime,
