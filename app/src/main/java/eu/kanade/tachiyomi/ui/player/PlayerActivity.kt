@@ -629,6 +629,13 @@ class PlayerActivity : BaseActivity() {
         MPVLib.removeObserver(playerObserver)
         player.destroy()
 
+        // The bridge and the player's queue go with the player itself, not with the screen going
+        // out of sight: pressing Home while casting used to detach them in onStop, which left the
+        // cast running with no queue behind it - the bar's next/previous went dead, the end of an
+        // episode could not resolve a next one, and the episode's end never reached the player, so
+        // the trackers and delete-after-watch did not run.
+        CastController.detachPlayer(castBridge)
+
         super.onDestroy()
     }
 
@@ -667,8 +674,6 @@ class PlayerActivity : BaseActivity() {
         if (isInPictureInPictureMode && powerManager.isInteractive) {
             viewModel.deletePendingEpisodes()
         }
-
-        CastController.detachPlayer(castBridge)
 
         super.onStop()
     }
