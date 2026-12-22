@@ -210,23 +210,6 @@ object ProgressiveAudioGain {
         return file.takeIf { it.length() > 0L }?.also { touch(it) }
     }
 
-    /**
-     * Starts making the copy for [url] at [percent] if it is not already there or being made.
-     *
-     * Called as soon as the cast starts, at the level the volume button opens with, so the wait is
-     * spent while the episode is playing rather than on the press.
-     */
-    fun startIfNeeded(context: Context, url: String, headers: Headers?, percent: Int) {
-        if (cachedFile(context, url, percent) != null) return
-        val id = key(url, percent)
-        if (jobs[id]?.isActive == true) return
-        jobs[id] = scope.launch {
-            runCatching { prepare(context, url, headers, percent) }
-                .onFailure { logcat(LogPriority.WARN, it) { "cast gain: the copy was not made" } }
-            jobs.remove(id)
-        }
-    }
-
     /** Waits for the copy of [url] at [percent], making it now when it is not there yet. */
     suspend fun await(context: Context, url: String, headers: Headers?, percent: Int): File? {
         cachedFile(context, url, percent)?.let { return it }

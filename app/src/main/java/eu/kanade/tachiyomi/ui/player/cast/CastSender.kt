@@ -51,40 +51,4 @@ object CastSender {
     fun currentSession(context: Context) = runCatching {
         CastContext.getSharedInstance(context).sessionManager.currentCastSession
     }.getOrNull()
-
-    /**
-     * Sends [video] to the connected cast device at [positionMs]. Returns false when nothing is
-     * connected or the receiver cannot play the stream.
-     */
-    fun send(
-        context: Context,
-        video: Video,
-        title: String,
-        subtitle: String?,
-        posterUrl: String?,
-        positionMs: Long,
-    ): Boolean {
-        val session = currentSession(context) ?: return false
-        val client = session.remoteMediaClient ?: return false
-        val contentType = contentTypeOf(video.videoUrl) ?: return false
-
-        val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
-            putString(MediaMetadata.KEY_TITLE, title)
-            subtitle?.takeIf { it.isNotBlank() }?.let { putString(MediaMetadata.KEY_SUBTITLE, it) }
-            posterUrl?.let { addImage(WebImage(it.toUri())) }
-        }
-        val mediaInfo = MediaInfo.Builder(video.videoUrl)
-            .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
-            .setContentType(contentType)
-            .setMetadata(metadata)
-            .build()
-
-        client.load(
-            mediaInfo,
-            MediaLoadOptions.Builder()
-                .setPlayPosition(positionMs)
-                .build(),
-        )
-        return true
-    }
 }
