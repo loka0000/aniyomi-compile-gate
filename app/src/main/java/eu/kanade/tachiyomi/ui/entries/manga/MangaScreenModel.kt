@@ -1195,7 +1195,29 @@ class MangaScreenModel(
     }
 
     fun showDeleteChapterDialog(chapters: List<Chapter>) {
-        updateSuccessState { it.copy(dialog = Dialog.DeleteChapters(chapters)) }
+        // The selection bar's delete is the same deletion as the row's, so it asks the same way: the
+        // new dialog with the number of files that will really go. With the setting off, the
+        // existing generic confirmation stays exactly as it was.
+        if (!downloadPreferences.confirmBeforeDeleteDownloads().get()) {
+            updateSuccessState { it.copy(dialog = Dialog.DeleteChapters(chapters)) }
+            return
+        }
+        screenModelScope.launchIO {
+            val willDelete = chaptersThatWillBeDeleted(chapters, thenMarkRead = false)
+            if (willDelete.isEmpty()) {
+                updateSuccessState { it.copy(dialog = Dialog.DeleteChapters(chapters)) }
+                return@launchIO
+            }
+            toggleAllSelection(false)
+            updateSuccessState {
+                it.copy(
+                    dialog = Dialog.ConfirmDeleteDownloads(
+                        chapters = willDelete,
+                        markRead = emptyList(),
+                    ),
+                )
+            }
+        }
     }
 
     fun showSettingsDialog() {

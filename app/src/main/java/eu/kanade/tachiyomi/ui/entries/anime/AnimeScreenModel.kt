@@ -1913,7 +1913,30 @@ class AnimeScreenModel(
     }
 
     fun showDeleteEpisodeDialog(episodes: List<Episode>) {
-        updateSuccessState { it.copy(dialog = Dialog.DeleteEpisodes(episodes)) }
+        // The selection bar's delete is the same deletion as the row's, so it asks the same way: the
+        // new dialog with the number of files that will really go. With the setting off, the
+        // existing generic confirmation stays exactly as it was.
+        if (!downloadPreferences.confirmBeforeDeleteDownloads().get()) {
+            updateSuccessState { it.copy(dialog = Dialog.DeleteEpisodes(episodes)) }
+            return
+        }
+        screenModelScope.launchIO {
+            val willDelete = episodesThatWillBeDeleted(episodes, thenMarkSeen = false)
+            if (willDelete.isEmpty()) {
+                updateSuccessState { it.copy(dialog = Dialog.DeleteEpisodes(episodes)) }
+                return@launchIO
+            }
+            toggleAllSelection(false)
+            updateSuccessState {
+                it.copy(
+                    dialog = Dialog.ConfirmDeleteDownloads(
+                        episodes = willDelete,
+                        markSeen = emptyList(),
+                        wholeSeason = false,
+                    ),
+                )
+            }
+        }
     }
 
     fun showSettingsDialog() {
