@@ -351,6 +351,12 @@ class DlnaSession(
     val liveFinished: Boolean get() = liveGain?.settled() == true
 
     /**
+     * How much of the live stream the producer has written, in the stream's own timeline, or 0 when
+     * this cast is not a live one. The set's reported position is on the same timeline.
+     */
+    val liveWrittenMs: Long get() = liveGain?.writtenMs ?: 0L
+
+    /**
      * What the set itself is doing, from the cast's own poll.
      *
      * A pause pressed on the television's remote never comes through this app's play/pause, so the

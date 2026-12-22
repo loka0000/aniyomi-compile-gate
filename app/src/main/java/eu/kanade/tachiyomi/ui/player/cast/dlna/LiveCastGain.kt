@@ -104,6 +104,16 @@ object LiveCastGain {
         @Volatile
         var ready: Int = 0
 
+        /**
+         * How much of the episode has been written, in the stream's own timeline, in milliseconds.
+         *
+         * The set's position is on the same timeline, so "the set has reached what exists" is the
+         * end of the episode - and it needs no clock: a cast paused at 90 % for ten minutes is
+         * still 90 % when it is stopped, however long the pause lasted.
+         */
+        @Volatile
+        var writtenMs: Long = 0L
+
         /** How long each finished segment actually is, in seconds, in the order it was written. */
         val durations = ArrayList<Double>()
 
@@ -427,6 +437,9 @@ object LiveCastGain {
                     // The clock starts with the first sample, not with the codecs opening.
                     playedMs = 0L
                     lastTick = System.currentTimeMillis()
+                }
+                if (firstMediaUs >= 0L) {
+                    live.writtenMs = ((segmentLastUs - firstMediaUs) / 1_000L).coerceAtLeast(0L)
                 }
             }
             closeSegment()

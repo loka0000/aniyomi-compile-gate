@@ -1656,24 +1656,30 @@ object CastController : SessionManagerListener<CastSession> {
                 stopped = if (!switching && state == "STOPPED") stopped + 1 else 0
                 if (stopped >= DLNA_STOPPED_LIMIT) {
                     stopped = 0
-                    // A stream this phone made knows when it has written its last segment, and that
-                    // is the episode's end whatever the set or the phone says the length is: an
+                    // A stream this phone made knows how much of the episode it has written, and the
+                    // set's position is on that same timeline: when the set has reached the written
+                    // end, the episode is over whatever the set or the phone says the length is - an
                     // episode never played before has no length here at all, and the set's own
-                    // length is a playlist that was still growing.
+                    // length is a playlist that was still growing. The producer's own "finished" is
+                    // the confirmation that nothing more is coming; it is not the test on its own,
+                    // because the producer runs a lead ahead of the set, and a cast paused at 90 %
+                    // after the producer finished is still at 90 % however long the pause lasted.
+                    val writtenMs = if (liveStream) session.liveWrittenMs else 0L
                     val producerFinished = liveStream && session.liveFinished
-                    val atTheEnd = producerFinished ||
+                    val reachedWritten = liveStream &&
+                        writtenMs > 0L &&
+                        lastDlnaPosition >= writtenMs - LIVE_END_TOLERANCE_MS
+                    val atTheEnd = (reachedWritten && producerFinished) ||
                         (
-                            knownDuration > 0L &&
+                            !liveStream &&
+                                knownDuration > 0L &&
                                 lastDlnaPosition >= knownDuration - END_TOLERANCE_MS
                             )
                     if (atTheEnd) {
-                        // The set stopped at the end: either the stream this phone made wrote its
-                        // last segment, or the set stopped inside the tolerance of the length. The
-                        // episode is over, so it is marked and the next one is sent, instead of the
-                        // cast ending as if the television had gone away. The test was
-                        // `atTheEnd && producerFinished`, which is just `producerFinished`: the
-                        // length half blocked the ending below and never advanced, so a set that
-                        // stopped at the end of a stream with no producer flag froze for ever.
+                        // The set stopped at the end: either it reached the end of what this phone
+                        // made for it, or it stopped inside the tolerance of the length it reports.
+                        // The episode is over, so it is marked and the next one is sent, instead of
+                        // the cast ending as if the television had gone away.
                         advance()
                     } else {
                         // The cast is over on the television: nothing here asked it to stop and it
@@ -1873,6 +1879,16 @@ object CastController : SessionManagerListener<CastSession> {
 
     /** How close to the reported end counts as the end, when a set never reports that it finished. */
     private const val END_TOLERANCE_MS = 2_000L
+
+    /**
+     * How far behind the written end of a live stream still counts as the end.
+     *
+     * One segment plus a second: the set stops a moment before the last sample is played out, and a
+     * segment is cut at the first keyframe at or after three seconds, so a file with five-second
+     * keyframes has five-second segments. It is well under the producer's lead, so a cast that is
+     * still being made can never look finished.
+     */
+    private const val LIVE_END_TOLERANCE_MS = 6_000L
 
     /** How many polls in a row may go unanswered before the cast counts as over. */
     private const val DLNA_UNANSWERED_LIMIT = 10
