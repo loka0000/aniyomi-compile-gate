@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.browse.manga.extension.details
 
+import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import cafe.adriel.voyager.core.model.StateScreenModel

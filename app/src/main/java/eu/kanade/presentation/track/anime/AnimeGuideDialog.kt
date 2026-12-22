@@ -40,6 +40,7 @@ import eu.kanade.presentation.track.components.TrackLogoIcon
 import eu.kanade.tachiyomi.data.anime.AnimeGuide
 import eu.kanade.tachiyomi.data.anime.AnimeParts
 import eu.kanade.tachiyomi.data.track.Tracker
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -49,7 +50,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
-import tachiyomi.util.system.toast
 
 /** One service the guide searches: its catalogue key, and the tracker whose logo and name mark it. */
 data class GuideService(

@@ -328,6 +328,9 @@ object SettingsDownloadScreen : SearchableSettings {
         val hours = (0..23).associateWith { hour ->
             String.format(java.util.Locale.ROOT, "%02d:00", hour) to hour * 60
         }.entries.associate { it.value.second to it.value.first }
+            // The list preference takes an immutable map: the same data in a plain Map is a
+            // different type, which the compiler refuses.
+            .toImmutableMap()
         return Preference.PreferenceGroup(
             title = stringResource(AYMR.strings.pref_download_schedule),
             preferenceItems = persistentListOf(

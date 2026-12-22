@@ -598,7 +598,7 @@ object CastController : SessionManagerListener<CastSession> {
                 .setContentId(url)
                 .setContentType(WEB_VTT_MIME)
                 .setName(file.nameWithoutExtension)
-                .setSubtype(MediaTrack.SUBTYPE_SUBTITLE)
+                .setSubtype(MediaTrack.SUBTYPE_SUBTITLES)
                 .build(),
         )
     }

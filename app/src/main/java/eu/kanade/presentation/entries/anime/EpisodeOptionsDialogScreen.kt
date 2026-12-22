@@ -531,6 +531,9 @@ fun EpisodeOptionsDialog(
     getHosterList: () -> List<Hoster>?,
 ) {
     val context = LocalContext.current
+    // Read where it is composable: the toast is shown from a LaunchedEffect, which is not, and
+    // Context.stringResource is a different function from the composable one imported above.
+    val noVideosText = stringResource(AYMR.strings.no_available_videos)
 
     Column(
         modifier = Modifier
@@ -565,7 +568,7 @@ fun EpisodeOptionsDialog(
         LaunchedEffect(nothingToShow) {
             if (nothingToShow) {
                 logcat(LogPriority.ERROR) { "Error getting links" }
-                context.toast(context.stringResource(AYMR.strings.no_available_videos))
+                context.toast(noVideosText)
                 EpisodeOptionsDialogScreen.onDismissDialog()
             }
         }
