@@ -76,6 +76,10 @@ class AnimeDownloadHolder(private val view: View, val adapter: AnimeDownloadAdap
             notifyProgress()
             notifyDownloadedPages()
         }
+        // Outside the branch above: a row restored from the store has no video yet, and the button
+        // was configured only in the branch that needs one - so after a restart a paused row showed
+        // no button on a fresh holder, and a recycled holder kept a stale icon that did nothing.
+        updatePauseResumeButton()
     }
 
     /**
@@ -107,7 +111,14 @@ class AnimeDownloadHolder(private val view: View, val adapter: AnimeDownloadAdap
             else -> view.context.stringResource(AYMR.strings.episode_download_progress, download.progress)
         }
         binding.downloadStatsText.text = downloadStatsText()
+        updatePauseResumeButton()
+    }
 
+    /**
+     * Points the row's button at what it will do: pause what is moving, start what he paused, try
+     * again what failed.
+     */
+    private fun updatePauseResumeButton() {
         // Pausing is offered for what is queued or transferring, starting again for what he paused,
         // and trying again for what the downloader gave up on: the button says which of the three it
         // will do. An error row used to have no button at all, so a download that failed once could
