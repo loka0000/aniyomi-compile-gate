@@ -292,8 +292,10 @@ class DlnaSession(
             server.publish(url, video.headers)
         } ?: return url
         // Only a playlist comes as segments the phone can rebuild. One file is asked for in ranges,
-        // and a range goes through untouched, so the level is not looked for there.
-        server.noteStream(CastStreams.mimeOf(url) == HLS_MIME)
+        // and a range goes through untouched, so the level is not looked for there. An address whose
+        // name does not say is left open rather than called a single file: the relay sees the
+        // playlist itself and settles it there.
+        server.noteStream(if (CastStreams.mimeOf(url) == HLS_MIME) true else null)
         return published
     }
 
@@ -497,7 +499,10 @@ class DlnaSession(
         // made here. A copy already made is played at once; one that is not is made now, and the
         // set is moved onto it the second it is ready. The bar shows how far that has got.
         val video = currentVideo
-        if (video != null && CastStreams.mimeOf(video.videoUrl) != HLS_MIME && castGainProgressive()) {
+        // Only a stream known to be one file takes the copy road: an address that says nothing about
+        // itself used to be treated as a file, and a playlist then fell in here, failed to copy and
+        // left the bar reporting a level the set never had.
+        if (video != null && DlnaAudioGain.isSegmented() == false && castGainProgressive()) {
             requestedLevel = level
             // A stream this phone makes as it plays: no preparation at all, the level is in the
             // sound from the first second. The copy below is only for what cannot be streamed.

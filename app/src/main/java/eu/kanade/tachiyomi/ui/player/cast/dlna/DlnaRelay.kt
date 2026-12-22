@@ -73,7 +73,7 @@ class DlnaRelay(
     fun setGain(percent: Int) = DlnaAudioGain.setPercent(percent)
 
     /** Tells the gain stage what kind of stream it is about to serve. */
-    fun noteStream(isSegmented: Boolean) = DlnaAudioGain.noteStream(isSegmented)
+    fun noteStream(isSegmented: Boolean?) = DlnaAudioGain.noteStream(isSegmented)
 
     fun gainMode(): DlnaAudioGain.Mode = DlnaAudioGain.mode
 

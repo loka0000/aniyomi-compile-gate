@@ -108,13 +108,16 @@ object DlnaAudioGain {
      * as it came, so no segment of it is ever rebuilt here. Knowing that up front is what lets the
      * set be asked for the level instead of the press being lost in silence.
      */
-    fun noteStream(isSegmented: Boolean) {
+    fun noteStream(isSegmented: Boolean?) {
         segmented = isSegmented
-        if (percent < 100 && !isSegmented) {
+        if (percent < 100 && isSegmented == false) {
             mode = Mode.UNSUPPORTED
             detail = PROGRESSIVE_DETAIL
         }
     }
+
+    /** Whether the stream being relayed arrives as segments: null while nothing has said yet. */
+    fun isSegmented(): Boolean? = segmented
 
     /**
      * Says what the playlist of the stream being relayed names.
@@ -125,9 +128,17 @@ object DlnaAudioGain {
      */
     fun noteSegments(areTransportStream: Boolean) {
         transportStream = areTransportStream
+        // A playlist the relay actually received settles what the address could not: the stream is
+        // segmented, whatever it was called. An address with no .m3u8 on it - …/master, a playlist
+        // behind a query, a signed redirect - was recorded as one file, and nothing could undo that,
+        // so the level button fell into the copy path, failed, and the bar still showed it applied.
+        segmented = true
         if (percent < 100 && !areTransportStream) {
             mode = Mode.UNSUPPORTED
             detail = FRAGMENTED_DETAIL
+        } else if (percent < 100 && mode == Mode.UNSUPPORTED) {
+            mode = Mode.READY
+            detail = ""
         }
     }
 
