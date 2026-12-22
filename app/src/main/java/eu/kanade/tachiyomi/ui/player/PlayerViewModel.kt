@@ -2960,7 +2960,21 @@ class PlayerViewModel @JvmOverloads constructor(
         }
 
         viewModelScope.launchIO {
-            val success = loadVideo(currentSource.value, video, hosterIndex, videoIndex)
+            // A load that throws used to take the process down: this coroutine has no handler, and
+            // «no available videos» is something that happens - a source whose links all expired -
+            // not a crash. He is told what the other path tells him, and the player stays up.
+            val success = runCatching { loadVideo(currentSource.value, video, hosterIndex, videoIndex) }
+                .getOrElse { error ->
+                    if (error is CancellationException) throw error
+                    logcat(LogPriority.ERROR, error) { "player: could not load the picked video" }
+                    val message = if (error is ExceptionWithStringResource) {
+                        error.stringResource
+                    } else {
+                        AYMR.strings.no_available_videos
+                    }
+                    withUIContext { Injekt.get<Application>().toast(message) }
+                    false
+                }
             if (success) {
                 if (sheetShown.value == Sheets.QualityTracks) {
                     dismissSheet()
