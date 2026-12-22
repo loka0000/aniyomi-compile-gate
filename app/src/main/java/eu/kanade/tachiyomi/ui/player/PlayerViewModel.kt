@@ -384,6 +384,15 @@ class PlayerViewModel @JvmOverloads constructor(
 
     private var engineStateJob: Job? = null
 
+    /**
+     * The engine's track lists as they were when the sheets were last filled.
+     *
+     * The sheets used to be filled from libmpv's own «track-list» event only, and libmpv never
+     * loads a file while Media3 renders - so on the default engine both sheets were empty and no
+     * embedded track could be chosen, switched or turned off.
+     */
+    private var engineTrackSignature: String? = null
+
     /** Mirrors the engine's state into the flows the controls already read. */
     private fun bindEngineState(engine: PlayerEngine?) {
         engineStateJob?.cancel()
@@ -396,6 +405,15 @@ class PlayerViewModel @JvmOverloads constructor(
         }
         engineStateJob = viewModelScope.launch {
             engine.state.collect { engineState ->
+                // Filled here, from the engine that is actually playing. Cheap: it only reloads the
+                // sheets when the lists themselves changed.
+                val signature = engineState.audioTracks.joinToString { it.id } +
+                    "|" +
+                    engineState.subtitleTracks.joinToString { it.id }
+                if (signature != engineTrackSignature) {
+                    engineTrackSignature = signature
+                    loadTracks()
+                }
                 duration.update { engineState.durationMs / 1000f }
                 val positionSeconds = engineState.positionMs / 1000f
                 // The mpv path reports the position once a second, and the watched mark, the saved
@@ -2017,6 +2035,16 @@ class PlayerViewModel @JvmOverloads constructor(
         // episode went on to the next one, and to the one after that.
         episodeAspect = null
         episodeOrientation = null
+        // The track sheets belong to the episode that ended: leaving them behind showed the old
+        // file's tracks - and, after an engine switch, the other engine's numbering - over a file
+        // that has none of them.
+        _audioTracks.update { emptyList() }
+        _subtitleTracks.update { emptyList() }
+        _selectedAudio.update { -1 }
+        _selectedSubtitles.update { Pair(-1, -1) }
+        engineAudioTrackIds = emptyList()
+        engineSubtitleTrackIds = emptyList()
+        engineTrackSignature = null
         // What he picked by hand belongs to the episode that ended.
         addedTracks.clear()
         autoSkippedChapters.clear()
