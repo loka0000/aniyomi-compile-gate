@@ -50,7 +50,6 @@ internal const val FACT_SEPARATOR = "\u202F· "
 fun rememberAnimePartLines(
     animeId: Long,
     title: String,
-    refreshKey: Int = 0,
     includePicks: Boolean = true,
 ): List<PartLineText> {
     val features = remember { Injekt.get<FeaturePreferences>() }
@@ -66,14 +65,14 @@ fun rememberAnimePartLines(
     // The lines he picked in the guide stand beside the trackers' own, in the same order and the
     // same shape: a line the tracker already draws is not drawn twice. A screen that draws the
     // guide's picks in their own block passes includePicks = false, so nothing is drawn twice.
-    val picks = if (includePicks) {
-        remember(animeId, refreshKey) { Injekt.get<AnimeGuide>().picks(animeId) }
-    } else {
-        emptyList()
+    //
+    // Read as they change, not once when the screen was made: the guide is saved from the tracking
+    // sheet, and a line taken out there stayed hidden here until the screen was made again.
+    val picks by produceState(emptyList<AnimeGuide.Pick>(), animeId) {
+        Injekt.get<AnimeGuide>().picksFlow(animeId).collect { value = it }
     }
     // Read whether or not they are merged in below: they decide which tracker lines are drawn.
-    val picked = remember(animeId, refreshKey) { Injekt.get<AnimeGuide>().picks(animeId) }
-    val seasons = mergeGuide(answer.seasons, picks)
+    val seasons = mergeGuide(answer.seasons, if (includePicks) picks else emptyList())
     if (seasons.isEmpty()) return emptyList()
     val lines = partLines(seasons, answer.approximate, libraryMaxEpisode = null)
     // One line per part, in the order the parts come: a pick for the same season and part replaces
@@ -85,7 +84,7 @@ fun rememberAnimePartLines(
             PartLineKey(season.number, part.partNumber ?: (index + 1), part.startDate)
         }
     }
-    return withoutPickedLines(keys, lines, picked)
+    return withoutPickedLines(keys, lines, picks)
 }
 
 /**

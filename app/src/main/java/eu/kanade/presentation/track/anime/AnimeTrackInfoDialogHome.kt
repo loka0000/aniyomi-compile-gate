@@ -100,7 +100,6 @@ fun AnimeTrackInfoDialogHome(
     val guide = remember { Injekt.get<AnimeGuide>() }
     // Saved, not just remembered: turning the phone with the guide open must not close it.
     var showGuide by rememberSaveable { mutableStateOf(false) }
-    var guideVersion by remember { mutableStateOf(0) }
     // Every linked service that has a catalogue to search, one block each in the guide.
     val guideServices = trackItems
         .filter { it.extra == null }
@@ -224,7 +223,7 @@ fun AnimeTrackInfoDialogHome(
         if (animeId != null) {
             // The seasons and parts the linked trackers know, one line each, in the place the
             // «(S1, S2)» line used to be: the same lines the series page shows.
-            val partLines = rememberAnimePartLines(animeId, animeTitle, guideVersion, includePicks = false)
+            val partLines = rememberAnimePartLines(animeId, animeTitle, includePicks = false)
             if (partLines.isNotEmpty()) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     partLines.forEach { line ->
@@ -254,7 +253,6 @@ fun AnimeTrackInfoDialogHome(
                             onClick = {
                                 guide.remove(animeId, pick)
                                 askingToRemoveKey = null
-                                guideVersion++
                             },
                         ) {
                             Text(text = stringResource(AYMR.strings.guide_line_remove_yes))
@@ -274,7 +272,7 @@ fun AnimeTrackInfoDialogHome(
                     services = guideServices,
                     initialQuery = animeTitle,
                     guide = guide,
-                    onSaved = { guideVersion++ },
+                    onSaved = {},
                     onDismiss = { showGuide = false },
                 )
             }
