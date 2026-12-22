@@ -64,6 +64,14 @@ import uy.kohesive.injekt.api.get
 /** How long the "pick a TV" hint stays up; nothing is sent when it ends, and Cast can be pressed again. */
 private const val CAST_CHOOSER_WATCH_MS = 20_000L
 
+/**
+ * How many servers have their qualities read when the sheet opens, for the text on their chips.
+ *
+ * Every server used to be read, so a source with six of them was six extension calls before he had
+ * picked anything, on every open. Three covers what he sees first; the rest are read when picked.
+ */
+private const val EAGER_CHIP_LIMIT = 3
+
 /** How often the sheet asks whether a cast device was picked. */
 private const val CAST_CONNECT_POLL_MS = 500L
 
@@ -227,8 +235,8 @@ fun EpisodeServersSheet(
         if (hosters.size == 1) loadVideos(0)
     }
 
-    // Every server's qualities, read once the servers are known: one after another, on the IO
-    // dispatcher, and the answer the sheet already has for a server is not asked for twice. A
+    // The first few servers' qualities, read once the servers are known: one after another, on the
+    // IO dispatcher, and the answer the sheet already has for a server is not asked for twice. A
     // source that is slow or down only leaves its own chip bare.
     LaunchedEffect(hosters) {
         if (hosters.size < 2) return@LaunchedEffect
@@ -236,13 +244,24 @@ fun EpisodeServersSheet(
             val qualities = mutableMapOf<Int, List<String>>()
             val lists = mutableMapOf<Int, List<Video>>()
             hosters.forEachIndexed { index, hoster ->
-                val state = try {
-                    EpisodeLoader.loadHosterVideos(source, hoster, episode.id)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    logcat(LogPriority.WARN, e) { "Could not read the qualities of ${hoster.hosterName}" }
-                    null
+                // The chip's quality text is worth a request, but not six of them: a source with six
+                // servers meant six extension calls before he had picked anything, on every open.
+                // What the player already resolved costs nothing here, and only the first few servers
+                // are read ahead - the rest are read when he picks one, exactly as the player reads
+                // them.
+                val known = EpisodeLoader.cachedHosterVideos(source, hoster, episode.id)
+                if (known == null && index >= EAGER_CHIP_LIMIT) return@forEachIndexed
+                val state = if (known != null) {
+                    HosterState.Ready(hoster.hosterName, known, List(known.size) { Video.State.QUEUE })
+                } else {
+                    try {
+                        EpisodeLoader.loadHosterVideos(source, hoster, episode.id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        logcat(LogPriority.WARN, e) { "Could not read the qualities of ${hoster.hosterName}" }
+                        null
+                    }
                 }
                 if (state is HosterState.Ready) {
                     lists[index] = state.videoList

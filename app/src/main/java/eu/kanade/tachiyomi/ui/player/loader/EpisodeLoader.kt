@@ -239,6 +239,16 @@ class EpisodeLoader {
                 "${hoster.memo}|$videos"
         }
 
+        /**
+         * The list already resolved for this hoster, without asking the source again.
+         *
+         * The servers sheet labels every server with its qualities, and the player resolves the one
+         * he picked: this is what lets the sheet take the player's answer instead of asking for it a
+         * second time.
+         */
+        fun cachedHosterVideos(source: AnimeSource, hoster: Hoster, episodeId: Long): List<Video>? =
+            cacheKey(source, episodeId, hoster)?.let { resolvedVideos[it] }
+
         suspend fun loadHosterVideos(
             source: AnimeSource,
             hoster: Hoster,
