@@ -41,6 +41,7 @@ import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.aniyomi.AYMR
+import kotlin.math.abs
 
 /**
  * The cast in the phone's shade: the episode, where it is, and the bar's own buttons, so the cast is
@@ -65,6 +66,12 @@ class CastNotificationService : Service() {
     // The shade counts from what it last asked for, the way the bar does: the TV reports its own
     // volume and mute a second or more later, and two quick presses have to be two presses.
     private var commandedVolume: Float? = null
+
+    /** How far one press asks the set to move, doubled when the set ignored the last press. */
+    private var stepSize = VOLUME_STEP
+
+    /** The volume the last press asked for, so the next status can say whether it moved. */
+    private var pendingVolume: Float? = null
     private var commandedMute: Boolean? = null
 
     /** Whether the cast has ever reported. Nothing is known about it before the first report. */
@@ -137,6 +144,18 @@ class CastNotificationService : Service() {
                     }
                 } else {
                     hadStatus = true
+                    // What the set did with the last press decides the next step: a set whose own
+                    // steps are coarser than one percent ignored it, and a press that changes
+                    // nothing looks like a dead button. The next one asks for twice as much, up to a
+                    // ceiling - the same rule the bar uses.
+                    pendingVolume?.let { asked ->
+                        stepSize = if (abs(status.volume - asked) < VOLUME_EPSILON) {
+                            (stepSize * 2).coerceAtMost(MAX_VOLUME_STEP)
+                        } else {
+                            VOLUME_STEP
+                        }
+                        pendingVolume = null
+                    }
                     // The TV has spoken, so what it says is what the next press counts from.
                     commandedVolume = null
                     commandedMute = null
@@ -287,8 +306,10 @@ class CastNotificationService : Service() {
             CastController.setMuted(false)
         }
         val from = commandedVolume ?: status.volume
-        val target = (from + direction * VOLUME_STEP).coerceIn(0f, 1f)
+        val target = (from + direction * stepSize).coerceIn(0f, 1f)
         commandedVolume = target
+        // Remembered so the next status can say whether the set moved at all.
+        pendingVolume = target
         CastController.setVolume(target)
     }
 
@@ -551,6 +572,12 @@ class CastNotificationService : Service() {
 
 /** One unit of the set's hundred, the step the bar's own buttons take. */
 private const val VOLUME_STEP = 0.01f
+
+/** The most one press asks for, once the doubling has run its course. */
+private const val MAX_VOLUME_STEP = 0.25f
+
+/** Two volumes closer than this are the same volume: the set did not move. */
+private const val VOLUME_EPSILON = 0.001f
 
 /** How long a cast that has reported nothing keeps its card up before the service lets go. */
 private const val NO_STATUS_TIMEOUT_MS = 90_000L
