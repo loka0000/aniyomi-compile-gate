@@ -232,9 +232,22 @@ object PartialStreamServer {
             // legal request with the wrong bytes.
             val suffix = spec != null && spec.startsWith("-") && requestedEnd != null
             val from = if (suffix) {
-                (total - requestedEnd!!).coerceIn(0L, total - 1)
+                (total - requestedEnd!!).coerceIn(0L, (total - 1).coerceAtLeast(0L))
             } else {
-                start.coerceIn(0L, total - 1)
+                start
+            }
+            // A range that starts at or past the end is not a byte of the file. Clamping it to the
+            // last byte answered 206 with that one byte, and a client that trusts Content-Range then
+            // asked for the same byte again - an endless request loop against this server. 416 with
+            // the real length is what a range past the end is answered with.
+            if (from >= total) {
+                val past = newFixedLengthResponse(
+                    Response.Status.RANGE_NOT_SATISFIABLE,
+                    MIME_PLAINTEXT,
+                    "",
+                )
+                past.addHeader("Content-Range", "bytes */$total")
+                return past
             }
             // A range has two ends. Only the first was read, so a player asking for the first
             // megabyte was answered with the whole rest of the file: an index read pulled gigabytes
