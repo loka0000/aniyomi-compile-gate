@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Dispatcher
@@ -107,6 +108,10 @@ class HlsDownloader(client: OkHttpClient) {
         val workers = connections.coerceIn(1, MAX_CONNECTIONS).coerceAtMost(pending.size.coerceAtLeast(1))
         if (workers <= 1) {
             pending.forEach { index ->
+                // The job is cancelled when he pauses or stops the queue, and `fetch` blocks in
+                // execute() with no suspension on a healthy transfer: without this the loop walked
+                // the rest of the playlist after the row already said PAUSED.
+                coroutineContext.ensureActive()
                 val file = File(dir, segmentName(index))
                 fetch(plan.segments[index], headers, file)
                 doneBytes += file.length()
@@ -125,6 +130,9 @@ class HlsDownloader(client: OkHttpClient) {
                 repeat(workers) {
                     launch(Dispatchers.IO) {
                         while (true) {
+                            // The same check as the single-connection walk: a pool of twelve
+                            // workers kept pulling every remaining segment of a paused download.
+                            coroutineContext.ensureActive()
                             val position = next.getAndIncrement()
                             if (position >= pending.size) break
                             val index = pending[position]
@@ -142,6 +150,7 @@ class HlsDownloader(client: OkHttpClient) {
             }
         }
 
+        coroutineContext.ensureActive()
         join(plan, dir, target)
         onProgress(target.length(), target.length())
         state
