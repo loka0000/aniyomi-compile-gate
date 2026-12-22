@@ -192,9 +192,15 @@ class ExternalIntents {
      */
     private fun getLastSecondSeen(): Long {
         val preserveWatchPos = playerPreferences.preserveWatchingPosition().get()
-        val isEpisodeWatched = episode.lastSecondSeen == episode.totalSeconds
+        // The same rule the player itself follows, so the setting says the same thing on both roads:
+        // the position is kept unless the episode is at its very end and the setting is off. The
+        // watched flag is not consulted - it is set at 85%, and a quarter of an hour still to watch
+        // is not a reason to start over.
+        val atTheEnd = episode.totalSeconds > 0L &&
+            episode.lastSecondSeen.toDouble() >= episode.totalSeconds * END_OF_EPISODE_FRACTION
 
-        return if (episode.seen && (!preserveWatchPos || (preserveWatchPos && isEpisodeWatched))) {
+        return if (atTheEnd && !preserveWatchPos) {
+            // One second in, not zero: an external player reads «0» as no position at all.
             1L
         } else {
             episode.lastSecondSeen / 1000L

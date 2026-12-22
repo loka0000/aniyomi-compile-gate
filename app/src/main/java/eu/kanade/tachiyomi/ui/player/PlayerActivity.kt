@@ -2092,4 +2092,4 @@ class PlayerActivity : BaseActivity() {
  * watched flag is set at 85%, which on a full episode is a quarter of an hour still to watch, so it
  * is not what decides whether there is anything left to see.
  */
-private const val END_OF_EPISODE_FRACTION = 0.98
+internal const val END_OF_EPISODE_FRACTION = 0.98
