@@ -486,8 +486,17 @@ fun HosterTrack(
             }
             is HosterState.Ready -> {
                 // The qualities this server offers, in parentheses next to its name.
+                //
+                // A downloaded episode is one video whose title is the word "download" - the
+                // player's own marker, drawn at the width of that word - so reading the title alone
+                // made the row say "(download)" where the qualities belong. The resolution is
+                // carried on the video for exactly this, and the title is read only when it is a
+                // real one.
                 val qualities = hoster.videoList
-                    .mapNotNull { it.videoTitle.takeIf(String::isNotBlank) }
+                    .mapNotNull { video ->
+                        video.videoTitle.takeIf { it.isNotBlank() && it != DOWNLOADED_TITLE }
+                            ?: video.resolution?.takeIf { it > 0 }?.let { "${it}p" }
+                    }
                     .distinct()
                 Text(
                     text = if (qualities.isEmpty()) {
@@ -694,3 +703,6 @@ internal fun moved(saved: String, names: List<String>, name: String, delta: Int)
     current.add(to, current.removeAt(from))
     return current.joinToString("\n")
 }
+
+/** The title a downloaded episode's video carries; the player draws it as the word itself. */
+private const val DOWNLOADED_TITLE = "download"
