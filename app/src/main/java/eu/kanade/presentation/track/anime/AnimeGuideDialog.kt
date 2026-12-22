@@ -326,8 +326,10 @@ fun AnimeGuideDialog(
             val stored = guide.picks(animeId)
             answers.forEach { (pair, answer) ->
                 val (service, candidate) = pair
-                if (answer == null) {
-                    // Nothing came back inside the budget: this entry is not saved at all.
+                if (answer == null || answer.partial) {
+                    // Nothing came back inside the budget, or the chain came back cut: this entry is
+                    // not written down. A partial answer saved here would look like the catalogue's
+                    // last word on the series for ever.
                     unread++
                     return@forEach
                 }

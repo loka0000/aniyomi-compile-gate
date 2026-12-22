@@ -109,7 +109,18 @@ object AnimeParts {
      * What the trackers said: the seasons, and whether the series was found by its name rather than
      * from a link - a name search can land on a series that is not the one on screen.
      */
-    data class Answer(val seasons: List<Season>, val approximate: Boolean = false)
+    data class Answer(
+        val seasons: List<Season>,
+        val approximate: Boolean = false,
+        /**
+         * True when some entry behind this answer could not be read.
+         *
+         * A chain cut by failed reads looks exactly like a short series, and the difference matters:
+         * it is not kept in the six hour cache and not written to the guide, because a later tap
+         * with the catalogue answering would then never be asked.
+         */
+        val partial: Boolean = false,
+    )
 
     /** A season: one or more parts, in the order they aired. */
     data class Season(val number: Int, val parts: List<Part>) {
@@ -258,26 +269,33 @@ object AnimeParts {
                 cache[key]?.let { if (System.currentTimeMillis() - it.at < KEEP_MS) return it.answer }
             }
         }
+        // Every entry that could not be read lands here: the answer is still an answer, but a
+        // truncated one, and it must not be cached or written down as if the catalogue had said so.
+        val failures = mutableListOf<String>()
         val read = runCatching {
             when (source) {
-                "anilist" -> anilistSeasons(remoteId, title)
-                "mal" -> malSeasons(remoteId, title)
-                "shikimori" -> shikimoriSeasons(remoteId, title)
-                "kitsu" -> kitsuSeasons(remoteId, title)
-                "bangumi" -> bangumiSeasons(remoteId, title)
-                "simkl" -> simklSeasons(remoteId, title)
-                "tmdb" -> tmdbSeasons(remoteId, title)
+                "anilist" -> anilistSeasons(remoteId, title, failures)
+                "mal" -> malSeasons(remoteId, title, failures)
+                "shikimori" -> shikimoriSeasons(remoteId, title, failures)
+                "kitsu" -> kitsuSeasons(remoteId, title, failures)
+                "bangumi" -> bangumiSeasons(remoteId, title, failures)
+                "simkl" -> simklSeasons(remoteId, title, failures)
+                "tmdb" -> tmdbSeasons(remoteId, title, failures)
                 else -> emptyList()
             }
         }.onFailure { logcat(LogPriority.DEBUG, it) { "parts: nothing from $source" } }
         if (read.isFailure && failureAsNull) return null
         val seasons = read.getOrDefault(emptyList())
         // A series that is not linked anywhere is looked up by its name, and a name is a guess.
-        val answer = Answer(seasons, approximate = remoteId == null && seasons.isNotEmpty())
+        val answer = Answer(
+            seasons = seasons,
+            approximate = remoteId == null && seasons.isNotEmpty(),
+            partial = failures.isNotEmpty(),
+        )
         // Only an answer worth having is kept. An empty one used to be kept as well, and then a
         // single slow or throttled lookup answered «nothing» for the next six hours: the guide
         // looked broken because every tap returned the same empty answer without asking again.
-        if (seasons.isNotEmpty()) {
+        if (seasons.isNotEmpty() && failures.isEmpty()) {
             synchronized(cache) { cache[key] = Cached(System.currentTimeMillis(), answer) }
         }
         return answer
@@ -453,7 +471,11 @@ object AnimeParts {
      * Reads [ids] a few at a time. One after another was the slow path: a long series asked its
      * neighbours one by one, two requests each, and the block waited on every one of them.
      */
-    private suspend fun <T> readNeighbours(ids: List<Long>, read: suspend (Long) -> T?): List<T> =
+    private suspend fun <T> readNeighbours(
+        ids: List<Long>,
+        failures: MutableList<String>,
+        read: suspend (Long) -> T?,
+    ): List<T> =
         coroutineScope {
             ids.chunked(NEIGHBOURS_AT_ONCE).flatMap { chunk ->
                 chunk.map { id ->
@@ -464,9 +486,13 @@ object AnimeParts {
                         // cost every part line of a long series.
                         runCatching { read(id) }
                             .onFailure { logcat(LogPriority.DEBUG, it) { "parts: neighbour $id" } }
-                            .getOrNull()
                     }
-                }.awaitAll().filterNotNull()
+                }.awaitAll().map { result ->
+                    // Collected here, after the chunk is done: the async blocks run together and a
+                    // shared list written from them would need its own lock.
+                    if (result.isFailure) failures.add("$id")
+                    result.getOrNull()
+                }.filterNotNull()
             }
         }
 
@@ -489,7 +515,11 @@ object AnimeParts {
         val cours: List<Part>? = null,
     )
 
-    private suspend fun anilistSeasons(remoteId: Long?, title: String): List<Season> {
+    private suspend fun anilistSeasons(
+        remoteId: Long?,
+        title: String,
+        failures: MutableList<String> = mutableListOf(),
+    ): List<Season> {
         val start = remoteId ?: anilistSearch(title) ?: return emptyList()
         val nodes = LinkedHashMap<Long, Node>()
         readAnilist(listOf(start)).forEach { nodes[it.id] = it }
@@ -1046,7 +1076,11 @@ object AnimeParts {
      * there has parts like any other: the entry carries the episode count, how many have aired and
      * when the next one does, and its related entries name the sequels and precursors.
      */
-    private suspend fun shikimoriSeasons(remoteId: Long?, title: String): List<Season> {
+    private suspend fun shikimoriSeasons(
+        remoteId: Long?,
+        title: String,
+        failures: MutableList<String> = mutableListOf(),
+    ): List<Season> {
         val start = remoteId ?: shikimoriSearch(title) ?: return emptyList()
         val nodes = LinkedHashMap<Long, Node>()
         readShikimori(start)?.let { nodes[it.id] = it }
@@ -1056,7 +1090,7 @@ object AnimeParts {
                 .filterNot { it in known }
                 .distinct()
                 .take(MAX_ENTRIES)
-            readNeighbours(wanted) { id -> readShikimori(id) }.forEach { nodes[it.id] = it }
+            readNeighbours(wanted, failures) { id -> readShikimori(id) }.forEach { nodes[it.id] = it }
         }
         if (nodes.isEmpty()) return emptyList()
         val ordered = chain(nodes, start)
@@ -1154,7 +1188,11 @@ object AnimeParts {
      * aired and no number for the next episode - only the day it lands - so those stay unknown here
      * rather than being worked out from a guess.
      */
-    private suspend fun kitsuSeasons(remoteId: Long?, title: String): List<Season> {
+    private suspend fun kitsuSeasons(
+        remoteId: Long?,
+        title: String,
+        failures: MutableList<String> = mutableListOf(),
+    ): List<Season> {
         val start = remoteId ?: kitsuSearch(title) ?: return emptyList()
         val nodes = LinkedHashMap<Long, Node>()
         readKitsu(start)?.let { nodes[it.id] = it }
@@ -1164,7 +1202,7 @@ object AnimeParts {
                 .filterNot { it in known }
                 .distinct()
                 .take(MAX_ENTRIES)
-            readNeighbours(wanted) { id -> readKitsu(id) }.forEach { nodes[it.id] = it }
+            readNeighbours(wanted, failures) { id -> readKitsu(id) }.forEach { nodes[it.id] = it }
         }
         if (nodes.isEmpty()) return emptyList()
         // A season aired in two cours is one entry here, and only its own episode dates say so.
@@ -1268,7 +1306,11 @@ object AnimeParts {
      * subjects name the sequels and the precursors. It carries no airing status and no count of what
      * has aired, so a part whose status cannot be read off its dates stays unknown.
      */
-    private suspend fun bangumiSeasons(remoteId: Long?, title: String): List<Season> {
+    private suspend fun bangumiSeasons(
+        remoteId: Long?,
+        title: String,
+        failures: MutableList<String> = mutableListOf(),
+    ): List<Season> {
         val start = remoteId ?: bangumiSearch(title) ?: return emptyList()
         val nodes = LinkedHashMap<Long, Node>()
         readBangumi(start)?.let { nodes[it.id] = it }
@@ -1278,7 +1320,7 @@ object AnimeParts {
                 .filterNot { it in known }
                 .distinct()
                 .take(MAX_ENTRIES)
-            readNeighbours(wanted) { id -> readBangumi(id) }.forEach { nodes[it.id] = it }
+            readNeighbours(wanted, failures) { id -> readBangumi(id) }.forEach { nodes[it.id] = it }
         }
         if (nodes.isEmpty()) return emptyList()
         // A season aired in two cours is one entry here, and only its own episode dates say so.
@@ -1389,7 +1431,11 @@ object AnimeParts {
      * can be filed as an alternative setting of the first: only a sequel or a precursor that is a
      * television or a web series is followed, so a film is never read as the next part of a season.
      */
-    private suspend fun simklSeasons(remoteId: Long?, title: String): List<Season> {
+    private suspend fun simklSeasons(
+        remoteId: Long?,
+        title: String,
+        failures: MutableList<String> = mutableListOf(),
+    ): List<Season> {
         val start = remoteId ?: simklSearch(title) ?: return emptyList()
         val nodes = LinkedHashMap<Long, Node>()
         readSimkl(start)?.let { nodes[it.id] = it }
@@ -1399,7 +1445,7 @@ object AnimeParts {
                 .filterNot { it in known }
                 .distinct()
                 .take(MAX_ENTRIES)
-            readNeighbours(wanted) { id -> readSimkl(id) }.forEach { nodes[it.id] = it }
+            readNeighbours(wanted, failures) { id -> readSimkl(id) }.forEach { nodes[it.id] = it }
         }
         if (nodes.isEmpty()) return emptyList()
         val ordered = chain(nodes, start)
@@ -1492,7 +1538,11 @@ object AnimeParts {
      * A season there is a season: its number, its episode count and the day it started. TMDB keeps
      * no films or OVAs beside a series, so those never come from here.
      */
-    private suspend fun tmdbSeasons(remoteId: Long?, title: String): List<Season> {
+    private suspend fun tmdbSeasons(
+        remoteId: Long?,
+        title: String,
+        failures: MutableList<String> = mutableListOf(),
+    ): List<Season> {
         val key = tmdbKey() ?: return emptyList()
         val id = remoteId ?: tmdbSearch(title, key) ?: return emptyList()
         val show = getObject("$TMDB_URL/tv/$id?api_key=$key&language=en") ?: return emptyList()
@@ -1595,7 +1645,11 @@ object AnimeParts {
 
     // ---- MyAnimeList ----
 
-    private suspend fun malSeasons(remoteId: Long?, title: String): List<Season> {
+    private suspend fun malSeasons(
+        remoteId: Long?,
+        title: String,
+        failures: MutableList<String> = mutableListOf(),
+    ): List<Season> {
         val api = runCatching {
             Injekt.get<eu.kanade.tachiyomi.data.track.TrackerManager>().myAnimeList.relationsApi()
         }.getOrNull() ?: return emptyList()
@@ -1609,7 +1663,7 @@ object AnimeParts {
                 .filterNot { it in known }
                 .distinct()
                 .take(MAX_ENTRIES)
-            readNeighbours(wanted) { id -> readMal(api, id) }.forEach { nodes[it.id] = it }
+            readNeighbours(wanted, failures) { id -> readMal(api, id) }.forEach { nodes[it.id] = it }
         }
         if (nodes.isEmpty()) return emptyList()
         // MAL carries no date for the next episode; AniList does, and the two entries are tied by
