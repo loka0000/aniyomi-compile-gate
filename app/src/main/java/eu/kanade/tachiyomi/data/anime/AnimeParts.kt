@@ -222,8 +222,16 @@ object AnimeParts {
         // a line with an ellipsis is still a line, and waiting for a fuller one left the block
         // empty beside a service that had already answered.
         if (current.seasons.isEmpty()) return candidate.seasons.isNotEmpty()
+        fun parts(answer: Answer) = answer.seasons.sumOf { season -> season.parts.size }
         fun counted(answer: Answer) = answer.seasons.sumOf { season -> season.parts.count { it.episodes != null } }
-        return counted(candidate) > counted(current)
+        // How much the answer says is the number of parts, not the number of parts that happen to
+        // carry a count: counting only those let a short answer that counted every one of its parts
+        // beat a longer chain with a single uncounted part in it.
+        return if (parts(candidate) != parts(current)) {
+            parts(candidate) > parts(current)
+        } else {
+            counted(candidate) > counted(current)
+        }
     }
 
     /**
