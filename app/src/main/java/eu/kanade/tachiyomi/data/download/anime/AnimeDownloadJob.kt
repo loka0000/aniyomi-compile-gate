@@ -22,10 +22,11 @@ import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combineTransform
-import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import tachiyomi.domain.download.service.DownloadPreferences
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -73,32 +74,41 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
         var active = networkCheck && downloadManager.downloaderStart()
 
         if (!active) {
-            // No connection but rows waiting on it: ask to be run again rather than dropping them.
-            return if (downloadManager.hasAutoResumableDownloads) Result.retry() else Result.failure()
+            // No connection but a queue waiting on it: ask to be run again rather than dropping it.
+            // Rows are QUEUE, not PAUSED, at this point, so the check is about what is waiting, not
+            // about what was paused.
+            return if (downloadManager.hasResumableDownloads) Result.retry() else Result.failure()
         }
 
         setForegroundSafely()
 
+        // The queue is watched here, and this scope ends with it. The collector used to be launched
+        // with launchIn(this) and never cancelled, so the scope waited on a flow that never
+        // completes: everything below it - the loop, the retry - was unreachable, and the worker
+        // stayed RUNNING for ever with its notification after the network went.
         coroutineScope {
-            combineTransform(
-                applicationContext.networkStateFlow(),
-                downloadPreferences.downloadOnlyOverWifi().changes(),
-                transform = { a, b -> emit(checkNetworkState(a, b)) },
-            )
-                .onEach { networkCheck = it }
-                .launchIn(this)
-        }
-
-        // Keep the worker running when needed
-        while (active) {
-            active = !isStopped && downloadManager.isRunning && networkCheck
+            val networkWatcher = launch {
+                combineTransform(
+                    applicationContext.networkStateFlow(),
+                    downloadPreferences.downloadOnlyOverWifi().changes(),
+                    transform = { a, b -> emit(checkNetworkState(a, b)) },
+                )
+                    .collect { networkCheck = it }
+            }
+            try {
+                while (!isStopped && downloadManager.isRunning && networkCheck) {
+                    delay(QUEUE_RECHECK_MS)
+                }
+            } finally {
+                networkWatcher.cancel()
+            }
         }
 
         // The network going is not the end of the queue: those rows were paused, not failed, and
         // nothing else would ever bring them back - the downloader skips a pause it thinks is his.
         // Asking WorkManager for another run is what makes the queue carry on by itself when the
         // connection returns. A stop he asked for ends the work for good.
-        if (!isStopped && !networkCheck && downloadManager.hasAutoResumableDownloads) {
+        if (!isStopped && !networkCheck && downloadManager.hasResumableDownloads) {
             return Result.retry()
         }
 
@@ -139,6 +149,9 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
 
     companion object {
         private const val TAG = "AnimeDownloader"
+
+        /** How often the worker looks at whether the downloader is still going. */
+        private const val QUEUE_RECHECK_MS = 1_000L
 
         /** How often a download waiting for the charger or the night looks again. */
         fun start(context: Context) {
