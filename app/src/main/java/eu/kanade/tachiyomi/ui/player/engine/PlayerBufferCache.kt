@@ -143,8 +143,21 @@ object PlayerBufferCache {
      */
     fun segmentKey(itemKey: String, uri: String): String {
         val name = uri.substringBefore('?').substringAfterLast('/')
-        return "$itemKey#${if (looksLikeSignature(name)) SIGNATURE_PLACEHOLDER else name}"
+        // A segment whose own name is a signature keeps a digest of it, not one shared placeholder:
+        // with the placeholder every such segment of the playlist got the same key, and the buffer
+        // then answered the first segment's bytes for all of the rest. The digest is not the token
+        // and cannot be used to fetch anything, and it still tells two segments apart.
+        val part = if (looksLikeSignature(name)) digestOf(name) else name
+        return "$itemKey#$part"
     }
+
+    /** A short, stable digest of a name that must not appear in the key as it is. */
+    private fun digestOf(value: String): String = runCatching {
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+            .take(16)
+    }.getOrDefault(SIGNATURE_PLACEHOLDER)
 
     fun keyOf(uri: String): String {
         val address = uri.substringBefore('?').trim()
