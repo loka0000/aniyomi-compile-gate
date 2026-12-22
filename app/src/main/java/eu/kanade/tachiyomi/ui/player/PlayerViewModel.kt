@@ -2924,6 +2924,9 @@ class PlayerViewModel @JvmOverloads constructor(
 
     private fun <T> MutableStateFlow<List<T>>.updateAt(index: Int, newValue: T) {
         this.update { values ->
+            // A load that lands after the list has been replaced by another episode's is dropped:
+            // writing past its end threw, and the player lost the whole list with it.
+            if (index !in values.indices) return@update values
             values.toMutableList().apply {
                 this[index] = newValue
             }

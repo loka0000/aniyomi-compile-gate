@@ -438,9 +438,13 @@ class EpisodeOptionsDialogScreenModel(
 
     private fun <T> MutableStateFlow<Result<List<T>>?>.updateAt(index: Int, newValue: T) {
         this.update { values ->
-            values?.getOrNull()?.let {
+            values?.getOrNull()?.let { list ->
+                // A load that lands after a fast episode switch - more likely now that a cached
+                // hoster answers without suspending - would write past the end of the new list and
+                // throw, leaving the sheet with no rows at all. It is dropped instead.
+                if (index !in list.indices) return@update values
                 Result.success(
-                    it.toMutableList().apply {
+                    list.toMutableList().apply {
                         this[index] = newValue
                     },
                 )
