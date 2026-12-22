@@ -224,6 +224,10 @@ object AnimeParts {
         // Nothing at all came back and something was asked: that is a cut read, not an empty series.
         if (best.seasons.isEmpty() && missed.get() > 0) {
             best = Answer(emptyList(), partial = true)
+            // Said out loud, the same way the single-service path says it: the caller keeps its own
+            // copy of the answer, and without this it stayed on the initial empty one - no note, and
+            // no retry, which is the case this flag exists for.
+            onAnswer?.invoke(best)
         }
         return best
     }
