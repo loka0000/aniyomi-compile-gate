@@ -167,7 +167,7 @@ class AnimeScreen(
                 navigateUp = navigator::pop,
                 onEpisodeClicked = { episode, alt ->
                     if (alt) {
-                        // The selection bar's external/internal action.
+                        // The selection bar's external action.
                         scope.launchIO {
                             if (screenModel.isTorrentEnabled() && successState.source.isSourceForTorrents()) {
                                 TorrentServerService.start()
@@ -184,6 +184,17 @@ class AnimeScreen(
                             }
                             openEpisode(context, episode, screenModel.alwaysUseExternalPlayer)
                         }
+                    }
+                },
+                // The selection bar's «play inside the app» button: it opens the player it names,
+                // not whatever the «always use external player» setting says - that setting is what
+                // put the button on the bar in the first place.
+                onPlayInternally = { episode ->
+                    scope.launchIO {
+                        if (screenModel.isTorrentEnabled() && successState.source.isSourceForTorrents()) {
+                            TorrentServerService.start()
+                        }
+                        openEpisode(context, episode, false)
                     }
                 },
                 onClickCast = if (castEnabled) {

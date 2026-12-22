@@ -157,6 +157,10 @@ fun AnimeScreen(
     alwaysUseExternalPlayer: Boolean,
     navigateUp: () -> Unit,
     onEpisodeClicked: (episode: Episode, alt: Boolean) -> Unit,
+    // The selection bar's «play inside the app» button names the player it wants. It cannot be
+    // derived from a preference: the button only exists when the preference says «external», so
+    // re-reading it there always answered «external» and the internal player was unreachable.
+    onPlayInternally: (episode: Episode) -> Unit,
     onDownloadEpisode: ((List<EpisodeList.Item>, EpisodeDownloadAction) -> Unit)?,
     onAddToLibraryClicked: () -> Unit,
     onWebViewClicked: (() -> Unit)?,
@@ -233,6 +237,7 @@ fun AnimeScreen(
             alwaysUseExternalPlayer = alwaysUseExternalPlayer,
             navigateUp = navigateUp,
             onEpisodeClicked = onEpisodeClicked,
+            onPlayInternally = onPlayInternally,
             onDownloadEpisode = onDownloadEpisode,
             onAddToLibraryClicked = onAddToLibraryClicked,
             onWebViewClicked = onWebViewClicked,
@@ -281,6 +286,7 @@ fun AnimeScreen(
             alwaysUseExternalPlayer = alwaysUseExternalPlayer,
             navigateUp = navigateUp,
             onEpisodeClicked = onEpisodeClicked,
+            onPlayInternally = onPlayInternally,
             onDownloadEpisode = onDownloadEpisode,
             onAddToLibraryClicked = onAddToLibraryClicked,
             onWebViewClicked = onWebViewClicked,
@@ -356,6 +362,7 @@ private fun AnimeScreenSmallImpl(
     alwaysUseExternalPlayer: Boolean,
     navigateUp: () -> Unit,
     onEpisodeClicked: (Episode, Boolean) -> Unit,
+    onPlayInternally: (Episode) -> Unit,
     onDownloadEpisode: ((List<EpisodeList.Item>, EpisodeDownloadAction) -> Unit)?,
     onAddToLibraryClicked: () -> Unit,
     onWebViewClicked: (() -> Unit)?,
@@ -524,6 +531,7 @@ private fun AnimeScreenSmallImpl(
                     SharedAnimeBottomActionMenu(
                         selected = selectedEpisodes,
                         onEpisodeClicked = onEpisodeClicked,
+                        onPlayInternally = onPlayInternally,
                         onMultiBookmarkClicked = onMultiBookmarkClicked,
                         onMultiFillermarkClicked = onMultiFillermarkClicked,
                         onMultiMarkAsSeenClicked = onMultiMarkAsSeenClicked,
@@ -828,6 +836,7 @@ fun AnimeScreenLargeImpl(
     alwaysUseExternalPlayer: Boolean,
     navigateUp: () -> Unit,
     onEpisodeClicked: (Episode, Boolean) -> Unit,
+    onPlayInternally: (Episode) -> Unit,
     onDownloadEpisode: ((List<EpisodeList.Item>, EpisodeDownloadAction) -> Unit)?,
     onAddToLibraryClicked: () -> Unit,
     onWebViewClicked: (() -> Unit)?,
@@ -988,6 +997,7 @@ fun AnimeScreenLargeImpl(
                         SharedAnimeBottomActionMenu(
                             selected = selectedEpisodes,
                             onEpisodeClicked = onEpisodeClicked,
+                            onPlayInternally = onPlayInternally,
                             onMultiBookmarkClicked = onMultiBookmarkClicked,
                             onMultiFillermarkClicked = onMultiFillermarkClicked,
                             onMultiMarkAsSeenClicked = onMultiMarkAsSeenClicked,
@@ -1639,6 +1649,7 @@ private fun trackerTotals(items: List<AnimeTrackItem>): List<EpisodeTotal> = ite
 private fun SharedAnimeBottomActionMenu(
     selected: List<EpisodeList.Item>,
     onEpisodeClicked: (Episode, Boolean) -> Unit,
+    onPlayInternally: (Episode) -> Unit,
     onMultiBookmarkClicked: (List<Episode>, bookmarked: Boolean) -> Unit,
     onMultiFillermarkClicked: (List<Episode>, fillermarked: Boolean) -> Unit,
     onMultiMarkAsSeenClicked: (List<Episode>, markAsSeen: Boolean) -> Unit,
@@ -1694,11 +1705,11 @@ private fun SharedAnimeBottomActionMenu(
         onExternalClicked = {
             onEpisodeClicked(selected.fastMap { it.episode }.first(), true)
         }.takeIf { !alwaysUseExternalPlayer && selected.size == 1 },
+        // The internal button names its destination instead of going through the tap callback: that
+        // one re-reads the preference, and the preference is what put this button here, so it always
+        // answered «external» and the internal player was unreachable from this bar.
         onInternalClicked = {
-            // The third parameter is useExternalPlayer: passing true here made the button that says
-            // «play inside the app» open the external player, so with «always use external player»
-            // on, the internal player could not be reached from this bar at all.
-            onEpisodeClicked(selected.fastMap { it.episode }.first(), false)
+            onPlayInternally(selected.fastMap { it.episode }.first())
         }.takeIf { alwaysUseExternalPlayer && selected.size == 1 },
         isManga = false,
     )
