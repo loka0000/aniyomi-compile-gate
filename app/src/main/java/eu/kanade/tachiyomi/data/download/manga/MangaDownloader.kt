@@ -50,7 +50,6 @@ import okio.buffer
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.extension
 import tachiyomi.core.common.util.lang.launchIO
-import tachiyomi.core.common.util.lang.launchNow
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
@@ -75,8 +74,9 @@ import java.util.Locale
  * Its queue contains the list of chapters to download. In order to download them, the downloader
  * subscription must be running and the list of chapters must be sent to them by [downloadsRelay].
  *
- * The queue manipulation must be done in one thread (currently the main thread) to avoid unexpected
- * behavior, but it's safe to read it from multiple threads.
+ * The queue manipulation must be done in one thread to avoid unexpected behavior, but it's safe to
+ * read it from multiple threads. That thread is no longer the main one: the restore runs on IO and the
+ * store's read-then-write is still unlocked, so this is a stated invariant rather than a guarantee.
  */
 class MangaDownloader(
     private val context: Context,
@@ -146,8 +146,7 @@ class MangaDownloader(
         // Off the main thread: the restore does two blocking database reads per row, and a few hundred
         // queued chapters froze the cold start on a slow device. The anime side already restores on IO.
         scope.launch(Dispatchers.IO) {
-            val chapters = async { store.restore() }
-            addAllToQueue(chapters.await())
+            addAllToQueue(store.restore())
             // A queue that survives a restart and then does not carry on reads as broken. The worker
             // is what runs it, and it checks the wifi-only rule and the schedule gate itself - so all
             // this has to do is ask.

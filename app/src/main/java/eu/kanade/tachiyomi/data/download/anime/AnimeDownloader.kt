@@ -88,8 +88,9 @@ import kotlin.coroutines.resumeWithException
  * Its queue contains the list of episodes to download. In order to download them, the downloader
  * subscription must be running and the list of episodes must be sent to them by [downloaderJob].
  *
- * The queue manipulation must be done in one thread (currently the main thread) to avoid unexpected
- * behavior, but it's safe to read it from multiple threads.
+ * The queue manipulation must be done in one thread to avoid unexpected behavior, but it's safe to
+ * read it from multiple threads. The manga side restores on IO, so this is a stated invariant rather
+ * than a guarantee about which thread it is.
  */
 class AnimeDownloader(
     private val context: Context,

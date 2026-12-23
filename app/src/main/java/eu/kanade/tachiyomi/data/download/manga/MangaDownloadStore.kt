@@ -33,11 +33,12 @@ class MangaDownloadStore(
 
     /**
      * Preference file where active downloads are stored.
+     *
+     * Its own file: the anime store used to open the same name, the two key by chapter id and episode
+     * id in id spaces that have nothing to do with each other, and restore() cleared the whole file -
+     * so opening the downloads page, which builds both managers, made one queue read the other's rows
+     * and then delete them.
      */
-    // Its own file: the anime store opened this same name, the two key by chapter id and episode id
-    // in id spaces that have nothing to do with each other, and restore() cleared the whole file - so
-    // opening the downloads page, which builds both managers, made one queue read the other's rows
-    // and then delete them.
     private val preferences = context.getSharedPreferences("active_downloads_manga", Context.MODE_PRIVATE)
 
     /**
