@@ -2869,12 +2869,11 @@ class PlayerViewModel @JvmOverloads constructor(
         if (addedTracks.none { !it.isAudio && it.label == label }) {
             addedTracks.add(AddedTrack(uri, label, SubtitleMime.of(file.name), isAudio = false))
         }
-        media3Engine()?.addExternalSubtitle(
-            uri = uri,
-            label = label,
-            mimeType = SubtitleMime.of(file.name),
-        )
-        MPVLib.command(arrayOf("sub-add", file.absolutePath, "cached", label))
+        // Through the one place that adds and records: issuing sub-add here as well left the guard
+        // empty, so the item's own restore added the same file a second time and every quality or
+        // server switch added it again - and a duplicated name made the restore-by-name give up, so
+        // the subtitle he had selected was not put back after an engine switch.
+        applySubtitle(Uri.fromFile(file), label, SubtitleMime.of(file.name), file.absolutePath)
         CastSubtitleSource.current = CastSubtitle(
             videoUrl = currentVideo.value?.videoUrl.orEmpty(),
             filePath = file.absolutePath,
