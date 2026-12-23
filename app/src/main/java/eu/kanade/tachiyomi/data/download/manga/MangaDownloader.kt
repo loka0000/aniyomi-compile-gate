@@ -370,6 +370,11 @@ class MangaDownloader(
         val previous = downloaderJob
         val job = scope.launch {
             previous?.join()
+            // The shared «Maximum downloads» setting, read here rather than hardcoded: the anime queue
+            // already reads it, and a number that is presented once for both stacks has to mean the same
+            // thing in both. Read per launch, so a change applies at the next start as well as through
+            // refreshQueue().
+            val slots = downloadPreferences.downloadSlots().get()
             val activeDownloadsFlow = combine(queueState, queueRevision) { queue, _ -> queue }
                 .transformLatest { queue ->
                     while (true) {
@@ -378,7 +383,7 @@ class MangaDownloader(
                                 it.status.value <= MangaDownload.State.DOWNLOADING.value
                             } // Ignore completed downloads, leave them in the queue
                             .groupBy { it.source }
-                            .toList().take(5) // Concurrently download from 5 different sources
+                            .toList().take(slots.coerceIn(1, MAX_SLOTS))
                             .map { (_, downloads) -> downloads.first() }
                         emit(activeDownloads)
 
@@ -1006,6 +1011,9 @@ class MangaDownloader(
         private const val DOWNLOADS_QUEUED_WARNING_THRESHOLD = 30
     }
 }
+
+/** The same ceiling the anime side and the queue page use for «Maximum downloads». */
+private const val MAX_SLOTS = 10
 
 // Arbitrary minimum required space to start a download: 200 MB
 private const val MIN_DISK_SPACE = 200L * 1024 * 1024

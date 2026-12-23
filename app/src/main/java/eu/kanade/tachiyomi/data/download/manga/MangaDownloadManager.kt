@@ -193,6 +193,18 @@ class MangaDownloadManager(
     }
 
     /**
+     * Looks at the queue again with the numbers as they are now, so a change to how many downloads run at
+     * once takes effect there and then instead of at the next start of the app. The setting is shared with
+     * the anime queue and the control that changes it lives on the anime page, so it is called from there
+     * for both stacks.
+     */
+    fun refreshQueue() {
+        if (!downloader.isRunning) return
+        downloader.pause()
+        startDownloads()
+    }
+
+    /**
      * Reorders the download queue.
      *
      * @param downloads value to set the download queue to

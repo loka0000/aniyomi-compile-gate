@@ -6,6 +6,7 @@ import cafe.adriel.voyager.core.model.screenModelScope
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadManager
 import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
+import eu.kanade.tachiyomi.data.download.manga.MangaDownloadManager
 import eu.kanade.tachiyomi.databinding.DownloadListBinding
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -23,6 +24,7 @@ import uy.kohesive.injekt.api.get
 
 class AnimeDownloadQueueScreenModel(
     private val downloadManager: AnimeDownloadManager = Injekt.get(),
+    private val mangaDownloadManager: MangaDownloadManager = Injekt.get(),
     private val downloadPreferences: DownloadPreferences = Injekt.get(),
 ) : ScreenModel {
 
@@ -36,10 +38,14 @@ class AnimeDownloadQueueScreenModel(
         downloadPreferences.downloadConnections().set(value.coerceIn(1, MAX_CONNECTIONS))
     }
 
-    /** A new number of slots is applied to the queue at once, not at the next start of the app. */
+    /**
+     * A new number of slots is applied to the queue at once, not at the next start of the app - both
+     * queues: the setting is presented once for both stacks, and the manga queue used to ignore it.
+     */
     fun setSlots(value: Int) {
         downloadPreferences.downloadSlots().set(value.coerceIn(1, MAX_SLOTS))
         downloadManager.refreshQueue()
+        mangaDownloadManager.refreshQueue()
     }
 
     private val _state = MutableStateFlow(emptyList<AnimeDownloadHeaderItem>())

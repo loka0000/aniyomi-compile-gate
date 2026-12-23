@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.lifecycle.asFlow
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -33,6 +34,8 @@ import kotlinx.coroutines.launch
 import tachiyomi.domain.download.service.DownloadPreferences
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * This worker is used to manage the downloader. The system can decide to stop the worker, in
@@ -60,6 +63,29 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
     }
 
     override suspend fun doWork(): Result {
+        // This worker owns the downloader from its first line. A REPLACE replacement claims ownership
+        // before the cancelled predecessor's teardown runs, so that teardown cannot stop a transfer the
+        // replacement is now watching.
+        ownerToken.set(this)
+        try {
+            return runWork()
+        } finally {
+            // However this worker ends - the queue finished, WorkManager stopped it because the connection
+            // went and its own CONNECTED constraint no longer held, REPLACE cancelled it, or it was killed
+            // at its execution limit after setForegroundSafely() swallowed an IllegalStateException - the
+            // downloader must not be left running with nothing watching it: no foreground card, the gate
+            // unobserved, and the page's start button a no-op because startDownloads() returns early while
+            // the downloader runs. Only the owner stops it, so a replacement's transfer is never killed
+            // here, and the stop carries a reason: the world's pause, which resumes by itself, not his.
+            if (ownerToken.compareAndSet(this, null) && downloadManager.isDownloaderActive) {
+                downloadManager.downloaderStop(
+                    applicationContext.getString(R.string.download_notifier_download_paused),
+                )
+            }
+        }
+    }
+
+    private suspend fun runWork(): Result {
         // This worker is the only thing that starts the downloader. Everything else - the queue page,
         // a new episode, the library update, a retry, a reorder - enqueues the worker and nothing more,
         // so the gate and the network are asked here and nowhere else.
@@ -190,6 +216,13 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
     }
 
     companion object {
+        /**
+         * The worker that currently owns the downloader. A replacement claims it at the start of its
+         * doWork, before the cancelled predecessor's finally runs, so the predecessor's teardown can never
+         * stop a transfer the replacement is watching.
+         */
+        private val ownerToken = AtomicReference<Any?>(null)
+
         private const val TAG = "AnimeDownloader"
 
         /** How often the worker looks at whether the downloader is still going. */
@@ -199,14 +232,18 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
         fun start(context: Context) {
             val request = OneTimeWorkRequestBuilder<AnimeDownloadJob>()
                 .addTag(TAG)
-                // A queue waiting for the connection is handed back the moment there is one, instead
-                // of on WorkManager's retry backoff - thirty seconds doubling to a five hour cap,
-                // which let a queue paused overnight resume hours after the network came back.
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)
                         .build(),
                 )
+                // A retry waits for WorkManager's backoff as well as for the constraint, and the default
+                // backoff is thirty seconds doubling to a five hour cap - so a queue paused overnight could
+                // resume hours after the network came back. Linear, ten seconds: the queue picks up within
+                // seconds of the connection returning, and a run that cannot start still hands itself back
+                // rather than dying. Nothing is stranded: every retry is a fresh run that re-reads the
+                // network and the gate, and rows waiting on the network are QUEUE, not failed.
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
                 .build()
             WorkManager.getInstance(context)
                 .enqueueUniqueWork(TAG, ExistingWorkPolicy.REPLACE, request)
