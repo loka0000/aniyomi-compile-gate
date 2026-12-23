@@ -940,7 +940,11 @@ class PlayerViewModel @JvmOverloads constructor(
         // sound track survives the rebuild a quality or server switch makes, and an engine switch
         // puts them back the same way.
         val itemUrl = currentVideo.value?.videoUrl
-        if (appliedTrackToken != itemLoadToken || appliedTrackUrl != itemUrl) {
+        // restoreTracksPending is the engine switch: it does not go through loadVideo, so the token
+        // and the address are both unchanged and the flag is the only thing that says a new engine
+        // needs the files back. Without it an engine switch dropped the subtitle he was reading,
+        // the dub he added and the track he had selected.
+        if (restoreTracksPending || appliedTrackToken != itemLoadToken || appliedTrackUrl != itemUrl) {
             appliedTrackToken = itemLoadToken
             appliedTrackUrl = itemUrl
             restoreTracksPending = false
