@@ -388,21 +388,38 @@ class AnimeDownloadManager(
     }
 
     /**
-     * The deletion itself, and whether it ran to the end.
-     *
-     * The pending-delete record of an episode is kept until this says the file is gone: the record
-     * was dropped before the delete ran, so a folder that could not be removed - a locked file, a
-     * card taken out - left the video on disk for ever with nothing left to say it was meant to go.
+     * What a deletion settled: the episodes whose file is gone, and the ones the rules keep for
+     * good so nothing will ever delete them.
      */
-    private suspend fun deleteEpisodesNow(
+    data class DeleteResult(
+        val removed: List<Episode>,
+        val skipped: List<Episode>,
+    ) {
+        /** Every episode this deletion is done with: gone, or one it will never take. */
+        val settled: List<Episode> get() = removed + skipped
+    }
+
+    /**
+     * The deletion itself, and which episodes really went.
+     *
+     * The answer is what a caller that keeps its own download state needs: a folder that would not
+     * delete leaves the file on the phone, and a row told otherwise offers a download of something
+     * that is still there. The cache is cleared per episode for the same reason - it is what says a
+     * file is downloaded, and clearing it for a folder that stayed hid the file instead of removing
+     * it.
+     */
+    suspend fun deleteEpisodesNow(
         episodes: List<Episode>,
         anime: Anime,
         source: AnimeSource,
         onRead: Boolean,
-    ): Boolean {
+    ): DeleteResult {
         val filteredEpisodes = getEpisodesToDelete(episodes, anime, onRead)
+        // The ones the rules keep are settled too: retrying them would never take the file, and a
+        // pending record that is never cleared is one that is retried on every close.
+        val skipped = episodes.filterNot { episode -> filteredEpisodes.any { it.id == episode.id } }
         if (filteredEpisodes.isEmpty()) {
-            return true
+            return DeleteResult(emptyList(), skipped)
         }
 
         // A video in the «Aniyomi videos» folder is not a download this app made: it is a file
@@ -412,42 +429,44 @@ class AnimeDownloadManager(
         if (source is AnimeVideosSource) {
             return try {
                 deleteFolderVideos(filteredEpisodes, source)
-                true
+                DeleteResult(filteredEpisodes, skipped)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 logcat(LogPriority.ERROR, e) { "Could not delete the downloaded episodes" }
-                false
+                DeleteResult(emptyList(), skipped)
             }
         }
 
         return try {
             removeFromDownloadQueue(filteredEpisodes)
-            val (animeDir, episodeDirs) = provider.findEpisodeDirs(
-                filteredEpisodes,
-                anime,
-                source,
-            )
-            // A folder that is there and will not go keeps the record, so the next try takes it. Each
-            // one gets its attempt: `all` short-circuits, so one folder that would not delete stopped
-            // every folder after it from even being tried, and the cache clear below was skipped for
-            // the ones that did go - they kept showing as downloaded.
-            var deleted = true
-            episodeDirs.forEach { dir ->
-                if (dir.exists() && !dir.delete()) deleted = false
+            // The series folder is resolved once, and each episode is then looked up in it on its
+            // own: one folder that will not go used to hold the cache clear back for every episode
+            // that did, and those kept showing as downloaded with no file behind them.
+            val animeDir = provider.findEpisodeDirs(emptyList(), anime, source).first
+            val removed = mutableListOf<Episode>()
+            filteredEpisodes.forEach { episode ->
+                val dir = animeDir?.let { dir ->
+                    provider.getValidEpisodeDirNames(episode.name, episode.scanlator)
+                        .asSequence()
+                        .mapNotNull { dir.findFile(it) }
+                        .firstOrNull()
+                }
+                // No folder at all is nothing left on the phone: the cache entry is stale and goes.
+                if (dir == null || !dir.exists() || dir.delete()) {
+                    removed += episode
+                }
             }
-            // And it keeps its cache entry too: the cache is what says a file is downloaded, and
-            // clearing it for a folder that would not delete hid the file instead of removing it.
-            if (deleted) cache.removeEpisodes(filteredEpisodes, anime)
+            if (removed.isNotEmpty()) cache.removeEpisodes(removed, anime)
 
             // Delete anime directory if empty
             if (animeDir?.listFiles()?.isEmpty() == true) {
                 deleteAnime(anime, source, removeQueued = false)
             }
-            deleted
+            DeleteResult(removed, skipped)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             logcat(LogPriority.ERROR, e) { "Could not delete the downloaded episodes" }
-            false
+            DeleteResult(emptyList(), skipped)
         }
     }
 
@@ -539,9 +558,8 @@ class AnimeDownloadManager(
                 // The same flag that filled the queue, so its own filter agrees with it. Applying
                 // the read rule to an already-filtered list changes nothing, and it stops the next
                 // caller from being the one that gets it wrong.
-                if (deleteEpisodesNow(episodes, anime, source, onRead = true)) {
-                    pendingDeleter.removeDeleted(anime.id, episodes.map { it.id })
-                }
+                val result = deleteEpisodesNow(episodes, anime, source, onRead = true)
+                pendingDeleter.removeDeleted(anime.id, result.settled.map { it.id })
             }
         }
     }

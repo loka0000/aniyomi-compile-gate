@@ -461,13 +461,13 @@ class AnimeUpdatesScreenModel(
                         return@forEach
                     }
                     val episodes = updates.mapNotNull { getEpisode.await(it.update.episodeId) }
-                    // Which of them the manager will really take: its bookmark and excluded-category
-                    // filters keep some, and calling those NOT_DOWNLOADED left the row offering a
-                    // download of a file that is still on the phone, with no cache change to clear it.
-                    val willDelete = downloadManager.episodesThatWouldBeDeleted(episodes, anime, onRead = false)
-                    downloadManager.deleteEpisodes(episodes, anime, source, onRead = false)
+                    // What the deletion actually took, not what it was asked to take: a folder that
+                    // would not delete leaves the file, and this map only clears on a cache change,
+                    // which a failed delete does not produce - so the one file still on the phone was
+                    // the one the row showed as not downloaded.
+                    val deleted = downloadManager.deleteEpisodesNow(episodes, anime, source, onRead = false)
                     // Deleted by this screen, so the rows are told without waiting for the cache.
-                    willDelete.forEach { downloadStates[it.id] = AnimeDownload.State.NOT_DOWNLOADED }
+                    deleted.removed.forEach { downloadStates[it.id] = AnimeDownload.State.NOT_DOWNLOADED }
                 }
         }
         toggleAllSelection(false)
