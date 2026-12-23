@@ -1092,7 +1092,14 @@ class PlayerViewModel @JvmOverloads constructor(
                 ),
             )
         }
-        updateChapters(chapters.sortedBy { it.start })
+        // Merged rather than replaced, the same way the container read is: an engine switch reloads
+        // mpv's list while AniSkip's opening and ending marks are already in, and replacing the list
+        // here wiped them until the network answered again.
+        updateChapters(
+            (chapters.value + chapters)
+                .distinctBy { it.start }
+                .sortedBy { it.start },
+        )
     }
 
     private fun loadChaptersFromContainer() {
