@@ -50,8 +50,11 @@ class DelayedAnimeTrackingStore(context: Context) {
         val current = getExtraAnimeItem(animeId)
         if (current != null && lastEpisodeSeen <= current.lastEpisodeSeen) return
         logcat(LogPriority.DEBUG) { "Queuing track entry: anime $animeId, last episode seen: $lastEpisodeSeen" }
+        // The attempts already spent on this series are kept: writing zero gave an entry the service
+        // will never take three fresh drains for every new episode, so it was dropped, re-queued and
+        // retried for ever - one failed read per drain, which is what the bound exists to stop.
         preferences.edit {
-            putString(extraKey(animeId), encodeExtra(lastEpisodeSeen, 0))
+            putString(extraKey(animeId), encodeExtra(lastEpisodeSeen, current?.attempts ?: 0))
         }
     }
 
