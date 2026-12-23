@@ -108,7 +108,9 @@ class MangaDownloadManager(
         // Read before anything moves: resumeAll turns every paused row into QUEUE, so asking
         // afterwards is always true and the retry below ran on every call - pressing Resume with
         // three rows paused by hand and twenty failed re-downloaded all twenty-three.
-        val hadPaused = downloader.queueState.value.any { it.status == MangaDownload.State.PAUSED }
+        val hadPaused = downloader.queueState.value.any {
+            it.status == MangaDownload.State.PAUSED && it.pausedByUser
+        }
         // Rows first, worker second: leaving the worker out left the rows queued under a stopped
         // worker, so the page still offered «Continue» and pressing it again did nothing.
         downloader.resumeAll()
