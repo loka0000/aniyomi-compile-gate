@@ -833,6 +833,18 @@ class PlayerViewModel @JvmOverloads constructor(
                     // the list, and the engine's selection is adopted only when nothing is recorded
                     // for it. «Off» is a choice as well: a subtitle arriving after he turned
                     // subtitles off must not turn them back on.
+                    // A new item - or the same episode from another server or quality - owes both
+                    // picks again, and that has to be true before anything below is adopted: the
+                    // adoption writes the same fields the pick's «still there» test reads, so an
+                    // engine default adopted first looked like a choice he had made and the
+                    // preferred language never ran at all.
+                    val itemUrl = currentVideo.value?.videoUrl
+                    if (pickToken != itemLoadToken || pickUrl != itemUrl) {
+                        pickToken = itemLoadToken
+                        pickUrl = itemUrl
+                        subtitlePickPending = true
+                        audioPickPending = true
+                    }
                     val engineSubtitle = engineState.subtitleTracks.indexOfFirst { it.isSelected }
                     val recordedSubtitle = _selectedSubtitles.value.first
                     when {
@@ -841,7 +853,11 @@ class PlayerViewModel @JvmOverloads constructor(
                             if (engineSubtitle != recordedSubtitle) {
                                 engine.selectSubtitleTrack(engineSubtitleTrackIds.getOrNull(recordedSubtitle))
                             }
-                        engineSubtitle >= 0 -> _selectedSubtitles.update { _ -> Pair(engineSubtitle, -1) }
+                        // Only once the pick for this item has settled. While it is still owed the
+                        // engine's own choice is a default, not his: recording it here is what
+                        // killed the preferred subtitle language on the container's DEFAULT track.
+                        engineSubtitle >= 0 && !subtitlePickPending ->
+                            _selectedSubtitles.update { _ -> Pair(engineSubtitle, -1) }
                     }
                     val engineAudio = engineState.audioTracks.indexOfFirst { it.isSelected }
                     val recordedAudio = _selectedAudio.value
@@ -851,7 +867,10 @@ class PlayerViewModel @JvmOverloads constructor(
                             if (engineAudio != recordedAudio) {
                                 engine.selectAudioTrack(engineAudioTrackIds.getOrNull(recordedAudio))
                             }
-                        engineAudio >= 0 -> _selectedAudio.update { _ -> engineAudio }
+                        // The same rule as the subtitle, and it is what broke the preferred audio
+                        // language on Media3: the engine always has exactly one audio track
+                        // selected, so this branch ran on every item and the pick never did.
+                        engineAudio >= 0 && !audioPickPending -> _selectedAudio.update { _ -> engineAudio }
                     }
                     if (!isLoadingTracks.value) {
                         onFinishLoadingTracks()
