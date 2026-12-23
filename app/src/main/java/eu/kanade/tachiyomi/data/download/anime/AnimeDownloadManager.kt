@@ -72,6 +72,10 @@ class AnimeDownloadManager(
     /** Whether the store still holds rows the queue could not resolve. */
     val hasStoredRows: Boolean
         get() = downloader.hasStoredRows
+
+    /** How many rows the store holds, including ones this launch could not resolve. */
+    val storedRowCount: Int
+        get() = downloader.storedRowCount
     fun downloaderStop(reason: String? = null) = downloader.stop(reason)
 
     val isDownloaderRunning

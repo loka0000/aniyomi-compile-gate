@@ -145,6 +145,9 @@ class MangaDownloadQueueScreenModel(
     /** Whether the store still holds rows, so «Clear queue» can be offered even with nothing shown. */
     fun hasStoredRows(): Boolean = downloadManager.hasStoredRows
 
+    /** How many queued rows cannot be shown because their source is not installed. */
+    fun storedRowCount(): Int = downloadManager.storedRowCount
+
     fun getDownloadStatusFlow() = downloadManager.statusFlow()
     fun getDownloadProgressFlow() = downloadManager.progressFlow()
 

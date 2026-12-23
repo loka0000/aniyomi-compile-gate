@@ -41,6 +41,7 @@ import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.LinearLayoutManager
 import eu.kanade.presentation.download.SocialDownloadDialog
 import eu.kanade.tachiyomi.databinding.DownloadListBinding
+import eu.kanade.tachiyomi.ui.download.UnresolvedQueueNotice
 import kotlinx.coroutines.CoroutineScope
 import tachiyomi.core.common.util.lang.launchUI
 import tachiyomi.domain.feature.service.FeaturePreferences
@@ -81,9 +82,17 @@ fun AnimeDownloadQueueScreen(
         }
         // The store can hold rows the queue could not resolve this launch: the page said «no downloads»
         // while the overflow still offered «cancel all».
-        if (downloadList.isEmpty() && !screenModel.hasStoredRows()) {
-            EmptyScreen(
-                stringRes = MR.strings.information_no_downloads,
+        if (downloadList.isEmpty()) {
+            if (!screenModel.hasStoredRows()) {
+                EmptyScreen(
+                    stringRes = MR.strings.information_no_downloads,
+                    modifier = Modifier.padding(contentPadding),
+                )
+                return@Scaffold
+            }
+            UnresolvedQueueNotice(
+                count = screenModel.storedRowCount(),
+                onClear = screenModel::clearQueue,
                 modifier = Modifier.padding(contentPadding),
             )
             return@Scaffold

@@ -101,6 +101,9 @@ class AnimeDownloadStore(
     /** Whether the file holds any row at all, including ones this launch could not resolve. */
     fun hasEntries(): Boolean = preferences.all.isNotEmpty()
 
+    /** How many rows the store holds, resolvable this launch or not. */
+    fun entryCount(): Int = preferences.all.size
+
     fun clear() {
         preferences.edit {
             clear()

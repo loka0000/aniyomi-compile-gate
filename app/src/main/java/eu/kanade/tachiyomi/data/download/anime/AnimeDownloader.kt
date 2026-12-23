@@ -111,6 +111,10 @@ class AnimeDownloader(
     val hasStoredRows: Boolean
         get() = store.hasEntries()
 
+    /** How many rows the store holds, including ones this launch could not resolve. */
+    val storedRowCount: Int
+        get() = store.entryCount()
+
     /**
      * Queue where active downloads are kept.
      */

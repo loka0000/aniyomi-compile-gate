@@ -945,6 +945,8 @@
 
     <!-- Information Text -->
     <string name="information_no_downloads">No downloads</string>
+    <string name="download_queue_unresolved_rows">%1$d queued items cannot be shown because their source is not installed</string>
+    <string name="action_clear">Clear</string>
     <string name="information_no_recent">No recent updates</string>
     <string name="information_no_recent_manga">Nothing read recently</string>
     <string name="information_empty_library">Your library is empty</string>
