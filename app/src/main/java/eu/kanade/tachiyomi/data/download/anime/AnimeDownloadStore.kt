@@ -49,7 +49,11 @@ class AnimeDownloadStore(
      * has to change when the store does: a plain function read at composition time never did, and the
      * page kept its stale count after «Clear».
      */
-    private val _count = MutableStateFlow(preferences.all.size)
+    // Zero, not preferences.all.size: getSharedPreferences does not load the file, the first getAll()
+    // does, and both managers are built on the main thread - so reading the count here moved the first
+    // XML parse of the queue file onto it. The end of restore() publishes the real number, and the
+    // queue page suppresses the notice until then.
+    private val _count = MutableStateFlow(0)
     val count: StateFlow<Int> = _count.asStateFlow()
 
     private fun publishCount() {
@@ -75,18 +79,27 @@ class AnimeDownloadStore(
      * and therefore moved a paused download to the end of the queue after a restart.
      */
     fun update(download: AnimeDownload) {
+        write(download)
+        publishCount()
+    }
+
+    /**
+     * Rewrites these entries where they already sit, publishing the count once at the end: per-row
+     * publishing copied the whole preference map for every row, so a reorder of five hundred rows did
+     * five hundred map copies on the caller's thread.
+     */
+    fun update(downloads: List<AnimeDownload>) {
+        downloads.forEach { write(it) }
+        publishCount()
+    }
+
+    private fun write(download: AnimeDownload) {
         val key = getKey(download)
         val order = preferences.getString(key, null)
             ?.let { deserialize(it) }
             ?.order
             ?: counter++
         preferences.edit { putString(key, serialize(download, order)) }
-        publishCount()
-    }
-
-    /** Rewrites these entries where they already sit. */
-    fun update(downloads: List<AnimeDownload>) {
-        downloads.forEach { update(it) }
     }
 
     /**

@@ -311,7 +311,11 @@ data class DownloadsTab(val initialPage: Int = 0) : Tab {
     ) {
         // Offered whenever the store holds rows, not only when the queue shows some: with every row
         // unresolvable the list is empty and the only whole-file clear was hidden inside this condition.
-        if (animeDownloadList.isNotEmpty() || animeScreenModel.hasStoredRows()) {
+        // The count flow, not hasStoredRows(): during a restore the body shows the neutral empty state,
+        // and offering «cancel all» there contradicted it - and pressing it was undone, because restore()
+        // had already snapshotted the rows and wrote them back. No count published, nothing to offer.
+        val storedRowCount by animeScreenModel.storedRowCount.collectAsState()
+        if (animeDownloadList.isNotEmpty() || storedRowCount > 0) {
             var sortExpanded by remember { mutableStateOf(false) }
             val onDismissRequest = { sortExpanded = false }
             DropdownMenu(
@@ -397,8 +401,10 @@ data class DownloadsTab(val initialPage: Int = 0) : Tab {
     ) {
         // Rendered whenever the store holds rows, not only when the queue shows some: with every row
         // unresolvable the list is empty, and the only whole-file clear lived inside this condition -
-        // so those rows could never be removed from inside the app.
-        if (mangaDownloadList.isNotEmpty() || mangaScreenModel.hasStoredRows()) {
+        // so those rows could never be removed from inside the app. The count flow, not
+        // hasStoredRows(): see AnimeActions - the overflow must not offer «cancel all» mid-restore.
+        val storedRowCount by mangaScreenModel.storedRowCount.collectAsState()
+        if (mangaDownloadList.isNotEmpty() || storedRowCount > 0) {
             var sortExpanded by remember { mutableStateOf(false) }
             val onDismissRequest = { sortExpanded = false }
             DropdownMenu(

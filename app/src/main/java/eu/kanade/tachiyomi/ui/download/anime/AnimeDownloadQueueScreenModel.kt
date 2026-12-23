@@ -225,7 +225,7 @@ class AnimeDownloadQueueScreenModel(
 
     /** Whether the store is still restoring: rows may be about to appear, so the notice must wait. */
     val restoring: StateFlow<Boolean> = downloadManager.restoring
-        .stateIn(screenModelScope, SharingStarted.WhileSubscribed(5000), true)
+        .stateIn(screenModelScope, SharingStarted.WhileSubscribed(5000), downloadManager.restoring.value)
 
     fun getDownloadStatusFlow() = downloadManager.statusFlow()
     fun getDownloadProgressFlow() = downloadManager.progressFlow()
