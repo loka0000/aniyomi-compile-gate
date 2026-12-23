@@ -1315,7 +1315,7 @@ class PlayerViewModel @JvmOverloads constructor(
                 val tracks = withTimeoutOrNull(TRACK_RESTORE_WAIT_MS) {
                     subtitleTracks.first { tracks -> tracks.any { it.name == label } }
                 } ?: return@launch
-                tracks.filter { it.name == label }.singleOrNull()?.let { selectSub(it.id) }
+                tracks.filter { it.name == label }.singleOrNull()?.let { restoreSubtitleSelection(it.id) }
             }
         }
         audioLabel?.let { label ->
@@ -1326,6 +1326,25 @@ class PlayerViewModel @JvmOverloads constructor(
                 tracks.filter { it.name == label }.singleOrNull()?.let { selectAudio(it.id) }
             }
         }
+    }
+
+    /**
+     * Puts a subtitle back on without the tap behaviour: a restore is not a tap.
+     *
+     * selectSub treats the id that is already on as «turn it off», and the engine a restore runs on
+     * has usually landed on that same track by itself, so restoring through it switched the
+     * subtitle off right after a switch that was meant to keep it.
+     */
+    private fun restoreSubtitleSelection(id: Int) {
+        subtitlesOffByUser = false
+        _selectedSubtitles.update { _ -> Pair(id, -1) }
+        publishCastSubtitle()
+        media3Engine()?.let { engine ->
+            engine.selectSubtitleTrack(engineSubtitleTrackIds.getOrNull(id))
+            return
+        }
+        activity.player.secondarySid = -1
+        activity.player.sid = id
     }
 
     fun selectSub(id: Int) {
