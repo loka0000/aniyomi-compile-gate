@@ -15,18 +15,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import eu.kanade.presentation.player.components.PlayerSheet
 import eu.kanade.presentation.player.components.SwitchPreference
 import eu.kanade.tachiyomi.ui.player.ArtType
 import eu.kanade.tachiyomi.ui.player.controls.components.dialogs.PlayerDialog
 import eu.kanade.tachiyomi.util.system.toast
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.ActionButton
@@ -51,23 +46,6 @@ fun ScreenshotSheet(
     modifier: Modifier = Modifier,
 ) {
     var setArtTypeAs: ArtType? by remember { mutableStateOf(null) }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    /**
-     * Takes the picture off the main thread, then hands it on.
-     *
-     * On Media3 the capture posts a PixelCopy whose answer is delivered on the main looper and then
-     * waits for it, so taking it straight from the click froze the UI for three seconds and returned
-     * nothing: share, save, cover, background and thumbnail all failed with «screenshot failed».
-     * The consumers already run the stream off the main thread; only the capture has to start there.
-     */
-    fun capture(then: (InputStream) -> Unit) {
-        scope.launch {
-            val shot = withContext(Dispatchers.IO) { takeScreenshot(cachePath, showSubtitles) }
-            if (shot != null) then(shot) else context.toast(AYMR.strings.screenshot_failed)
-        }
-    }
 
     PlayerSheet(
         onDismissRequest = onDismissRequest,
@@ -102,13 +80,17 @@ fun ScreenshotSheet(
                     modifier = Modifier.weight(1f),
                     title = stringResource(MR.strings.action_share),
                     icon = Icons.Outlined.Share,
-                    onClick = { capture { shot -> onShare { shot } } },
+                    // The stream is handed over lazily: the consumer takes the picture inside its
+                    // own off-main coroutine, which is the only place it can work (on Media3 the
+                    // copy is delivered on the main looper and waited for) and which outlives this
+                    // sheet - dismissing it mid-capture used to drop the action with no word.
+                    onClick = { onShare { takeScreenshot(cachePath, showSubtitles) } },
                 )
                 ActionButton(
                     modifier = Modifier.weight(1f),
                     title = stringResource(MR.strings.action_save),
                     icon = Icons.Outlined.Save,
-                    onClick = { capture { shot -> onSave { shot } } },
+                    onClick = { onSave { takeScreenshot(cachePath, showSubtitles) } },
                 )
             }
 
@@ -143,7 +125,7 @@ fun ScreenshotSheet(
             modifier = Modifier.fillMaxWidth(fraction = 0.6F).padding(MaterialTheme.padding.medium),
             onConfirmRequest = {
                 val type = setArtTypeAs ?: return@PlayerDialog
-                capture { shot -> onSetAsArt(type) { shot } }
+                onSetAsArt(type) { takeScreenshot(cachePath, showSubtitles) }
             },
             onDismissRequest = { setArtTypeAs = null },
         )

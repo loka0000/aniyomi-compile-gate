@@ -3413,27 +3413,37 @@ class PlayerViewModel @JvmOverloads constructor(
         }
     }
 
-    fun takeScreenshot(cachePath: String, showSubtitles: Boolean): InputStream? {
+    fun takeScreenshot(cachePath: String, showSubtitles: Boolean): InputStream {
         val media3 = media3Engine() as? Media3PlayerEngine
         if (media3 != null) {
             val media3File = File("$cachePath/media3_screenshot.png")
             media3File.delete()
             // The switch decides whether the picture is taken with the subtitles drawn over it: the
             // engine copies the window when it is on, and the video surface alone when it is off.
-            return media3File.takeIf { media3.captureFrame(it, showSubtitles) }?.inputStream()
+            if (!media3.captureFrame(media3File, showSubtitles)) throw ScreenshotFailed()
+            return media3File.inputStream()
         }
 
         val filename = cachePath + "/${System.currentTimeMillis()}_mpv_screenshot_tmp.png"
         val subtitleFlag = if (showSubtitles) "subtitles" else "video"
 
         MPVLib.command(arrayOf("screenshot-to-file", filename, subtitleFlag))
-        val tempFile = File(filename).takeIf { it.exists() } ?: return null
+        val tempFile = File(filename).takeIf { it.exists() } ?: throw ScreenshotFailed()
         val newFile = File("$cachePath/mpv_screenshot.png")
 
         newFile.delete()
         tempFile.renameTo(newFile)
-        return newFile.takeIf { it.exists() }?.inputStream()
+        return newFile.takeIf { it.exists() }?.inputStream() ?: throw ScreenshotFailed()
     }
+
+    /**
+     * A capture that produced nothing.
+     *
+     * Thrown from [takeScreenshot] rather than returned as null, because the capture now runs inside
+     * the consumer's own coroutine: that is what keeps it off the main thread and alive when the
+     * sheet is dismissed while it runs, and an exception is what a lambda can say there.
+     */
+    class ScreenshotFailed : Exception("screenshot failed")
 
     /**
      * Saves the screenshot on the pictures directory and notifies the UI of the result.
@@ -3469,6 +3479,7 @@ class PlayerViewModel @JvmOverloads constructor(
                 notifier.onComplete(uri)
                 eventChannel.send(Event.SavedImage(SaveImageResult.Success(uri)))
             } catch (e: Throwable) {
+                if (e is ScreenshotFailed) Injekt.get<Application>().toast(AYMR.strings.screenshot_failed)
                 notifier.onError(e.message)
                 eventChannel.send(Event.SavedImage(SaveImageResult.Error(e)))
             }
@@ -3506,6 +3517,7 @@ class PlayerViewModel @JvmOverloads constructor(
                 eventChannel.send(Event.ShareImage(uri, seconds))
             } catch (e: Throwable) {
                 logcat(LogPriority.ERROR, e)
+                if (e is ScreenshotFailed) withUIContext { context.toast(AYMR.strings.screenshot_failed) }
             }
         }
     }
