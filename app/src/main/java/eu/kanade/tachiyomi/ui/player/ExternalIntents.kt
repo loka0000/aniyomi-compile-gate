@@ -41,6 +41,7 @@ import tachiyomi.domain.items.episode.interactor.GetEpisodesByAnimeId
 import tachiyomi.domain.items.episode.interactor.UpdateEpisode
 import tachiyomi.domain.items.episode.model.Episode
 import tachiyomi.domain.items.episode.model.EpisodeUpdate
+import tachiyomi.domain.items.episode.service.getEpisodeSort
 import tachiyomi.domain.source.anime.service.AnimeSourceManager
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.source.local.entries.anime.LocalAnimeSource
@@ -537,12 +538,12 @@ class ExternalIntents {
         // before it. The source order here was descending (newest first), so the slot was the NEXT
         // episode - and with delete-after-watched on, a rewatch deleted the file of an episode he
         // had not watched yet while a forward binge deleted nothing.
-        val sortFunction: (Episode, Episode) -> Int = when (anime.sorting) {
-            Anime.EPISODE_SORTING_SOURCE -> { c1, c2 -> c1.sourceOrder.compareTo(c2.sourceOrder) }
-            Anime.EPISODE_SORTING_NUMBER -> { c1, c2 -> c1.episodeNumber.compareTo(c2.episodeNumber) }
-            Anime.EPISODE_SORTING_UPLOAD_DATE -> { c1, c2 -> c1.dateUpload.compareTo(c2.dateUpload) }
-            else -> throw NotImplementedError("Unknown sorting method")
-        }
+        // The sorter the episode list itself uses, so the slot this picks is the one the screen
+        // shows, and every sort the settings dialog offers is covered. The local `when` here knew
+        // only three of the four and threw on the rest: a series sorted A-Z killed the process on
+        // the way back from the external player, right after the seen mark had been written.
+        // Ascending: the slot below the episode he just watched is the one before it.
+        val sortFunction = getEpisodeSort(anime, sortDescending = false)
 
         val episodes = getEpisodesByAnimeId.await(anime.id)
             .sortedWith { e1, e2 -> sortFunction(e1, e2) }
