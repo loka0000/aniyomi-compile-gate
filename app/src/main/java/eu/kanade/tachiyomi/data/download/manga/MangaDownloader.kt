@@ -170,7 +170,11 @@ class MangaDownloader(
         // retryDownloads and startDownloadNow launch this directly while the worker sits in its gate,
         // so a red icon on a series page downloaded with the charger unplugged. The gate is asked here
         // too - where a download actually starts.
-        if (!DownloadSchedule.met(context, downloadPreferences) { why -> stop(why) }) {
+        // A closed gate says no here and stops nothing: the worker stays where it is and does its own
+        // recheck, which is what carries the queue on when the charger is plugged back in. Stopping
+        // here paused the rows and posted the warning, and nothing outside the workers watches the
+        // charger - so the queue sat until a restart.
+        if (!DownloadSchedule.met(context, downloadPreferences) { _ -> }) {
             return false
         }
 
