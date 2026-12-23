@@ -356,6 +356,10 @@ class AnimeDownloadManager(
      * Looks at the queue again with the numbers as they are now, so a change to how many downloads
      * run at once takes effect there and then instead of at the next start of the app.
      */
+
+    /** Removes the queued rows that could not be resolved, leaving the ones the page is showing. */
+    fun clearUnresolvable() = downloader.clearUnresolvable()
+
     fun refreshQueue() {
         if (!downloader.isRunning) return
         // The downloader is stopped here, so the worker has to be what starts it again: startDownloads()

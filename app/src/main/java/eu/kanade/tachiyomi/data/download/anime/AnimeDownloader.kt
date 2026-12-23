@@ -125,6 +125,16 @@ class AnimeDownloader(
     val restoring: StateFlow<Boolean> = _restoring.asStateFlow()
 
     /**
+     * Bumped whenever work is queued. A stop that was decided before a new row arrived must not cancel the
+     * worker that row enqueued, or the row sits QUEUE with nothing running it until the app restarts.
+     */
+    @Volatile
+    private var workEpoch = 0L
+
+    /** Serialises emptying the queue with adding to it, so a row cannot land between the two halves. */
+    private val queueLock = Any()
+
+    /**
      * Set by [clearQueue] as its first statement, before it cancels anything or touches the queue.
      *
      * The init coroutine reads it twice: once after [store.restore] returns, where it decides whether the
@@ -266,10 +276,13 @@ class AnimeDownloader(
             it.pausedByUser = false
         }
         // The rows this start queued are written down, or they come back in their old state the next
-        // time the app starts.
-        if (pending.isNotEmpty()) store.update(pending)
-
-        launchDownloaderJob()
+        // time the app starts. The job is launched only when there is something to run: a queue whose
+        // only row is ERROR used to create one, the worker promoted itself to foreground and exited at
+        // once, and a «downloading» card appeared and vanished.
+        if (pending.isNotEmpty()) {
+            store.update(pending)
+            launchDownloaderJob()
+        }
 
         return pending.isNotEmpty()
     }
@@ -301,6 +314,7 @@ class AnimeDownloader(
      * Stops the downloader.
      */
     fun stop(reason: String? = null, failed: Boolean = false, failedDownload: AnimeDownload? = null) {
+        val epochAtStop = workEpoch
         cancelDownloaderJob()
         // Who asked decides how the row reads. The network going, his own stop and the schedule's
         // gate leave the bytes good, so those are pauses; losing the network used to turn every row
@@ -355,7 +369,11 @@ class AnimeDownloader(
             notifier.onComplete()
         }
 
-        AnimeDownloadJob.stop(context)
+        // Only if nothing was queued while this stop was being decided: a row that arrived in that window
+        // has already asked for a worker, and cancelling it would leave the row QUEUE with nothing running.
+        if (workEpoch == epochAtStop) {
+            AnimeDownloadJob.stop(context)
+        }
     }
 
     /**
@@ -366,17 +384,20 @@ class AnimeDownloader(
      */
     fun pause(downloads: List<AnimeDownload>) {
         if (downloads.isEmpty()) return
-        downloads.forEach { download ->
-            if (download.status == AnimeDownload.State.DOWNLOADING ||
-                download.status == AnimeDownload.State.QUEUE
-            ) {
-                download.status = AnimeDownload.State.PAUSED
+        // Only the rows this call actually moved. A row the network or the schedule paused is already
+        // PAUSED, and marking it as his pause here kept it stopped when the connection came back: the
+        // series page's button was composed while the row was still downloading, and the tap landed
+        // before recomposition flipped it to RESUME.
+        val moved = downloads
+            .filter {
+                it.status == AnimeDownload.State.DOWNLOADING ||
+                    it.status == AnimeDownload.State.QUEUE
             }
-        }
+            .onEach { it.status = AnimeDownload.State.PAUSED }
         // Written down where the row already sits, so the pause outlives the app being closed
         // without moving it to the end of the queue.
-        downloads.filter { it.status == AnimeDownload.State.PAUSED }.forEach { it.pausedByUser = true }
-        store.update(downloads.filter { it.status == AnimeDownload.State.PAUSED })
+        moved.forEach { it.pausedByUser = true }
+        store.update(moved)
         queueRevision.update { it + 1 }
     }
 
@@ -435,13 +456,24 @@ class AnimeDownloader(
         // First, before cancelling jobs or touching the queue: a restore that is still running must not put
         // these rows back after the clear has emptied everything.
         clearedDuringRestore = true
-        cancelDownloaderJob()
+        // One step, under the lock adding takes as well: a row queued between emptying the queue and
+        // emptying the file survived in memory, downloaded, and was gone at the next restart.
+        synchronized(queueLock) {
+            cancelDownloaderJob()
 
-        partials.clearAll()
-        internalClearQueue(emptyList())
-        // «Clear queue» is the one that really means everything goes.
-        store.clear()
+            partials.clearAll()
+            internalClearQueue(emptyList())
+            // «Clear queue» is the one that really means everything goes.
+            store.clear()
+        }
         notifier.dismissProgress()
+    }
+
+    /** Removes the rows the queue could not resolve, leaving the rows it is showing alone. */
+    fun clearUnresolvable() {
+        synchronized(queueLock) {
+            store.removeUnresolvable(queueState.value)
+        }
     }
 
     /**
@@ -581,6 +613,8 @@ class AnimeDownloader(
         video: Video? = null,
     ) {
         if (episodes.isEmpty()) return
+        // A row is arriving: a stop that was decided before this must not cancel the worker it needs.
+        workEpoch++
 
         val source = sourceManager.get(anime.source) as? AnimeHttpSource ?: return
         // Not «the queue is empty»: this fork keeps a failed row and a row he paused in the queue on
@@ -1539,27 +1573,29 @@ class AnimeDownloader(
     }
 
     private fun addAllToQueue(downloads: List<AnimeDownload>) {
-        _queueState.update {
-            // Deduped before the write: the write used to come first, so memory kept the old row and the
-            // file got the new one - and two rows for one episode meant one never left QUEUE, so the job
-            // and its foreground notification never ended.
-            val known = it.mapTo(mutableSetOf()) { download -> download.episode.id }
-            val added = downloads.filterNot { download -> download.episode.id in known }
-            added.forEach { download ->
-                // A download restored as paused stays paused, and one the downloader gave up on
-                // stays given up on: this line runs on restore and on every reorder, and setting an
-                // ERROR row back to QUEUE rewrote failed=false and retried it on the next start.
-                if (download.status != AnimeDownload.State.PAUSED &&
-                    download.status != AnimeDownload.State.ERROR &&
-                    // A finished row is not work: a reorder racing removeFromQueue used to bring a
-                    // downloaded episode back as queued and download it again.
-                    download.status != AnimeDownload.State.DOWNLOADED
-                ) {
-                    download.status = AnimeDownload.State.QUEUE
+        synchronized(queueLock) {
+            _queueState.update {
+                // Deduped before the write: the write used to come first, so memory kept the old row and the
+                // file got the new one - and two rows for one episode meant one never left QUEUE, so the job
+                // and its foreground notification never ended.
+                val known = it.mapTo(mutableSetOf()) { download -> download.episode.id }
+                val added = downloads.filterNot { download -> download.episode.id in known }
+                added.forEach { download ->
+                    // A download restored as paused stays paused, and one the downloader gave up on
+                    // stays given up on: this line runs on restore and on every reorder, and setting an
+                    // ERROR row back to QUEUE rewrote failed=false and retried it on the next start.
+                    if (download.status != AnimeDownload.State.PAUSED &&
+                        download.status != AnimeDownload.State.ERROR &&
+                        // A finished row is not work: a reorder racing removeFromQueue used to bring a
+                        // downloaded episode back as queued and download it again.
+                        download.status != AnimeDownload.State.DOWNLOADED
+                    ) {
+                        download.status = AnimeDownload.State.QUEUE
+                    }
                 }
+                store.addAll(added)
+                it + added
             }
-            store.addAll(added)
-            it + added
         }
     }
 
@@ -1645,11 +1681,16 @@ class AnimeDownloader(
 
         val wasRunning = isRunning
 
-        // The snapshot the caller built its list from, handed in.
-        val removed = snapshot.filter { old -> downloads.none { it.episode.id == old.episode.id } }
+        // A reorder reorders. The rows in the queue that the caller's list does not contain are rows it did
+        // not know about - the adapter can be a frame behind, and a row queued between its last update and
+        // the drag release used to be deleted from memory and from disk here. They are carried over; only
+        // an explicit removal removes a row.
+        val callerIds = downloads.mapTo(mutableSetOf()) { it.episode.id }
+        val carried = queueState.value.filterNot { it.episode.id in callerIds }
+
         pause()
-        internalClearQueue(removed)
-        addAllToQueue(downloads)
+        internalClearQueue(emptyList())
+        addAllToQueue(downloads + carried)
 
         if (wasRunning) {
             // The worker starts the downloader, so a reorder while the queue runs asks for a run

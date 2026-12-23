@@ -135,6 +135,20 @@ class AnimeDownloadStore(
      * Removes all the downloads from the store.
      */
 
+    /**
+     * Removes every stored row that [resolved] does not account for - the rows this launch could not
+     * resolve. The rows the queue is showing are left alone, so this is not the same thing as [clear].
+     */
+    fun removeUnresolvable(resolved: List<AnimeDownload>) {
+        val keep = resolved.mapTo(mutableSetOf()) { getKey(it) }
+        val stale = preferences.all.keys.filterNot { it in keep }
+        if (stale.isEmpty()) return
+        preferences.edit {
+            stale.forEach { remove(it) }
+        }
+        publishCount()
+    }
+
     /** Whether the file holds any row at all, including ones this launch could not resolve. */
     fun hasEntries(): Boolean = preferences.all.isNotEmpty()
 

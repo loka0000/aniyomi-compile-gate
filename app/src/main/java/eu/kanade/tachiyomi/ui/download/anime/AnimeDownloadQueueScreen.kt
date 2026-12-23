@@ -42,6 +42,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import eu.kanade.presentation.download.SocialDownloadDialog
 import eu.kanade.tachiyomi.databinding.DownloadListBinding
 import eu.kanade.tachiyomi.ui.download.UnresolvedQueueNotice
+import eu.kanade.tachiyomi.ui.download.UnresolvedRowsRow
 import kotlinx.coroutines.CoroutineScope
 import tachiyomi.core.common.util.lang.launchUI
 import tachiyomi.domain.feature.service.FeaturePreferences
@@ -123,6 +124,17 @@ fun AnimeDownloadQueueScreen(
                 .collectAsState()
             if (tuningRowEnabled) DownloadTuningRow(screenModel)
             QueueStopRow(screenModel)
+            // The rows the store holds that the queue cannot show, beside the rows it can: the notice
+            // below only appears when the list is empty, so with one resolvable row the rest used to be
+            // invisible, and the only control that cleared them also dropped the visible one.
+            val resolvedCount = downloadList.sumOf { it.subItems.size }
+            val unresolvedCount = (storedRowCount - resolvedCount).coerceAtLeast(0)
+            if (!restoring && unresolvedCount > 0) {
+                UnresolvedRowsRow(
+                    count = unresolvedCount,
+                    onClear = screenModel::clearUnresolvable,
+                )
+            }
             Box(modifier = Modifier.weight(1f).nestedScroll(nestedScrollConnection)) {
                 AndroidView(
                     modifier = Modifier.fillMaxWidth(),

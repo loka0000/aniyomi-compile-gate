@@ -2,13 +2,16 @@ package eu.kanade.tachiyomi.ui.download
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +46,34 @@ fun UnresolvedQueueNotice(
         )
         Spacer(Modifier.height(12.dp))
         OutlinedButton(onClick = onClear) {
+            Text(text = stringResource(MR.strings.action_clear))
+        }
+    }
+}
+
+/**
+ * The same count, as a row above a queue that has rows it can show: the notice below is only reached when
+ * the list is empty, so with one resolvable row and two unresolvable ones the page used to show one row and
+ * say nothing about the other two. Clear here removes only the rows that could not be resolved.
+ */
+@Composable
+fun UnresolvedRowsRow(
+    count: Int,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(MR.strings.download_queue_unresolved_rows, count),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onClear) {
             Text(text = stringResource(MR.strings.action_clear))
         }
     }

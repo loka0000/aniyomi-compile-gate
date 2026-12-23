@@ -107,6 +107,9 @@ class AnimeDownloadHolder(private val view: View, val adapter: AnimeDownloadAdap
      */
     fun notifyDownloadedPages() {
         binding.downloadProgressText.text = when {
+            // An error row with no progress used to say it was downloading.
+            download.status == AnimeDownload.State.ERROR ->
+                view.context.stringResource(MR.strings.download_notifier_title_error)
             download.status == AnimeDownload.State.PAUSED ->
                 view.context.stringResource(AYMR.strings.download_paused)
             download.progress <= 0 ->

@@ -245,6 +245,11 @@ class AnimeDownloadQueueScreenModel(
         downloadManager.pauseDownloads()
     }
 
+    /** Removes the queued rows that could not be resolved, without emptying the rows on screen. */
+    fun clearUnresolvable() {
+        downloadManager.clearUnresolvable()
+    }
+
     fun clearQueue() {
         downloadManager.clearQueue()
     }
@@ -315,7 +320,14 @@ class AnimeDownloadQueueScreenModel(
                 onUpdateProgress(download)
                 onUpdateDownloadedPages(download)
             }
-            AnimeDownload.State.ERROR -> cancelProgressJob(download)
+            AnimeDownload.State.ERROR -> {
+                // An error stops the progress subscription the same way a pause does, and the row is
+                // refreshed for the same reason: without this it kept its last percentage and the «pause»
+                // icon, and only the tap's retry gave away that it had failed.
+                cancelProgressJob(download)
+                onUpdateProgress(download)
+                onUpdateDownloadedPages(download)
+            }
             else -> {
                 /* unused */
             }
