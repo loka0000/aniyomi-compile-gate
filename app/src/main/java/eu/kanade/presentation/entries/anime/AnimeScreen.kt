@@ -464,7 +464,10 @@ private fun AnimeScreenSmallImpl(
 
     var toolbarHeight by remember { mutableIntStateOf(0) }
 
-    val isAnySelected by remember {
+    // Keyed on the list: remember with no keys kept the first composition's lambda, which captured
+    // the first episodes list and reads no snapshot state, so the flag froze at false - Back then
+    // popped the page instead of cancelling the selection.
+    val isAnySelected by remember(episodes) {
         derivedStateOf {
             episodes.fastAny { it.selected }
         }
@@ -910,7 +913,10 @@ fun AnimeScreenLargeImpl(
     // The pictures of the whole series start being made here, not when each row is scrolled to.
     EpisodeFrameWarm(state.anime, listItem, state.showPreviews)
 
-    val isAnySelected by remember {
+    // Keyed on the list: remember with no keys kept the first composition's lambda, which captured
+    // the first episodes list and reads no snapshot state, so the flag froze at false - Back then
+    // popped the page instead of cancelling the selection.
+    val isAnySelected by remember(episodes) {
         derivedStateOf {
             episodes.fastAny { it.selected }
         }
