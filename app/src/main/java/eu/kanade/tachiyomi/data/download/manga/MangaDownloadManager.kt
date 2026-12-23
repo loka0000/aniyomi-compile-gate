@@ -66,6 +66,16 @@ class MangaDownloadManager(
         get() = downloader.queueState
 
     // For use by DownloadService only
+
+    /**
+     * Whether anything in the queue is waiting rather than paused by him.
+     *
+     * The worker asks to be run again while there is, which is what makes the queue pick up by
+     * itself when the connection comes back - the same answer the anime queue gives.
+     */
+    val hasResumableDownloads: Boolean
+        get() = downloader.queueState.value.any { it.status == MangaDownload.State.QUEUE }
+
     fun downloaderStart() = downloader.start()
     fun downloaderStop(reason: String? = null) = downloader.stop(reason)
 
