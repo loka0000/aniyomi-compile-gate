@@ -827,17 +827,31 @@ class PlayerViewModel @JvmOverloads constructor(
                     _subtitleTracks.update { subTracks }
                     _audioTracks.update { audioTracks }
                     // What the engine is really playing is what the sheet ticks, on every list and
-                    // not only on the first: a subtitle that arrives after the item - a file he
-                    // added, one the extension brought - played while the sheet ticked «Off», and an
-                    // earlier tick pointed at whatever row now sat at the old index. The preference
-                    // pick below is not re-run by this; it only reads the engine's own selection.
-                    val selectedSubtitle = engineState.subtitleTracks.indexOfFirst { it.isSelected }
-                    if (selectedSubtitle >= 0) {
-                        _selectedSubtitles.update { _ -> Pair(selectedSubtitle, -1) }
+                    // not only on the first - but a list that changes because a file was added also
+                    // rebuilds the item, and the engine's own default after a rebuild is not a
+                    // choice he made. So the track recorded for this item wins while it is still in
+                    // the list, and the engine's selection is adopted only when nothing is recorded
+                    // for it. «Off» is a choice as well: a subtitle arriving after he turned
+                    // subtitles off must not turn them back on.
+                    val engineSubtitle = engineState.subtitleTracks.indexOfFirst { it.isSelected }
+                    val recordedSubtitle = _selectedSubtitles.value.first
+                    when {
+                        subtitlesOffByUser -> if (engineSubtitle >= 0) engine.selectSubtitleTrack(null)
+                        recordedSubtitle >= 0 && subTracks.any { it.id == recordedSubtitle } ->
+                            if (engineSubtitle != recordedSubtitle) {
+                                engine.selectSubtitleTrack(engineSubtitleTrackIds.getOrNull(recordedSubtitle))
+                            }
+                        engineSubtitle >= 0 -> _selectedSubtitles.update { _ -> Pair(engineSubtitle, -1) }
                     }
-                    val selectedAudio = engineState.audioTracks.indexOfFirst { it.isSelected }
-                    if (selectedAudio >= 0) {
-                        _selectedAudio.update { _ -> selectedAudio }
+                    val engineAudio = engineState.audioTracks.indexOfFirst { it.isSelected }
+                    val recordedAudio = _selectedAudio.value
+                    when {
+                        audioOffByUser -> if (engineAudio >= 0) engine.selectAudioTrack(null)
+                        recordedAudio >= 0 && audioTracks.any { it.id == recordedAudio } ->
+                            if (engineAudio != recordedAudio) {
+                                engine.selectAudioTrack(engineAudioTrackIds.getOrNull(recordedAudio))
+                            }
+                        engineAudio >= 0 -> _selectedAudio.update { _ -> engineAudio }
                     }
                     if (!isLoadingTracks.value) {
                         onFinishLoadingTracks()
