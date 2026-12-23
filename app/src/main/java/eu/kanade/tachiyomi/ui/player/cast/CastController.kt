@@ -690,6 +690,18 @@ object CastController : SessionManagerListener<CastSession> {
         // was left with a bar at 0:00/0:00, a saved cast and nothing playing.
         val answer = CompletableDeferred<CastRefusal?>()
         pendingLoad = answer
+        // The same guard the DLNA half arms, and for the same reason: the receiver answers after
+        // cast() has already returned, so switchInFlight and advancing are both clear while the load
+        // is on its way and a second press resolved the same target and issued a second load at the
+        // same play position - the episode restarted from its resume point, or from 0:00, a second
+        // in. It is cleared when the load's answer arrives, not when cast() returns. A receiver that
+        // never answers would leave next and previous dead, so the wait is the same timeout the
+        // caller of sendToConnected waits with.
+        handoverInFlight = true
+        scope.launch {
+            withTimeoutOrNull(LOAD_ANSWER_TIMEOUT_MS) { answer.await() }
+            handoverInFlight = false
+        }
         client.load(
             mediaInfo,
             MediaLoadOptions.Builder()
