@@ -108,6 +108,13 @@ class MangaDownloadManager(
         // Rows first, worker second: leaving the worker out left the rows queued under a stopped
         // worker, so the page still offered «Continue» and pressing it again did nothing.
         downloader.resumeAll()
+        // A queue that is all failures has nothing paused, and start() skips ERROR on purpose - so
+        // the page's own Resume did nothing at all there. When there is nothing of his to lift, it
+        // tries the rows the downloader gave up on instead: one condition, one call, and the retry
+        // path is the one the red icon already uses.
+        if (downloader.queueState.value.none { it.status == MangaDownload.State.PAUSED }) {
+            downloader.retry(downloader.queueState.value)
+        }
         startDownloads()
     }
 
