@@ -1562,6 +1562,15 @@ object CastController : SessionManagerListener<CastSession> {
             }.getOrDefault(false)
         }
         CastStatusHolder.connecting.value = null
+        // The X can end the cast while the set is still loading the episode - this waits seconds,
+        // and stop() has already cleared item, the cast record and the card. Remembering now put all
+        // three back for a cast he ended: a phantom card for a minute and a half, «your cast
+        // stopped, carry on» on the next launch for a cast that was never lost, and a cast button
+        // that answers nothing until a restart. The poll cannot correct it either - it breaks on its
+        // first pass because dlnaSession is null. The refusal path is closed for the same reason:
+        // endDlna's close() nulls the relay, so starting the previous episode on that closed session
+        // makes a relay nobody owns.
+        if (dlnaSession !== session) return false
         if (started) {
             // The record moves before the poll starts, not after. startDlnaPolling runs on
             // Main.immediate and reads item on its first pass, so with the remember after it the
