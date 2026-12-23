@@ -51,12 +51,18 @@ class RefreshAnimeTracks(
             // store keeps the series' number, so the two are only comparable through the offset the
             // update writes with: the service's row first, then the entries in the order he linked
             // them. A row that states no total cannot place them, and then only the total is taken.
-            val extraReads = ExtraTrackLink.get(animeId)
+            val extras = ExtraTrackLink.get(animeId)
+            // Where the rows end now, not where they ended before this refresh: the block above has
+            // just written the total it learned, and a row that states no total used to make the
+            // entries wait for ever while the very refresh that learned it was the one reading the
+            // old snapshot.
+            val rowsAfterRefresh = if (extras.isEmpty()) rows else getTracks.await(animeId)
+            val extraReads = extras
                 .groupBy { it.trackerId }
                 .mapNotNull { (trackerId, ofService) ->
                     val service = trackerManager.get(trackerId)
                     if (service == null || !service.isLoggedIn) return@mapNotNull null
-                    val rowTotal = rows.firstOrNull { it.trackerId == trackerId }?.totalEpisodes
+                    val rowTotal = rowsAfterRefresh.firstOrNull { it.trackerId == trackerId }?.totalEpisodes
                     if (rowTotal != null && rowTotal <= 0L) return@mapNotNull null
                     var offset = rowTotal ?: 0L
                     val reads = ofService.map { entry ->
