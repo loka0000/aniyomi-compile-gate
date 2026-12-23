@@ -211,6 +211,9 @@ class AnimeDownloadQueueScreenModel(
     val isDownloaderRunning = downloadManager.isDownloaderRunning
         .stateIn(screenModelScope, SharingStarted.WhileSubscribed(5000), false)
 
+    /** Whether the store still holds rows, so «Clear queue» can be offered even with nothing shown. */
+    fun hasStoredRows(): Boolean = downloadManager.hasStoredRows
+
     fun getDownloadStatusFlow() = downloadManager.statusFlow()
     fun getDownloadProgressFlow() = downloadManager.progressFlow()
 

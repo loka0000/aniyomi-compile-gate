@@ -79,7 +79,9 @@ fun AnimeDownloadQueueScreen(
         if (showSocialDialog && socialDownloadsEnabled) {
             SocialDownloadDialog(onDismissRequest = { showSocialDialog = false })
         }
-        if (downloadList.isEmpty()) {
+        // The store can hold rows the queue could not resolve this launch: the page said «no downloads»
+        // while the overflow still offered «cancel all».
+        if (downloadList.isEmpty() && !screenModel.hasStoredRows()) {
             EmptyScreen(
                 stringRes = MR.strings.information_no_downloads,
                 modifier = Modifier.padding(contentPadding),

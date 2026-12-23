@@ -303,7 +303,9 @@ data object DownloadsTab : Tab {
         animeScreenModel: AnimeDownloadQueueScreenModel,
         animeDownloadList: List<AnimeDownloadHeaderItem>,
     ) {
-        if (animeDownloadList.isNotEmpty()) {
+        // Offered whenever the store holds rows, not only when the queue shows some: with every row
+        // unresolvable the list is empty and the only whole-file clear was hidden inside this condition.
+        if (animeDownloadList.isNotEmpty() || animeScreenModel.hasStoredRows()) {
             var sortExpanded by remember { mutableStateOf(false) }
             val onDismissRequest = { sortExpanded = false }
             DropdownMenu(
