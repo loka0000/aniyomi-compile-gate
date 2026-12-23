@@ -29,6 +29,7 @@ interface PlayerEngine {
         autoPlay: Boolean = true,
         audioUri: String? = null,
         cacheKey: String? = null,
+        subtitles: List<SubtitleSource> = emptyList(),
     )
 
     /**
@@ -91,3 +92,11 @@ interface PlayerEngine {
 
     enum class ScreenOrientation { FREE, PORTRAIT, LANDSCAPE, REVERSE_LANDSCAPE }
 }
+
+/**
+ * A subtitle the episode brought with it: where the file is, and the name the sheet shows for it.
+ *
+ * The engine is handed these with the picture, the way it is handed the episode's own sound, so a
+ * source that offers subtitles has them on the engine that plays and not only on libmpv.
+ */
+data class SubtitleSource(val uri: String, val label: String)

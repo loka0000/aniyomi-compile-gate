@@ -57,6 +57,9 @@ class MpvPlayerEngine(
         autoPlay: Boolean,
         audioUri: String?,
         cacheKey: String?,
+        // mpv is given these by setupTracks, where they go through sub-add with the file's own
+        // tracks; nothing here needs them.
+        subtitles: List<SubtitleSource>,
     ) {
         if (headers.isNotEmpty()) {
             val fields = headers.entries.joinToString(",") { (key, value) -> "$key: $value" }

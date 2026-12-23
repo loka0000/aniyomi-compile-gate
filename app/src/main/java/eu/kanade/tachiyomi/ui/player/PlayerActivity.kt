@@ -96,6 +96,7 @@ import eu.kanade.tachiyomi.ui.player.engine.PlayerBufferCache
 import eu.kanade.tachiyomi.ui.player.engine.PlayerEngineManager
 import eu.kanade.tachiyomi.ui.player.engine.PlayerEngineType
 import eu.kanade.tachiyomi.ui.player.engine.PlaylistSniffer
+import eu.kanade.tachiyomi.ui.player.engine.SubtitleSource
 import eu.kanade.tachiyomi.ui.player.settings.AdvancedPlayerPreferences
 import eu.kanade.tachiyomi.ui.player.settings.AudioPreferences
 import eu.kanade.tachiyomi.ui.player.settings.GesturePreferences
@@ -1622,6 +1623,16 @@ class PlayerActivity : BaseActivity() {
                         !PlayerBufferCache.hasContent(bufferKey) &&
                         PlaylistSniffer.isPlaylist(media3Uri, media3Headers)
                     if (looksLikePlaylist) media3Engine.markPlaylist(media3Uri)
+                    // The episode's own subtitles, handed over with the picture the way its sound
+                    // stream is. The list says which extension brought each one.
+                    val extensionName = viewModel.currentSource.value?.name
+                    val extensionSubtitles = video.subtitleTracks.map { sub ->
+                        SubtitleSources.note(
+                            sub.lang,
+                            extensionName ?: stringResource(AYMR.strings.subtitle_source_extension),
+                        )
+                        SubtitleSource(uri = sub.url, label = sub.lang)
+                    }
                     launchUI {
                         media3Engine.setMedia(
                             uri = media3Uri,
@@ -1633,6 +1644,7 @@ class PlayerActivity : BaseActivity() {
                             autoPlay = !CastController.isCastingFromPlayer(),
                             audioUri = media3Audio,
                             cacheKey = bufferKey,
+                            subtitles = extensionSubtitles,
                         )
                     }
                 } else {
@@ -1754,6 +1766,15 @@ class PlayerActivity : BaseActivity() {
                     .ifBlank { PlayerBufferCache.serverOf(video.videoUrl) },
                 quality = video.videoTitle.ifBlank { video.resolution?.toString() ?: "?" },
             )
+            // The same subtitles the episode brings with it, as the file path hands over.
+            val torrentExtensionName = viewModel.currentSource.value?.name
+            val torrentSubtitles = video.subtitleTracks.map { sub ->
+                SubtitleSources.note(
+                    sub.lang,
+                    torrentExtensionName ?: stringResource(AYMR.strings.subtitle_source_extension),
+                )
+                SubtitleSource(uri = sub.url, label = sub.lang)
+            }
             launchUI {
                 engine.setMedia(
                     uri = url,
@@ -1762,6 +1783,7 @@ class PlayerActivity : BaseActivity() {
                     autoPlay = !CastController.isCastingFromPlayer(),
                     audioUri = video.audioTracks.firstOrNull()?.url,
                     cacheKey = bufferKey,
+                    subtitles = torrentSubtitles,
                 )
             }
         } else {

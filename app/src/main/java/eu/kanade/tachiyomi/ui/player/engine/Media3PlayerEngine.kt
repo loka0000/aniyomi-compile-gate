@@ -558,6 +558,7 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
         autoPlay: Boolean,
         audioUri: String?,
         cacheKey: String?,
+        subtitles: List<SubtitleSource>,
     ) {
         onPlayerThread {
             // A uri this engine has no reader for would sit in buffering for ever with nothing on
@@ -591,6 +592,23 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
             externalSubtitles.clear()
             externalSubtitles += pendingSubtitles
             pendingSubtitles.clear()
+            // The subtitles the episode brought with it, added the way a hand-picked file is. libmpv
+            // is given these by setupTracks, and this branch had nothing for them: on the default
+            // engine an episode whose source offers subtitles played with none, and the sheet listed
+            // only «Off». No DEFAULT flag on these - which one is drawn is the preferred-language
+            // pick's decision, not the extension's.
+            subtitles.forEach { subtitle ->
+                if (externalSubtitles.none { it.uri.toString() == subtitle.uri && it.label == subtitle.label }) {
+                    externalSubtitles += MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.uri))
+                        .setMimeType(
+                            SubtitleMime.of(subtitle.label)
+                                ?: SubtitleMime.of(subtitle.uri.substringBefore('?').substringBefore('#'))
+                                ?: MimeTypes.APPLICATION_SUBRIP,
+                        )
+                        .setLabel(subtitle.label)
+                        .build()
+                }
+            }
             // The last episode's lines are not this one's: with a delay set, the overlay drew them
             // over the first seconds of the new episode.
             cueHistory.clear()
