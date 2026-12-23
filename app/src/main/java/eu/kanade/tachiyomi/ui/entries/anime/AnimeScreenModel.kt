@@ -1087,7 +1087,11 @@ class AnimeScreenModel(
         // excluded-category filters the deletion itself applies. Answering «every candidate» here
         // counted bookmarked videos that the deletion keeps, so the dialog named a file that was
         // still on the phone.
-        return downloadManager.episodesThatWouldBeDeleted(candidates, series)
+        // Marking seen is about to write seen = true, and the deletion is handed that state
+        // (SetSeenStatus copies it). The count has to be handed the same, or an excluded category
+        // counts files the deletion then keeps and the dialog promises a deletion that cannot happen.
+        val filtered = if (thenMarkSeen) candidates.map { it.copy(seen = true) } else candidates
+        return downloadManager.episodesThatWouldBeDeleted(filtered, series)
     }
 
     /** Runs the deletion the confirmation was asked for. */
