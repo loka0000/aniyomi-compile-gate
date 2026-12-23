@@ -1108,6 +1108,9 @@ class PlayerViewModel @JvmOverloads constructor(
             updateChapters(emptyList())
             return
         }
+        // The item the read was started for: the container read outlives the item when he changes
+        // episode while it runs, and its answer used to be merged into whatever was playing by then.
+        val loadToken = itemLoadToken
         viewModelScope.launch(Dispatchers.IO) {
             // The item's own headers: a container that only answers with its Referer or its cookie
             // gave no chapters at all here, and on Media3 this is the only chapter source when the
@@ -1128,6 +1131,7 @@ class PlayerViewModel @JvmOverloads constructor(
             // being read, and replacing the list here dropped the opening and ending marks it had
             // just added, which is why the skip button came and went on Media3. A start time that
             // is already there wins, so a typed chapter is not overwritten by a plain container one.
+            if (loadToken != itemLoadToken) return@launch
             updateChapters(
                 (chapters.value + fromContainer)
                     .distinctBy { it.start }
