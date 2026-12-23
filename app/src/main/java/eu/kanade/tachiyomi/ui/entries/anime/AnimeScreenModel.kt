@@ -1168,16 +1168,21 @@ class AnimeScreenModel(
             return
         }
 
+        // The series these episodes belong to, not the page's: a season card's episodes are the
+        // season's, and reporting the season's own episode numbers against the parent's track
+        // offered to set the parent's progress to a number that is not its own.
+        val seriesId = episodes.firstOrNull()?.animeId ?: animeId
+
         refreshTrackers()
 
-        val tracks = getTracks.await(animeId)
+        val tracks = getTracks.await(seriesId)
         val maxEpisodeNumber = episodes.maxOf { it.episodeNumber }
         val shouldPromptTrackingUpdate = tracks.any { track -> maxEpisodeNumber > track.lastEpisodeSeen }
 
         if (!shouldPromptTrackingUpdate) return
 
         if (autoTrackState == AutoTrackState.ALWAYS) {
-            trackEpisode.await(context, animeId, maxEpisodeNumber)
+            trackEpisode.await(context, seriesId, maxEpisodeNumber)
             withUIContext {
                 context.toast(
                     context.stringResource(AYMR.strings.trackers_updated_summary_anime, maxEpisodeNumber.toInt()),
@@ -1194,7 +1199,7 @@ class AnimeScreenModel(
         )
 
         if (result == SnackbarResult.ActionPerformed) {
-            trackEpisode.await(context, animeId, maxEpisodeNumber)
+            trackEpisode.await(context, seriesId, maxEpisodeNumber)
         }
     }
 
