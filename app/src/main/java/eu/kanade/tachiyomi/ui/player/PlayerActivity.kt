@@ -436,9 +436,13 @@ class PlayerActivity : BaseActivity() {
 
             viewModel.updateIsLoadingHosters(false)
 
+            // Only after a successful init. A failed one leaves the source unset, and the `!!` here
+            // threw inside this coroutine - a crash on the way out instead of the error dialog above
+            // being the answer.
+            val source = viewModel.currentSource.value ?: return@launchNonCancellable
             lifecycleScope.launch {
                 viewModel.loadHosters(
-                    source = viewModel.currentSource.value!!,
+                    source = source,
                     hosterList = initResult.first.hosterList ?: emptyList(),
                     hosterIndex = initResult.first.videoIndex.first,
                     videoIndex = initResult.first.videoIndex.second,
