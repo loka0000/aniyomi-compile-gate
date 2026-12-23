@@ -428,6 +428,9 @@ class PlayerViewModel @JvmOverloads constructor(
                 } else {
                     _pos.update { positionSeconds }
                 }
+                // From here the position is this episode's: the engine reports for the media it has
+                // open, and the previous episode's numbers are gone with its media.
+                _posEpisodeId.update { currentEpisode.value?.id }
                 _paused.update { !engineState.isPlaying }
                 // The loading circle was driven only by libmpv's own events, which never fire here,
                 // so it stayed on screen for the whole episode. The engine knows when it is
@@ -595,6 +598,16 @@ class PlayerViewModel @JvmOverloads constructor(
 
     private val _pos = MutableStateFlow(0f)
     val pos = _pos.asStateFlow()
+
+    /**
+     * The episode the engine's own position belongs to, or null when nothing has been reported
+     * since the episode changed. The position cannot be cleared on an episode change because the
+     * bar draws it, and loadVideo clears the loading flag as soon as it has queued the video - so
+     * between the two the position still holds the previous episode's second, and only this says
+     * whose it is.
+     */
+    private val _posEpisodeId = MutableStateFlow<Long?>(null)
+    val posEpisodeId = _posEpisodeId.asStateFlow()
 
     private val _seekPosition = MutableStateFlow(0f)
     val seekPosition = _seekPosition.asStateFlow()
@@ -1704,6 +1717,7 @@ class PlayerViewModel @JvmOverloads constructor(
         if (positionMs < 0L) return
         if (durationMs > 0L) duration.update { durationMs / 1000f }
         _pos.update { positionMs / 1000f }
+        _posEpisodeId.update { currentEpisode.value?.id }
         // The download ahead follows the TV the same way it follows the phone: the phone's copy is
         // paused while it casts, so the second it used to hang off never came.
         afterTheSecond(positionMs, durationMs, completed = false)
@@ -2775,6 +2789,7 @@ class PlayerViewModel @JvmOverloads constructor(
                 val source = sourceManager.getOrStub(anime.source)
 
                 _currentEpisode.update { _ -> episode }
+                _posEpisodeId.update { null }
                 _currentSource.update { _ -> source }
 
                 updateEpisode(episode)
@@ -3484,6 +3499,7 @@ class PlayerViewModel @JvmOverloads constructor(
         val chosenEpisode = currentPlaylist.value.firstOrNull { ep -> ep.id == episodeId } ?: return null
 
         _currentEpisode.update { _ -> chosenEpisode }
+        _posEpisodeId.update { null }
         updateEpisode(chosenEpisode)
 
         return withIOContext {

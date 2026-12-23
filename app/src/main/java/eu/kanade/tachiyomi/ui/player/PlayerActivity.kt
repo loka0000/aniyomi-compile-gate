@@ -158,6 +158,14 @@ class PlayerActivity : BaseActivity() {
             val episode = viewModel.currentEpisode.value?.toDomainEpisode() ?: return null
             // A downloaded episode is cast from the file on this phone, so it is not filtered out.
             val video = viewModel.currentVideo.value ?: return null
+            // The player's own position and length are this episode's only once the engine has
+            // reported for it. loadVideo clears the loading flag right after it queues the video,
+            // and until the new media reports, pos and duration still hold the previous episode's
+            // numbers - so a cast made in that gap, which is exactly what the onNothingToCast retry
+            // does when the video arrives, sent the previous episode's second again. The episode's
+            // saved resume point is used until the engine speaks for this one.
+            val posIsThisEpisode = !viewModel.isLoadingEpisode.value &&
+                viewModel.posEpisodeId.value == episode.id
             return CastItem(
                 animeId = anime.id,
                 animeTitle = anime.title,
@@ -179,18 +187,18 @@ class PlayerActivity : BaseActivity() {
                 // to the engine as it stands. Multiplying it here made a 12:30 resume 208 hours - the
                 // set either faulted the seek and started at 0:00, or clamped to the end, where the
                 // episode finished at once and was marked watched and skipped.
-                positionMs = if (viewModel.isLoadingEpisode.value) {
-                    episode.lastSecondSeen
-                } else {
+                positionMs = if (posIsThisEpisode) {
                     (viewModel.pos.value * 1000L).toLong()
+                } else {
+                    episode.lastSecondSeen
                 },
                 // What the player knows the episode to be, so the bar and the end of the episode
                 // have a length even when the TV is given a stream that carries none. Zero while the
                 // episode is loading: no length is better than the last episode's.
-                durationMs = if (viewModel.isLoadingEpisode.value) {
-                    0L
-                } else {
+                durationMs = if (posIsThisEpisode) {
                     (viewModel.duration.value * 1000L).toLong()
+                } else {
+                    0L
                 },
             )
         }
