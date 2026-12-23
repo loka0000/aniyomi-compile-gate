@@ -138,7 +138,9 @@ class MangaDownloader(
     var isPaused: Boolean = false
 
     init {
-        launchNow {
+        // Off the main thread: the restore does two blocking database reads per row, and a few hundred
+        // queued chapters froze the cold start on a slow device. The anime side already restores on IO.
+        scope.launch(Dispatchers.IO) {
             val chapters = async { store.restore() }
             addAllToQueue(chapters.await())
             // A queue that survives a restart and then does not carry on reads as broken. The worker
