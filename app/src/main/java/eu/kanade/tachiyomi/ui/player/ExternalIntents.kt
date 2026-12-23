@@ -335,13 +335,17 @@ class ExternalIntents {
             val headers = video.headers ?: (source as? AnimeHttpSource)?.headers
             if (headers != null) {
                 var headersArray = arrayOf<String>()
+                val fields = mutableListOf<String>()
                 for (header in headers) {
                     headersArray += arrayOf(header.first, header.second)
+                    fields += "${header.first}: ${header.second.replace(",", "\\,")}"
                 }
                 putExtra("headers", headersArray)
-                // No drop: the array is key, value, key, value, so dropping two threw away the first
-                // header - and a Referer-only set became an empty string.
-                val headersString = headersArray.joinToString(": ")
+                // mpv's http-header-fields is a comma-separated list of "name: value" fields, which
+                // is the shape this app already gives its own engine in MpvPlayerEngine.setMedia and
+                // the way PlayerActivity's own mpv setup escapes a comma inside a value. Joining the
+                // flat key,value array with ": " collapsed every pair into one malformed field.
+                val headersString = fields.joinToString(",")
                 if (!isSupportedPlayer) putExtra("http-header-fields", headersString)
             }
         }
