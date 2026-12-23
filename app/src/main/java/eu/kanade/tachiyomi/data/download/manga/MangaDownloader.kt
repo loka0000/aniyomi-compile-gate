@@ -141,6 +141,14 @@ class MangaDownloader(
         launchNow {
             val chapters = async { store.restore() }
             addAllToQueue(chapters.await())
+            // A queue that survives a restart and then does not carry on reads as broken. The worker
+            // is what runs it, and it checks the wifi-only rule and the schedule gate itself - so all
+            // this has to do is ask.
+            val runnable = queueState.value.any {
+                it.status == MangaDownload.State.QUEUE ||
+                    (it.status == MangaDownload.State.PAUSED && !it.pausedByUser)
+            }
+            if (runnable) MangaDownloadJob.start(context)
         }
     }
 
