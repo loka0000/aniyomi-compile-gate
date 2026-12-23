@@ -906,13 +906,12 @@ class MangaDownloader(
         removeFromQueueIf { it.manga.id == manga.id }
     }
 
-    private fun internalClearQueue(kept: List<MangaDownload>) {
+    private fun internalClearQueue(removed: List<MangaDownload>) {
         _queueState.update { current ->
-            // Worked out here, inside the write, against the queue as it stands: computing it before
-            // pause() and before the update left a chapter queued in that window dropped from memory
-            // and never rewritten.
-            val keptIds = kept.mapTo(mutableSetOf()) { it.chapter.id }
-            val leaving = current.filterNot { it.chapter.id in keptIds }
+            // The caller names what it dropped, worked out from the snapshot it built its list from. It
+            // is not inferred from this live queue: a row that arrived after that snapshot - the
+            // restore, queueChapters on IO, another screen - is not leaving, and inferring it deleted
+            // the row from the file for good.
             current.forEach { download ->
                 if (download.status == MangaDownload.State.DOWNLOADING ||
                     download.status == MangaDownload.State.QUEUE
@@ -920,7 +919,7 @@ class MangaDownloader(
                     download.status = MangaDownload.State.NOT_DOWNLOADED
                 }
             }
-            store.removeAll(leaving)
+            store.removeAll(removed)
             emptyList()
         }
     }
@@ -942,8 +941,11 @@ class MangaDownloader(
             return
         }
 
+        // Taken before pause(), and it is the snapshot the caller's list is compared against.
+        val before = queueState.value
+        val removed = before.filter { old -> downloads.none { it.chapter.id == old.chapter.id } }
         pause()
-        internalClearQueue(downloads)
+        internalClearQueue(removed)
         addAllToQueue(downloads)
 
         if (wasRunning) {
