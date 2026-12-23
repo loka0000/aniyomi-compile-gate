@@ -1,0 +1,1956 @@
+package eu.kanade.tachiyomi.data.anime
+
+import eu.kanade.tachiyomi.data.track.seasonInTitle
+import eu.kanade.tachiyomi.network.NetworkHelper
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import logcat.LogPriority
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.track.anime.model.AnimeTrack
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/**
+ * The seasons and the parts of a series as the trackers that know them describe them.
+ *
+ * A series is not one block of episodes: it is seasons, and a season is often more than one part -
+ * two cours that aired apart, each with its own episode count, its own start and, while it is
+ * running, its own next episode. AniList and MyAnimeList carry that shape as separate entries tied
+ * to each other by sequels and precursors, and this reads it from there.
+ *
+ * The parts are read from the tracker the series is already tracked on. A series that is only
+ * linked on TMDB is looked up by its own name on AniList, which is the same search the tracking
+ * screen uses, and TMDB stays the source for anything neither of them has.
+ *
+ * Nothing here is written to the database, and nothing here is a guess: a part is a part because a
+ * tracker says it is, and a series with nothing to say leaves the strip exactly as it was.
+ */
+object AnimeParts {
+
+    private const val ANILIST_URL = "https://graphql.anilist.co"
+    private const val SHIKIMORI_URL = "https://shikimori.one/api"
+    private const val KITSU_URL = "https://kitsu.io/api/edge"
+    private const val BANGUMI_URL = "https://api.bgm.tv/v0"
+    private const val SIMKL_URL = "https://api.simkl.com"
+    private const val TMDB_URL = "https://api.themoviedb.org/3"
+
+    /** Shikimori answers with a path; the poster itself lives on the same host. */
+    private const val SHIKIMORI_IMAGE = "https://shikimori.one"
+
+    /** Simkl answers with the poster's id alone, and the file sits under this prefix. */
+    private const val SIMKL_POSTERS = "https://simkl.in/posters/"
+
+    /** Simkl answers to the client the app already ships with, the same one its own tracker uses. */
+    private val simklKey: String get() = eu.kanade.tachiyomi.data.track.simkl.SimklApi.CLIENT_ID
+
+    /** How long one answer is kept: a running part changes its next episode, not its shape. */
+    private const val KEEP_MS = 6 * 60 * 60 * 1000L
+
+    /** The most entries one chain is followed through, so a long series cannot become a loop. */
+    private const val MAX_ENTRIES = 24
+
+    /** How long one answer waits for AniList before it is dropped: the screen never waits on it. */
+    private const val TIMEOUT_SECONDS = 8L
+
+    /** How long every linked service is given together before the block is whatever arrived. */
+    private const val ANSWERS_DEADLINE_MS = 20_000L
+
+    /** How many neighbours of the series are read at once: a burst is throttled, a queue is slow. */
+    private const val NEIGHBOURS_AT_ONCE = 3
+
+    /** The most series kept at once: a season's shape does not change, and a session visits few. */
+    private const val MAX_SERIES = 50
+
+    enum class State { FINISHED, AIRING, NOT_YET, UNKNOWN }
+
+    /** One part of a series: a cour, or a whole season that was not split. */
+    data class Part(
+        val title: String,
+        val episodes: Int?,
+        val state: State,
+        /** The day the part starts, as yyyy-mm-dd, or null when the tracker gives no date. */
+        val startDate: String?,
+        /** The next episode that has not aired yet, and the day it lands. */
+        val nextEpisode: Int?,
+        val nextAirDate: String?,
+        /** What makes two parts belong to one season: the tracker's own season and year. */
+        val seasonKey: String,
+        /**
+         * The catalogue's own id for the entry this part came from, so the guide can tell which line of a
+         * chain is the one he ticked without going by the title - MAL spells the same entry in romaji on
+         * the entry and in English in the search row, so a title comparison never matched there.
+         */
+        val remoteId: Long? = null,
+        /** What it is: a part of the series, a film, an OVA, a special or an ONA. */
+        val kind: String = "part",
+        /**
+         * Which part of its season this is, when the catalogue says so: «Part 2» is two whether or
+         * not the part before it is known. Null when the title does not name a part, and then the
+         * line numbers the parts by the order they come in.
+         */
+        val partNumber: Int? = null,
+        /**
+         * How many episodes of this part have aired, when the catalogue dated them one by one.
+         *
+         * A season that was aired as two cours has no other way to say it: the second cour's episode
+         * numbers run on from the first one's, so a count worked out from the next episode would be
+         * the number of the whole season rather than of the cour.
+         */
+        val aired: Int? = null,
+    )
+
+    /**
+     * What the trackers said: the seasons, and whether the series was found by its name rather than
+     * from a link - a name search can land on a series that is not the one on screen.
+     */
+    data class Answer(
+        val seasons: List<Season>,
+        val approximate: Boolean = false,
+        /**
+         * True when some entry behind this answer could not be read.
+         *
+         * A chain cut by failed reads looks exactly like a short series, and the difference matters:
+         * it is not kept in the six hour cache and not written to the guide, because a later tap
+         * with the catalogue answering would then never be asked.
+         */
+        val partial: Boolean = false,
+    )
+
+    /** A season: one or more parts, in the order they aired. */
+    data class Season(val number: Int, val parts: List<Part>) {
+        val episodes: Int? get() = parts.mapNotNull { it.episodes }.takeIf { it.isNotEmpty() }?.sum()
+    }
+
+    private data class Cached(val at: Long, val answer: Answer)
+
+    private val cache = object : LinkedHashMap<String, Cached>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Cached>): Boolean =
+            size > MAX_SERIES
+    }
+
+    /** A linked service, and the entry it holds for the series. */
+    data class Linked(val source: String, val remoteId: Long)
+
+    /**
+     * Every catalogue the guide asks, in the order its blocks are drawn.
+     *
+     * All seven, every time: each is searched on its own public catalogue, so a service he is not
+     * signed into answers just the same. TMDB is here too and is the one that needs a key before it
+     * can be asked - the guide says so instead of leaving it out.
+     */
+    val GUIDE_SERVICES = listOf("mal", "anilist", "kitsu", "shikimori", "bangumi", "simkl", "tmdb")
+
+    /**
+     * The guide's own name for a tracker, or null for a service with no catalogue to read.
+     *
+     * One place for this map: the tracking sheet, the series page and the strip each carried their
+     * own copy of the tracker ids, and a service added to one of them was missing from the others.
+     */
+    fun keyOf(trackerId: Long): String? = when (trackerId) {
+        1L -> "mal"
+        2L -> "anilist"
+        3L -> "kitsu"
+        4L -> "shikimori"
+        5L -> "bangumi"
+        101L -> "simkl"
+        else -> null
+    }
+
+    /** Every service linked to this series that can answer with its parts, and its own entry. */
+    fun linked(tracks: List<AnimeTrack>): List<Linked> = tracks
+        .mapNotNull { track ->
+            val source = keyOf(track.trackerId) ?: return@mapNotNull null
+            track.remoteId.takeIf { it > 0L }?.let { Linked(source, it) }
+        }
+        .distinctBy { it.source }
+
+    /**
+     * Every linked service asked at once, and the fullest answer so far handed to [onAnswer] the
+     * moment it lands.
+     *
+     * It used to be one service after another, each with its own eight second timeout: six linked
+     * services could hold the block blank for a minute while the first one hung. One deadline now
+     * covers the whole read, the first answer that arrives is drawn, and a fuller one replaces it -
+     * a slow or dead service costs the screen nothing.
+     */
+    suspend fun answers(
+        tracks: List<AnimeTrack>,
+        title: String,
+        deadlineMs: Long = ANSWERS_DEADLINE_MS,
+        onAnswer: (suspend (Answer) -> Unit)? = null,
+    ): Answer {
+        val services = linked(tracks)
+        // A series linked nowhere is looked up by its own name, which is the same guess the strip
+        // has always made: there is nothing to run beside it.
+        if (services.isEmpty()) {
+            // The same deadline the linked services get below. This path had none at all, and the
+            // chain AniList is walked through reads its neighbours one request at a time, so an
+            // untracked series' strip could hang on it with nothing bounding the wait.
+            // A read that never came back is not a series with no parts: marked, so the strip says
+            // so and the retry fires.
+            val only = withTimeoutOrNull(deadlineMs) { seasons("anilist", null, title) }
+                ?: Answer(emptyList(), partial = true)
+            onAnswer?.invoke(only)
+            return only
+        }
+        val deadline = System.currentTimeMillis() + deadlineMs
+        var best = Answer(emptyList())
+        // Whether the caller has been told anything yet: the tail below can reach the same answer
+        // the watcher already delivered, and saying it twice breaks the one-call-per-change rule.
+        var delivered = false
+        // How many services were asked and answered nothing: counted here, because a wholly failed
+        // read is indistinguishable from a series no catalogue knows.
+        val missed = java.util.concurrent.atomic.AtomicInteger()
+        coroutineScope {
+            val inbox = Channel<Answer>(Channel.UNLIMITED)
+            val jobs = services.map { service ->
+                launch {
+                    val left = deadline - System.currentTimeMillis()
+                    val answer = if (left > 0L) {
+                        withTimeoutOrNull(left) { seasons(service.source, service.remoteId, title) }
+                    } else {
+                        null
+                    }
+                    if (answer == null) missed.incrementAndGet() else inbox.send(answer)
+                }
+            }
+            val watcher = launch {
+                for (answer in inbox) {
+                    if (saysMore(answer, best)) {
+                        best = answer
+                        delivered = true
+                        onAnswer?.invoke(answer)
+                    }
+                }
+            }
+            jobs.forEach { it.join() }
+            inbox.close()
+            watcher.join()
+        }
+        // Nothing at all came back and something was asked: that is a cut read, not an empty series.
+        if (best.seasons.isEmpty() && missed.get() > 0) {
+            best = Answer(emptyList(), partial = true)
+            // Said out loud, the same way the single-service path says it: the caller keeps its own
+            // copy of the answer, and without this it stayed on the initial empty one - no note, and
+            // no retry, which is the case this flag exists for. Once only: an answer the watcher
+            // already delivered is the caller's.
+            if (!delivered) onAnswer?.invoke(best)
+        }
+        return best
+    }
+
+    /** Whether [candidate] knows more of the series than [current]: more parts with a count. */
+    private fun saysMore(candidate: Answer, current: Answer): Boolean {
+        // The first answer with any shape at all is drawn, even when every count in it is a blank:
+        // a line with an ellipsis is still a line, and waiting for a fuller one left the block
+        // empty beside a service that had already answered.
+        // A partial answer with no seasons is still news: it says the read was cut. Returning only
+        // «has seasons» dropped that flag on the floor, so the parts block vanished with no marker
+        // and no retry - the marker needs lines and the retry needs partial.
+        if (current.seasons.isEmpty()) return candidate.seasons.isNotEmpty() || candidate.partial
+        fun parts(answer: Answer) = answer.seasons.sumOf { season -> season.parts.size }
+        fun counted(answer: Answer) = answer.seasons.sumOf { season -> season.parts.count { it.episodes != null } }
+        // How much the answer says is the number of parts, not the number of parts that happen to
+        // carry a count: counting only those let a short answer that counted every one of its parts
+        // beat a longer chain with a single uncounted part in it.
+        return if (parts(candidate) != parts(current)) {
+            parts(candidate) > parts(current)
+        } else {
+            counted(candidate) > counted(current)
+        }
+    }
+
+    /**
+     * The seasons of this series from [source], or an empty list when there is nothing to say.
+     *
+     * [source] is "anilist" or "mal" and [remoteId] is the entry on it; a null [remoteId] means the
+     * series is not tracked there and is looked up by [title] instead.
+     */
+    suspend fun seasons(
+        source: String,
+        remoteId: Long?,
+        title: String,
+        refresh: Boolean = false,
+    ): Answer = readAnswer(source, remoteId, title, refresh, failureAsNull = false) ?: Answer(emptyList())
+
+    /**
+     * The same read, with a failure left standing as a failure.
+     *
+     * Null means the catalogue could not be read at all; an answer with no seasons in it means it was
+     * read and had nothing to say. A screen being drawn can treat the two alike, and the guide's
+     * confirm cannot: it writes what it read, so it has to know which one it is holding before it
+     * decides that an entry has nothing left.
+     */
+    suspend fun seasonsOrNull(
+        source: String,
+        remoteId: Long?,
+        title: String,
+        refresh: Boolean = false,
+    ): Answer? = readAnswer(source, remoteId, title, refresh, failureAsNull = true)
+
+    private suspend fun readAnswer(
+        source: String,
+        remoteId: Long?,
+        title: String,
+        refresh: Boolean,
+        failureAsNull: Boolean,
+    ): Answer? {
+        val key = "$source|${remoteId ?: title.lowercase().trim()}"
+        // A cached answer is good enough for a screen being drawn, and not good enough for a line he
+        // just picked: that one is read fresh, so what is stored is what the catalogue says now.
+        if (!refresh) {
+            synchronized(cache) {
+                cache[key]?.let { if (System.currentTimeMillis() - it.at < KEEP_MS) return it.answer }
+            }
+        }
+        // Every entry that could not be read lands here: the answer is still an answer, but a
+        // truncated one, and it must not be cached or written down as if the catalogue had said so.
+        val failures = mutableListOf<String>()
+        val read = runCatching {
+            when (source) {
+                "anilist" -> anilistSeasons(remoteId, title, failures)
+                "mal" -> malSeasons(remoteId, title, failures)
+                "shikimori" -> shikimoriSeasons(remoteId, title, failures)
+                "kitsu" -> kitsuSeasons(remoteId, title, failures)
+                "bangumi" -> bangumiSeasons(remoteId, title, failures)
+                "simkl" -> simklSeasons(remoteId, title, failures)
+                "tmdb" -> tmdbSeasons(remoteId, title, failures)
+                else -> emptyList()
+            }
+        }.onFailure { logcat(LogPriority.DEBUG, it) { "parts: nothing from $source" } }
+        if (read.isFailure && failureAsNull) return null
+        val seasons = read.getOrDefault(emptyList())
+        // A series that is not linked anywhere is looked up by its name, and a name is a guess.
+        val answer = Answer(
+            seasons = seasons,
+            approximate = remoteId == null && seasons.isNotEmpty(),
+            // A read that threw is as cut as a read whose entries failed one by one: with
+            // failureAsNull = false the caller gets an empty answer either way, and without this
+            // the whole read was reported as a complete «nothing».
+            partial = failures.isNotEmpty() || read.isFailure,
+        )
+        // Only an answer worth having is kept. An empty one used to be kept as well, and then a
+        // single slow or throttled lookup answered «nothing» for the next six hours: the guide
+        // looked broken because every tap returned the same empty answer without asking again.
+        if (seasons.isNotEmpty() && failures.isEmpty()) {
+            synchronized(cache) { cache[key] = Cached(System.currentTimeMillis(), answer) }
+        }
+        return answer
+    }
+
+    /** One entry a tracker offers for a name: what the guide lists before a series is chosen. */
+    data class Candidate(
+        val id: Long,
+        val title: String,
+        val episodes: Int?,
+        val year: String?,
+        /** The poster drawn beside the title, or null when the service gives none. */
+        val cover: String? = null,
+        /** What the entry is in the service's own words - TV, movie, OVA - or null when it says nothing. */
+        val type: String? = null,
+        /**
+         * What has aired of it, and the day its next episode lands, when the search answer carries them.
+         *
+         * Filled from the same response the search already paid for, so a row can say what it holds
+         * without a second request per row: a ten row search stays one request per service.
+         */
+        val aired: Int? = null,
+        val nextAirDate: String? = null,
+    )
+
+    /**
+     * The entries [source] offers for [query], for the guide he opens from the tracking sheet.
+     *
+     * Every tracker is searched on its own public catalogue, so a service he has not linked still
+     * answers with its parts and its dates; only what the app itself has watched stays out of it.
+     */
+    suspend fun search(source: String, query: String): List<Candidate> {
+        if (query.isBlank()) return emptyList()
+        // A failure is thrown, not swallowed: the guide has to tell a service that could not be
+        // reached apart from one that answered with nothing, and the two used to look the same.
+        return when (source) {
+            "anilist" -> anilistCandidates(query)
+            "mal" -> malCandidates(query)
+            "shikimori" -> shikimoriCandidates(query)
+            "kitsu" -> kitsuCandidates(query)
+            "bangumi" -> bangumiCandidates(query)
+            "simkl" -> simklCandidates(query)
+            "tmdb" -> tmdbCandidates(query)
+            else -> emptyList()
+        }
+    }
+
+    private suspend fun anilistCandidates(query: String): List<Candidate> {
+        val body = JSONObject()
+            .put(
+                "query",
+                "query(\$q: String) { Page(perPage: 10) { media(search: \$q, type: ANIME) " +
+                    "{ id episodes format status nextAiringEpisode { episode airingAt } " +
+                    "coverImage { medium } startDate { year } title { romaji english } } } }",
+            )
+            .put("variables", JSONObject().put("q", query))
+            .toString()
+        val media = post(body)?.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media")
+            ?: return emptyList()
+        return (0 until media.length()).mapNotNull { index ->
+            val item = media.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optLong("id")
+            if (id <= 0L) return@mapNotNull null
+            val titles = item.optJSONObject("title")
+            Candidate(
+                id = id,
+                title = titles?.optString("english").orEmpty().ifBlank { titles?.optString("romaji").orEmpty() },
+                episodes = item.optInt("episodes").takeIf { it > 0 },
+                year = item.optJSONObject("startDate")?.optInt("year")?.takeIf { it > 0 }?.toString(),
+                cover = item.optJSONObject("coverImage")?.optString("medium")?.takeIf { it.isNotBlank() },
+                type = item.optString("format").takeIf { it.isNotBlank() },
+                aired = when (item.optString("status")) {
+                    "RELEASING" -> item.optJSONObject("nextAiringEpisode")
+                        ?.optInt("episode")?.takeIf { it > 1 }?.minus(1)
+                    "NOT_YET_RELEASED" -> 0
+                    "FINISHED" -> item.optInt("episodes").takeIf { it > 0 }
+                    else -> null
+                },
+                nextAirDate = item.optJSONObject("nextAiringEpisode")?.optLong("airingAt")
+                    ?.takeIf { it > 0L }
+                    ?.let {
+                        java.time.Instant.ofEpochSecond(it)
+                            .atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+                    },
+            )
+        }
+    }
+
+    private suspend fun malCandidates(query: String): List<Candidate> {
+        val url = "https://api.jikan.moe/v4/anime?q=" +
+            java.net.URLEncoder.encode(query, "UTF-8") +
+            "&limit=10&sfw"
+        val data = getObject(url)?.optJSONArray("data") ?: return emptyList()
+        return (0 until data.length()).mapNotNull { index ->
+            val item = data.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optLong("mal_id")
+            if (id <= 0L) return@mapNotNull null
+            Candidate(
+                id = id,
+                title = item.optString("title_english").ifBlank { item.optString("title") },
+                episodes = item.optInt("episodes").takeIf { it > 0 },
+                year = item.optInt("year").takeIf { it > 0 }?.toString(),
+                cover = item.optJSONObject("images")?.let { images ->
+                    images.optJSONObject("jpg")?.optString("image_url")
+                        ?: images.optJSONObject("webp")?.optString("image_url")
+                }?.takeIf { it.isNotBlank() },
+                type = item.optString("type").takeIf { it.isNotBlank() },
+            )
+        }
+    }
+
+    private suspend fun shikimoriCandidates(query: String): List<Candidate> {
+        val url = "$SHIKIMORI_URL/animes?search=" + java.net.URLEncoder.encode(query, "UTF-8") + "&limit=10"
+        val json = getJson(url) ?: return emptyList()
+        return (0 until json.length()).mapNotNull { index ->
+            val item = json.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optLong("id")
+            if (id <= 0L) return@mapNotNull null
+            Candidate(
+                id = id,
+                title = item.optString("name").ifBlank { item.optString("russian") },
+                episodes = item.optInt("episodes").takeIf { it > 0 },
+                year = item.optString("aired_on").takeIf { it.isNotBlank() }?.take(4),
+                cover = item.optJSONObject("image")?.optString("preview")
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { if (it.startsWith("http")) it else "$SHIKIMORI_IMAGE$it" },
+                type = item.optString("kind").takeIf { it.isNotBlank() },
+                aired = item.optInt("episodes_aired").takeIf { it > 0 },
+                nextAirDate = item.optString("next_episode_at")
+                    .takeIf { it.isNotBlank() }
+                    ?.let {
+                        runCatching {
+                            java.time.OffsetDateTime.parse(it)
+                                .atZoneSameInstant(java.time.ZoneId.systemDefault())
+                                .toLocalDate().toString()
+                        }.getOrNull()
+                    },
+            )
+        }
+    }
+
+    private suspend fun kitsuCandidates(query: String): List<Candidate> {
+        val url = "$KITSU_URL/anime?filter[text]=" + java.net.URLEncoder.encode(query, "UTF-8") + "&page[limit]=10"
+        val data = getObject(url)?.optJSONArray("data") ?: return emptyList()
+        return (0 until data.length()).mapNotNull { index ->
+            val item = data.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optLong("id")
+            if (id <= 0L) return@mapNotNull null
+            val attributes = item.optJSONObject("attributes") ?: return@mapNotNull null
+            Candidate(
+                id = id,
+                title = attributes.optString("canonicalTitle"),
+                episodes = attributes.optInt("episodeCount").takeIf { it > 0 },
+                year = attributes.optString("startDate").takeIf { it.isNotBlank() }?.take(4),
+                cover = attributes.optJSONObject("posterImage")?.optString("small")
+                    ?.takeIf { it.isNotBlank() },
+                type = attributes.optString("subtype").takeIf { it.isNotBlank() },
+            )
+        }
+    }
+
+    private suspend fun bangumiCandidates(query: String): List<Candidate> {
+        val body = JSONObject()
+            .put("keyword", query)
+            .put("filter", JSONObject().put("type", org.json.JSONArray().put(2)))
+            .toString()
+        val data = postObject("$BANGUMI_URL/search/subjects", body)?.optJSONArray("data") ?: return emptyList()
+        return (0 until data.length()).mapNotNull { index ->
+            val item = data.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optLong("id")
+            if (id <= 0L) return@mapNotNull null
+            Candidate(
+                id = id,
+                title = item.optString("name_cn").ifBlank { item.optString("name") },
+                episodes = item.optInt("eps").takeIf { it > 0 },
+                year = item.optString("date").takeIf { it.isNotBlank() }?.take(4),
+                cover = item.optJSONObject("images")?.optString("common")?.takeIf { it.isNotBlank() },
+                type = item.optString("platform").takeIf { it.isNotBlank() },
+            )
+        }
+    }
+
+    private suspend fun simklCandidates(query: String): List<Candidate> {
+        val url = "$SIMKL_URL/search/anime?q=" +
+            java.net.URLEncoder.encode(query, "UTF-8") +
+            "&client_id=$simklKey"
+        val json = getJson(url) ?: return emptyList()
+        return (0 until json.length()).mapNotNull { index ->
+            val item = json.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optJSONObject("ids")?.optLong("simkl_id") ?: return@mapNotNull null
+            if (id <= 0L) return@mapNotNull null
+            Candidate(
+                id = id,
+                title = item.optString("title_en").ifBlank { item.optString("title") },
+                episodes = null,
+                year = item.optInt("year").takeIf { it > 0 }?.toString(),
+                cover = item.optString("poster").takeIf { it.isNotBlank() }
+                    ?.let { "${SIMKL_POSTERS}$it}_m.webp" },
+                type = item.optString("type").takeIf { it.isNotBlank() },
+            )
+        }
+    }
+
+    /**
+     * A read that only makes the answer better, not the answer itself: a failed one is recorded as
+     * missing and the rest of the answer stands.
+     *
+     * The trackers' extra passes - episode dates, next-airing lookups, a second batch of entries -
+     * used to throw straight out of the tracker and cost the whole service answer, so a failed
+     * AniList enrichment threw away a good MAL one.
+     */
+    private suspend fun <T> enriching(
+        label: String,
+        block: suspend () -> T,
+    ): T? =
+        runCatching { block() }
+            .onFailure { error ->
+                if (error is CancellationException) throw error
+                // Logged, and nothing else: an enrichment that fails costs the extra detail and not
+                // the answer. Recording it as a missing entry made the whole answer «partial», so it
+                // was never cached, every draw re-walked the whole chain, and the guide could never
+                // store that series - all because AniList was down while MAL was fine.
+                logcat(LogPriority.DEBUG, error) { "parts: $label" }
+            }
+            .getOrNull()
+
+    /**
+     * Reads something the answer itself depends on, recording a failure instead of hiding it.
+     *
+     * The counterpart of [enriching] for the reads that are the answer and not the extra detail:
+     * a chain read that failed makes the answer partial, so it is not cached as complete and the
+     * guide cannot write a cut chain over the entry's stored parts.
+     */
+    private suspend fun <T> reading(
+        label: String,
+        failures: MutableList<String>,
+        block: suspend () -> T,
+    ): T? =
+        runCatching { block() }
+            .onFailure { error ->
+                if (error is CancellationException) throw error
+                failures.add(label)
+                logcat(LogPriority.DEBUG, error) { "parts: $label" }
+            }
+            .getOrNull()
+
+    /**
+     * Reads [ids] a few at a time. One after another was the slow path: a long series asked its
+     * neighbours one by one, two requests each, and the block waited on every one of them.
+     */
+    private suspend fun <T> readNeighbours(
+        ids: List<Long>,
+        failures: MutableList<String>,
+        read: suspend (Long) -> T?,
+    ): List<T> =
+        coroutineScope {
+            ids.chunked(NEIGHBOURS_AT_ONCE).flatMap { chunk ->
+                // The ids are kept beside their results: awaitAll keeps the order of the deferreds,
+                // so chunk[index] is the id whose read produced results[index]. Reading the id from
+                // inside the second map was outside the lambda that declared it.
+                val results = chunk.map { id ->
+                    async {
+                        // One entry that answers non-2xx or times out is that entry's problem. An
+                        // async that throws cancels the whole scope, and the caller's runCatching
+                        // then reported the tracker as having no parts at all - so one flaky sequel
+                        // cost every part line of a long series.
+                        runCatching { read(id) }
+                            .onFailure { error ->
+                                // A cancelled read is not a failed entry: it has to stop the walk,
+                                // and swallowing it kept walking a chain nobody is waiting for.
+                                if (error is CancellationException) throw error
+                                logcat(LogPriority.DEBUG, error) { "parts: neighbour $id" }
+                            }
+                    }
+                }.awaitAll()
+                results.mapIndexed { index, result ->
+                    // Collected here, after the chunk is done: the async blocks run together and a
+                    // shared list written from them would need its own lock.
+                    if (result.isFailure) failures.add("${chunk[index]}")
+                    result.getOrNull()
+                }.filterNotNull()
+            }
+        }
+
+    // ---- AniList ----
+
+    private data class Node(
+        val id: Long,
+        val title: String,
+        val episodes: Int?,
+        val state: State,
+        val startDate: String?,
+        val nextEpisode: Int?,
+        val nextAirDate: String?,
+        val seasonKey: String,
+        val sequelIds: List<Long>,
+        val prequelIds: List<Long>,
+        /** "series" for an entry of the series itself, or the kind of what hangs off it. */
+        val kind: String = "series",
+        /** The cours of an entry that was aired in two halves, or null when it was one run. */
+        val cours: List<Part>? = null,
+        /**
+         * How many episodes of this entry have aired, when the catalogue counts them.
+         *
+         * Carried for every entry, not only for a split one: the part built from a plain entry used to
+         * leave this null, and a running season then had no aired count at all - the line read
+         * «aired … of 12» while the catalogue had the number all along.
+         */
+        val aired: Int? = null,
+    )
+
+    private suspend fun anilistSeasons(
+        remoteId: Long?,
+        title: String,
+        failures: MutableList<String> = mutableListOf(),
+    ): List<Season> {
+        // The entry and its neighbours are the answer, not an enrichment: a 429, a 500 or a timeout
+        // used to be recorded nowhere, so the chain was cut at the entry he is on and, because the
+        // answer still had seasons in it and no failure, that short answer was cached as complete
+        // for six hours and could be written over the entry's stored parts.
+        val start = remoteId ?: reading("anilist:search", failures) { anilistSearch(title) }
+            ?: return emptyList()
+        val nodes = LinkedHashMap<Long, Node>()
+        reading("anilist:entry", failures) { readAnilist(listOf(start)) }
+            ?.forEach { nodes[it.id] = it }
+        // The chain is walked both ways from the entry he is on: its precursors back to the first
+        // part, then its sequels forward. Two rounds are enough for the neighbours to name the rest.
+        repeat(2) {
+            val known = nodes.keys.toSet()
+            val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
+                .filterNot { it in known }
+                .distinct()
+                .take(MAX_ENTRIES)
+            if (wanted.isEmpty()) return@repeat
+            reading("anilist:neighbours", failures) { readAnilist(wanted) }
+                ?.forEach { nodes[it.id] = it }
+        }
+        if (nodes.isEmpty()) return emptyList()
+        // A season aired in two cours is one entry here, and only its own episode dates say so.
+        val ordered = splitCours(chain(nodes, start)) { node ->
+            enriching("anilist:dates:${node.id}") { anilistEpisodeDates(node.id) }
+                ?: emptyList()
+        }
+        // The films, the OVAs and the specials of the series are parts of it too, and they are not
+        // on the chain: they are gathered beside it, in the order they came out.
+        val extras = nodes.values
+            .filter { node -> node.kind != "series" && ordered.none { it.id == node.id } }
+            .sortedBy { it.startDate.orEmpty() }
+        // A series of a single entry still has one part, and it is answered like any other: the
+        // guide and the strip ask every linked tracker what it knows, and a service that answered
+        // «nothing» for a one-season series left its block empty beside a tracker that filled its
+        // own. Only a lookup that found no entry at all answers nothing.
+        return group(ordered, extras)
+    }
+
+    /** From the first part to the last, following the sequel and precursor links the trackers give. */
+    private fun chain(nodes: Map<Long, Node>, start: Long): List<Node> {
+        val ordered = ArrayDeque<Node>()
+        val root = nodes[start] ?: return emptyList()
+        // Two walks, two marks. One shared set stopped at the series itself: the backward walk had
+        // already marked it, so the forward walk never took a single step and a series linked at its
+        // first season answered with that season alone - the second and third were never read.
+        val behind = mutableSetOf<Long>()
+        var current: Node? = root
+        while (true) {
+            val node = current ?: break
+            if (!behind.add(node.id)) break
+            ordered.addFirst(node)
+            current = node.prequelIds.firstNotNullOfOrNull { nodes[it]?.takeIf { n -> n.kind == "series" } }
+        }
+        val ahead = behind.toMutableSet()
+        var next: Node? = root.sequelIds.firstNotNullOfOrNull { nodes[it]?.takeIf { n -> n.kind == "series" } }
+        while (true) {
+            val node = next ?: break
+            if (!ahead.add(node.id)) break
+            ordered.addLast(node)
+            next = node.sequelIds.firstNotNullOfOrNull { nodes[it]?.takeIf { n -> n.kind == "series" } }
+        }
+        return ordered.toList()
+    }
+
+    /**
+     * The parts folded into seasons.
+     *
+     * A season is not always one entry: a cour that was split in two is two entries, and they can
+     * air a year apart while still being the same season. What says which they are is the name the
+     * tracker gives them, not the calendar: a title that calls itself «Part 2» or «Cour 2» is the
+     * second part of the season before it, whenever it aired, and a title that names a season of its
+     * own - or that is a sequel without being a part - opens the next season. A title that says
+     * neither falls back to the tracker's own season and year.
+     */
+    private fun group(ordered: List<Node>, extras: List<Node> = emptyList()): List<Season> {
+        val seasons = mutableListOf<Season>()
+        var parts = mutableListOf<Part>()
+        var seasonNumber: Int? = null
+        var lastKey: String? = null
+        ordered.forEach { node ->
+            val named = seasonInTitle(node.title)
+            val part = partInTitle(node.title)
+            val sameKey = lastKey != null && node.seasonKey == lastKey
+            val joins = parts.isNotEmpty() &&
+                when {
+                    // «Part 2» / «Cour 2»: a part of the season it follows, whatever the date.
+                    part != null && (named == null || named == seasonNumber) -> true
+                    // A title that names another season opens that season, and so does a sequel that is
+                    // not a part of anything.
+                    named != null -> named == seasonNumber
+                    part != null -> false
+                    else -> sameKey
+                }
+            if (parts.isNotEmpty() && !joins) {
+                // The season is numbered by its own name when a title gives one: a chain whose first
+                // entry calls itself «Season 3» is season three, and drawing it as season one
+                // because it happened to be read first is a wrong number stated as a fact. A season
+                // no title names keeps the place it came in.
+                seasons += Season(seasonNumber ?: (seasons.size + 1), parts)
+                parts = mutableListOf()
+                seasonNumber = null
+            }
+            if (seasonNumber == null) seasonNumber = named ?: (seasons.size + 1)
+            lastKey = node.seasonKey
+            // An entry that was aired in two cours is two parts of this season, not one block: the
+            // split was worked out from its own episode dates before this.
+            parts += node.cours ?: listOf(
+                Part(
+                    partNumber = part,
+                    title = node.title,
+                    episodes = node.episodes,
+                    state = node.state,
+                    startDate = node.startDate,
+                    nextEpisode = node.nextEpisode,
+                    nextAirDate = node.nextAirDate,
+                    seasonKey = node.seasonKey,
+                    kind = node.kind,
+                    aired = node.aired,
+                    remoteId = node.id,
+                ),
+            )
+        }
+        if (parts.isNotEmpty()) seasons += Season(seasonNumber ?: (seasons.size + 1), parts)
+        // What is not a season of the series comes last, one line each: a film is not a cour.
+        if (extras.isNotEmpty()) {
+            seasons += Season(
+                seasons.size + 1,
+                extras.map { node ->
+                    Part(
+                        title = node.title,
+                        episodes = node.episodes,
+                        state = node.state,
+                        startDate = node.startDate,
+                        nextEpisode = node.nextEpisode,
+                        nextAirDate = node.nextAirDate,
+                        seasonKey = node.seasonKey,
+                        kind = node.kind,
+                    )
+                },
+            )
+        }
+        return seasons
+    }
+
+    /** How many entries of one answer are asked for their episode dates, so the strip stays quick. */
+    private const val MAX_SPLIT_LOOKUPS = 4
+
+    /** How many pages of episode dates are read for one entry: a season is never longer than this. */
+    private const val MAL_EPISODE_PAGES = 5
+
+    /**
+     * How long a break between two episodes has to be before the season counts as split in two.
+     *
+     * Sixty days, not three weeks: a season that slips a week or two is still one run, and cutting it
+     * in half there would be a split that never happened. A real cour break is a season, so it is
+     * far past this line.
+     */
+    private const val COUR_BREAK_DAYS = 60L
+
+    /**
+     * Whether an entry is worth asking for its episode dates: only a season long enough to hold two
+     * cours is looked at, and only when its title does not already say which part it is.
+     */
+    private fun worthSplitting(node: Node): Boolean {
+        if (node.kind != "series") return false
+        val total = node.episodes ?: return false
+        return total > 12 && partInTitle(node.title) == null
+    }
+
+    /**
+     * The cours inside one entry, or null when the entry was aired as one run.
+     *
+     * A season that was aired in two cours is sometimes a single catalogue entry of 24 episodes, and
+     * the entry itself says nothing about the split: only the air dates do, because the second cour
+     * starts weeks after the first one ended. A gap of more than [COUR_BREAK_DAYS] between two
+     * consecutive episodes is what tells the two halves apart, and each half keeps its own count, its
+     * own start and its own aired count instead of being drawn as one block of 24.
+     *
+     * @param dates every episode the catalogue dated, as its number and its day.
+     */
+    private fun coursOf(
+        title: String,
+        total: Int?,
+        kind: String,
+        seasonKey: String,
+        dates: List<Pair<Int, String>>,
+    ): List<Part>? {
+        if (dates.isEmpty()) return null
+        val sorted = dates.sortedBy { it.first }
+        val runs = mutableListOf<MutableList<Pair<Int, String>>>()
+        var current = mutableListOf<Pair<Int, String>>()
+        var previous: java.time.LocalDate? = null
+        sorted.forEach { entry ->
+            val date = runCatching { java.time.LocalDate.parse(entry.second.take(10)) }.getOrNull()
+            if (previous != null &&
+                date != null &&
+                java.time.temporal.ChronoUnit.DAYS.between(previous, date) > COUR_BREAK_DAYS
+            ) {
+                if (current.isNotEmpty()) runs += current
+                current = mutableListOf()
+            }
+            current += entry
+            if (date != null) previous = date
+        }
+        if (current.isNotEmpty()) runs += current
+        // One run is one part, and the entry already says what it is: nothing to change.
+        if (runs.size < 2) return null
+        if (total != null && runs.sumOf { it.size } < total) return null
+        val today = java.time.LocalDate.now().toString()
+        return runs.mapIndexed { half, run ->
+            val days = run.map { it.second }
+            val aired = days.count { it <= today }
+            val next = run.firstOrNull { it.second > today }
+            Part(
+                title = title,
+                episodes = run.size,
+                state = when {
+                    aired == 0 -> State.NOT_YET
+                    next == null -> State.FINISHED
+                    else -> State.AIRING
+                },
+                startDate = days.first(),
+                nextEpisode = next?.first,
+                nextAirDate = next?.second,
+                seasonKey = seasonKey,
+                kind = kind,
+                partNumber = half + 1,
+                aired = aired,
+            )
+        }
+    }
+
+    /**
+     * [nodes] with the ones that were aired in two cours carrying their halves.
+     *
+     * Each look costs a request, so no more than [MAX_SPLIT_LOOKUPS] entries are looked at: the
+     * chain is read from the first part forward, and a series long enough to have more entries than
+     * that has its early seasons read rather than all of them.
+     */
+    private suspend fun splitCours(
+        nodes: List<Node>,
+        dates: suspend (Node) -> List<Pair<Int, String>>,
+    ): List<Node> {
+        var looked = 0
+        return nodes.map { node ->
+            if (looked >= MAX_SPLIT_LOOKUPS) return@map node
+            if (!worthSplitting(node)) return@map node
+            looked++
+            val cours = coursOf(
+                title = node.title,
+                total = node.episodes,
+                kind = node.kind,
+                seasonKey = node.seasonKey,
+                dates = dates(node),
+            ) ?: return@map node
+            node.copy(cours = cours)
+        }
+    }
+
+    /** Every episode AniList dates for one entry, as its number and its day. */
+    private suspend fun anilistEpisodeDates(id: Long): List<Pair<Int, String>> {
+        val body = JSONObject()
+            .put(
+                "query",
+                "query(\$id: Int) { Media(id: \$id, type: ANIME) { airingSchedule(perPage: 100) " +
+                    "{ nodes { episode airingAt } } } }",
+            )
+            .put("variables", JSONObject().put("id", id))
+            .toString()
+        val nodes = post(body)?.optJSONObject("data")?.optJSONObject("Media")
+            ?.optJSONObject("airingSchedule")?.optJSONArray("nodes") ?: return emptyList()
+        return (0 until nodes.length()).mapNotNull { index ->
+            val node = nodes.optJSONObject(index) ?: return@mapNotNull null
+            val episode = node.optInt("episode")
+            val at = node.optLong("airingAt")
+            if (episode <= 0 || at <= 0L) return@mapNotNull null
+            val day = java.time.Instant.ofEpochSecond(at)
+                .atZone(java.time.ZoneOffset.UTC)
+                .toLocalDate()
+                .toString()
+            episode to day
+        }
+    }
+
+    /** Every episode Jikan dates for one entry, as its number and its day. */
+    private suspend fun malEpisodeDates(id: Long): List<Pair<Int, String>> {
+        val out = mutableListOf<Pair<Int, String>>()
+        for (page in 1..MAL_EPISODE_PAGES) {
+            val data = getObject("https://api.jikan.moe/v4/anime/$id/episodes?page=$page")
+                ?.optJSONArray("data") ?: break
+            if (data.length() == 0) break
+            for (index in 0 until data.length()) {
+                val item = data.optJSONObject(index) ?: continue
+                val number = item.optInt("mal_id")
+                val aired = item.optString("aired").take(10)
+                if (number > 0 && aired.length == 10) out += number to aired
+            }
+        }
+        return out
+    }
+
+    /** Every episode Kitsu dates for one entry, as its number and its day. */
+    private suspend fun kitsuEpisodeDates(id: Long): List<Pair<Int, String>> {
+        val out = mutableListOf<Pair<Int, String>>()
+        var offset = 0
+        repeat(MAL_EPISODE_PAGES) {
+            val data = getObject(
+                "$KITSU_URL/anime/$id/episodes?page[limit]=20&page[offset]=$offset",
+            )?.optJSONArray("data") ?: return@repeat
+            if (data.length() == 0) return@repeat
+            for (index in 0 until data.length()) {
+                val attributes = data.optJSONObject(index)?.optJSONObject("attributes") ?: continue
+                val number = attributes.optInt("number")
+                val aired = attributes.optString("airdate").take(10)
+                if (number > 0 && aired.length == 10) out += number to aired
+            }
+            offset += data.length()
+        }
+        return out
+    }
+
+    /** Every episode Bangumi dates for one entry, as its number and its day. */
+    private suspend fun bangumiEpisodeDates(id: Long): List<Pair<Int, String>> {
+        val data = getObject("$BANGUMI_URL/episodes?subject_id=$id&type=0&limit=100")
+            ?.optJSONArray("data") ?: return emptyList()
+        return (0 until data.length()).mapNotNull { index ->
+            val item = data.optJSONObject(index) ?: return@mapNotNull null
+            val number = item.optInt("ep")
+            val aired = item.optString("airdate").take(10)
+            if (number <= 0 || aired.length != 10) return@mapNotNull null
+            number to aired
+        }
+    }
+
+    /** The part a title names: «Part 2», «Cour 3», «2nd Cour», «الجزء ٢». */
+    private fun partInTitle(title: String): Int? {
+        val text = digitsToLatin(normalise(title))
+        // «الجزء ٢» carries the article, and the old pattern required whitespace or the start of
+        // the string right before «جزء» - so the Arabic half never matched while the season half,
+        // which allows «الموسم», did. The article is optional here the same way.
+        Regex("""(?:^|\s)ال?(?:part|cour|جزء)\s*(\d+)""").find(text)?.let {
+            return it.groupValues[1].toIntOrNull()
+        }
+        Regex("""(?:^|\s)(\d+)(?:st|nd|rd|th)\s+cour""").find(text)?.let {
+            return it.groupValues[1].toIntOrNull()
+        }
+        return null
+    }
+
+    /**
+     * What an entry is, in the words the line uses: a television entry is a part of the series, and
+     * anything else keeps the word its tracker gave it.
+     */
+    private fun kindOf(raw: String): String = when (raw.trim().lowercase()) {
+        "", "tv", "tv_short", "tv short", "series" -> "series"
+        "movie", "film", "剧场版" -> "movie"
+        "ova", "oad" -> "ova"
+        "ona", "web" -> "ona"
+        "special", "tv_special", "tv special" -> "special"
+        else -> raw.trim().lowercase()
+    }
+
+    /** Arabic and Persian digits read as the numbers they are, so «الجزء ٢» is part two. */
+    private fun digitsToLatin(text: String): String = buildString(text.length) {
+        text.forEach { character ->
+            append(
+                when (character) {
+                    in '\u0660'..'\u0669' -> '0' + (character - '\u0660')
+                    in '\u06F0'..'\u06F9' -> '0' + (character - '\u06F0')
+                    else -> character
+                },
+            )
+        }
+    }
+
+    private suspend fun readAnilist(ids: List<Long>): List<Node> {
+        if (ids.isEmpty()) return emptyList()
+        val query = """
+            query (${'$'}ids: [Int]) {
+              Page(perPage: 50) {
+                media(id_in: ${'$'}ids, type: ANIME) {
+                  id
+                  title { romaji english }
+                  episodes
+                  format
+                  status
+                  season
+                  seasonYear
+                  startDate { year month day }
+                  nextAiringEpisode { episode airingAt }
+                  relations { edges { relationType node { id } } }
+                }
+              }
+            }
+        """.trimIndent()
+        val body = JSONObject()
+            .put("query", query)
+            .put("variables", JSONObject().put("ids", ids))
+            .toString()
+        val json = post(body) ?: return emptyList()
+        val media = json.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: return emptyList()
+        return (0 until media.length()).mapNotNull { index -> media.optJSONObject(index)?.toNode() }
+    }
+
+    private fun JSONObject.toNode(): Node? {
+        val id = optLong("id")
+        if (id <= 0L) return null
+        val title = optJSONObject("title")?.let { it.optString("english").ifBlank { it.optString("romaji") } }.orEmpty()
+        val edges = optJSONObject("relations")?.optJSONArray("edges")
+        val sequels = mutableListOf<Long>()
+        val prequels = mutableListOf<Long>()
+        if (edges != null) {
+            for (index in 0 until edges.length()) {
+                val edge = edges.optJSONObject(index) ?: continue
+                val nodeId = edge.optJSONObject("node")?.optLong("id") ?: continue
+                when (edge.optString("relationType")) {
+                    "SEQUEL" -> sequels += nodeId
+                    "PREQUEL" -> prequels += nodeId
+                }
+            }
+        }
+        val start = optJSONObject("startDate")?.let { date ->
+            val year = date.optInt("year")
+            val month = date.optInt("month")
+            val day = date.optInt("day")
+            if (year > 0 && month > 0 && day > 0) {
+                String.format(java.util.Locale.ROOT, "%04d-%02d-%02d", year, month, day)
+            } else if (year > 0) {
+                String.format(java.util.Locale.ROOT, "%04d-01-01", year)
+            } else {
+                null
+            }
+        }
+        val next = optJSONObject("nextAiringEpisode")
+        val nextAt = next?.optLong("airingAt") ?: 0L
+        val status = optString("status")
+        // What has aired of this entry: the episode before the next one while it runs, none before it
+        // starts, and all of it once it is over.
+        val aired = when (status) {
+            "RELEASING" -> next?.optInt("episode")?.takeIf { it > 1 }?.minus(1)
+            "NOT_YET_RELEASED" -> 0
+            "FINISHED" -> optInt("episodes").takeIf { it > 0 }
+            else -> null
+        }
+        val seasonName = optString("season")
+        val seasonYear = optInt("seasonYear")
+        val seasonKey = if (seasonYear > 0) "$seasonName-$seasonYear" else start?.take(4).orEmpty()
+        return Node(
+            id = id,
+            title = title,
+            episodes = optInt("episodes").takeIf { it > 0 },
+            state = when (status) {
+                "RELEASING" -> State.AIRING
+                "NOT_YET_RELEASED" -> State.NOT_YET
+                else -> State.FINISHED
+            },
+            aired = aired,
+            startDate = start,
+            nextEpisode = next?.optInt("episode")?.takeIf { it > 0 },
+            nextAirDate = if (nextAt > 0L) {
+                java.time.Instant.ofEpochSecond(
+                    nextAt,
+                ).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+            } else {
+                null
+            },
+            seasonKey = seasonKey,
+            kind = kindOf(optString("format")),
+            sequelIds = sequels,
+            prequelIds = prequels,
+        )
+    }
+
+    /** The AniList entry that carries this name, the way the tracking screen finds it. */
+    private suspend fun anilistSearch(title: String): Long? {
+        if (title.isBlank()) return null
+        val query = """
+            query (${'$'}search: String) {
+              Page(perPage: 5) { media(search: ${'$'}search, type: ANIME) { id title { romaji english } } }
+            }
+        """.trimIndent()
+        val body = JSONObject()
+            .put("query", query)
+            .put("variables", JSONObject().put("search", title))
+            .toString()
+        val json = post(body) ?: return null
+        val media = json.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: return null
+        val wanted = normalise(title)
+        val candidates = (0 until media.length()).mapNotNull { index ->
+            val item = media.optJSONObject(index) ?: return@mapNotNull null
+            val names = listOfNotNull(
+                item.optJSONObject("title")?.optString("romaji"),
+                item.optJSONObject("title")?.optString("english"),
+            )
+            val id = item.optLong("id")
+            if (id <= 0L) null else id to names
+        }
+        // An exact name wins, then a name that starts the same, then the first answer.
+        return candidates.firstOrNull { (_, names) -> names.any { normalise(it) == wanted } }?.first
+            ?: candidates.firstOrNull { (_, names) -> names.any { normalise(it).startsWith(wanted) } }?.first
+            ?: candidates.firstOrNull()?.first
+    }
+
+    private fun normalise(text: String): String =
+        text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+    /**
+     * One answer from AniList, on the IO dispatcher and never longer than [TIMEOUT_SECONDS]: the
+     * series screen asks for this while it is being drawn, so a slow answer must not hold it.
+     */
+    private suspend fun post(body: String): JSONObject? = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(ANILIST_URL)
+            .post(body.toRequestBody("application/json".toMediaType()))
+            .build()
+        val call = Injekt.get<NetworkHelper>().client.newCall(request)
+        call.timeout().timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        call.execute().use { response ->
+            // A request that came back with an error, or that did not come back at all, is thrown
+            // and not turned into an empty answer: the guide has to tell a service it could not
+            // reach from one that answered with nothing, and a swallowed error made the two look
+            // exactly the same. Every caller of this sits inside a catch of its own.
+            if (!response.isSuccessful) throw IOException("AniList answered ${response.code}")
+            JSONObject(response.body.string())
+        }
+    }
+
+    /** One JSON object from a plain API, on the IO dispatcher and inside the same short timeout. */
+    private suspend fun getObject(url: String): JSONObject? = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Aniyomi")
+            .build()
+        val call = Injekt.get<NetworkHelper>().client.newCall(request)
+        call.timeout().timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        call.execute().use { response ->
+            if (!response.isSuccessful) throw IOException("$url answered ${response.code}")
+            JSONObject(response.body.string())
+        }
+    }
+
+    /** One JSON object answered to a search body, under the same dispatcher and timeout. */
+    private suspend fun postObject(url: String, body: String): JSONObject? = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Aniyomi")
+            .post(body.toRequestBody("application/json".toMediaType()))
+            .build()
+        val call = Injekt.get<NetworkHelper>().client.newCall(request)
+        call.timeout().timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        call.execute().use { response ->
+            if (!response.isSuccessful) throw IOException("$url answered ${response.code}")
+            JSONObject(response.body.string())
+        }
+    }
+
+    /** One answer from a plain JSON API, on the IO dispatcher and inside the same short timeout. */
+    private suspend fun getJson(url: String): org.json.JSONArray? = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Aniyomi")
+            .build()
+        val call = Injekt.get<NetworkHelper>().client.newCall(request)
+        call.timeout().timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        call.execute().use { response ->
+            if (!response.isSuccessful) throw IOException("$url answered ${response.code}")
+            org.json.JSONArray(response.body.string())
+        }
+    }
+
+    // ---- Shikimori ----
+
+    /**
+     * Shikimori's own entries. It is a tracker he can link on its own, so a series tracked only
+     * there has parts like any other: the entry carries the episode count, how many have aired and
+     * when the next one does, and its related entries name the sequels and precursors.
+     */
+    private suspend fun shikimoriSeasons(
+        remoteId: Long?,
+        title: String,
+        failures: MutableList<String> = mutableListOf(),
+    ): List<Season> {
+        val start = remoteId ?: shikimoriSearch(title) ?: return emptyList()
+        val nodes = LinkedHashMap<Long, Node>()
+        readShikimori(start)?.let { nodes[it.id] = it }
+        repeat(2) {
+            val known = nodes.keys.toSet()
+            val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
+                .filterNot { it in known }
+                .distinct()
+                .take(MAX_ENTRIES)
+            readNeighbours(wanted, failures) { id -> readShikimori(id) }.forEach { nodes[it.id] = it }
+        }
+        if (nodes.isEmpty()) return emptyList()
+        val ordered = chain(nodes, start)
+        // The films, the OVAs and the specials of the series are parts of it too, and they are not
+        // on the chain: they are gathered beside it, in the order they came out.
+        val extras = nodes.values
+            .filter { node -> node.kind != "series" && ordered.none { it.id == node.id } }
+            .sortedBy { it.startDate.orEmpty() }
+        // A series of a single entry still has one part, and it is answered like any other: the
+        // guide and the strip ask every linked tracker what it knows, and a service that answered
+        // «nothing» for a one-season series left its block empty beside a tracker that filled its
+        // own. Only a lookup that found no entry at all answers nothing.
+        return group(ordered, extras)
+    }
+
+    private suspend fun shikimoriSearch(title: String): Long? {
+        if (title.isBlank()) return null
+        val url = "$SHIKIMORI_URL/animes?search=" + java.net.URLEncoder.encode(title, "UTF-8") + "&limit=10"
+        val json = getJson(url) ?: return null
+        val wanted = normalise(title)
+        var best: Long? = null
+        var bestScore = Int.MIN_VALUE
+        for (index in 0 until json.length()) {
+            val item = json.optJSONObject(index) ?: continue
+            val id = item.optLong("id")
+            if (id <= 0L) continue
+            val names =
+                listOfNotNull(
+                    item.optString("name").takeIf {
+                        it.isNotBlank()
+                    },
+                    item.optString("russian").takeIf { it.isNotBlank() },
+                )
+            val score = when {
+                names.any { normalise(it) == wanted } -> 3
+                names.any { normalise(it).startsWith(wanted) } -> 2
+                else -> 1
+            }
+            if (score > bestScore) {
+                bestScore = score
+                best = id
+            }
+        }
+        return best
+    }
+
+    private suspend fun readShikimori(id: Long): Node? {
+        val details = getObject("$SHIKIMORI_URL/animes/$id") ?: return null
+        val relations = getJson("$SHIKIMORI_URL/animes/$id/related")
+        val sequels = mutableListOf<Long>()
+        val prequels = mutableListOf<Long>()
+        if (relations != null) {
+            for (index in 0 until relations.length()) {
+                val edge = relations.optJSONObject(index) ?: continue
+                val nodeId = edge.optJSONObject("anime")?.optLong("id") ?: continue
+                when (edge.optString("relation")) {
+                    "sequel" -> sequels += nodeId
+                    "prequel" -> prequels += nodeId
+                }
+            }
+        }
+        val aired = details.optInt("episodes_aired")
+        val total = details.optInt("episodes")
+        val status = details.optString("status")
+        val nextAt = details.optString("next_episode_at")
+        val nextDate = runCatching {
+            java.time.OffsetDateTime.parse(nextAt).atZoneSameInstant(java.time.ZoneId.systemDefault())
+                .toLocalDate().toString()
+        }.getOrNull()
+        val start = details.optString("aired_on").takeIf { it.isNotBlank() }?.take(10)
+        return Node(
+            id = id,
+            title = details.optString("name").ifBlank { details.optString("russian") },
+            episodes = total.takeIf { it > 0 },
+            state = when (status) {
+                "ongoing" -> State.AIRING
+                "anons" -> State.NOT_YET
+                else -> State.FINISHED
+            },
+            startDate = start,
+            nextEpisode = if (status == "ongoing" && aired > 0) aired + 1 else null,
+            nextAirDate = nextDate,
+            seasonKey = start?.take(4).orEmpty(),
+            sequelIds = sequels,
+            prequelIds = prequels,
+            kind = kindOf(details.optString("kind")),
+            aired = aired.takeIf { it > 0 },
+        )
+    }
+
+    // ---- Kitsu ----
+
+    /**
+     * Kitsu's own entries. It carries the episode count, the day a part starts and its status, and
+     * its media relationships name the sequels and the precursors. It carries no count of what has
+     * aired and no number for the next episode - only the day it lands - so those stay unknown here
+     * rather than being worked out from a guess.
+     */
+    private suspend fun kitsuSeasons(
+        remoteId: Long?,
+        title: String,
+        failures: MutableList<String> = mutableListOf(),
+    ): List<Season> {
+        val start = remoteId ?: kitsuSearch(title) ?: return emptyList()
+        val nodes = LinkedHashMap<Long, Node>()
+        readKitsu(start)?.let { nodes[it.id] = it }
+        repeat(2) {
+            val known = nodes.keys.toSet()
+            val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
+                .filterNot { it in known }
+                .distinct()
+                .take(MAX_ENTRIES)
+            readNeighbours(wanted, failures) { id -> readKitsu(id) }.forEach { nodes[it.id] = it }
+        }
+        if (nodes.isEmpty()) return emptyList()
+        // A season aired in two cours is one entry here, and only its own episode dates say so.
+        val ordered = splitCours(chain(nodes, start)) { node ->
+            // Optional detail, not the answer: a 429 or a 500 on the episode dates used to throw out
+            // of kitsuSeasons and turn the whole service answer into empty plus partial.
+            enriching("kitsu:dates:${node.id}") { kitsuEpisodeDates(node.id) } ?: emptyList()
+        }
+        // The films, the OVAs and the specials of the series are parts of it too, and they are not
+        // on the chain: they are gathered beside it, in the order they came out.
+        val extras = nodes.values
+            .filter { node -> node.kind != "series" && ordered.none { it.id == node.id } }
+            .sortedBy { it.startDate.orEmpty() }
+        // A series of a single entry still has one part, and it is answered like any other: the
+        // guide and the strip ask every linked tracker what it knows, and a service that answered
+        // «nothing» for a one-season series left its block empty beside a tracker that filled its
+        // own. Only a lookup that found no entry at all answers nothing.
+        return group(ordered, extras)
+    }
+
+    private suspend fun kitsuSearch(title: String): Long? {
+        if (title.isBlank()) return null
+        val url = "$KITSU_URL/anime?filter[text]=" +
+            java.net.URLEncoder.encode(title, "UTF-8") +
+            "&page[limit]=10"
+        val data = getObject(url)?.optJSONArray("data") ?: return null
+        val wanted = normalise(title)
+        var best: Long? = null
+        var bestScore = Int.MIN_VALUE
+        for (index in 0 until data.length()) {
+            val item = data.optJSONObject(index) ?: continue
+            val id = item.optLong("id")
+            if (id <= 0L) continue
+            val attributes = item.optJSONObject("attributes") ?: continue
+            val names = mutableListOf<String>()
+            attributes.optString("canonicalTitle").takeIf { it.isNotBlank() }?.let { names += it }
+            attributes.optJSONObject("titles")?.let { titles ->
+                for (key in titles.keys()) {
+                    titles.optString(key).takeIf { it.isNotBlank() }?.let { names += it }
+                }
+            }
+            val score = when {
+                names.any { normalise(it) == wanted } -> 3
+                names.any { normalise(it).startsWith(wanted) } -> 2
+                else -> 1
+            }
+            if (score > bestScore) {
+                bestScore = score
+                best = id
+            }
+        }
+        return best
+    }
+
+    private suspend fun readKitsu(id: Long): Node? {
+        val attributes = getObject("$KITSU_URL/anime/$id")?.optJSONObject("data")?.optJSONObject("attributes")
+            ?: return null
+        val sequels = mutableListOf<Long>()
+        val prequels = mutableListOf<Long>()
+        val edges = getObject("$KITSU_URL/anime/$id/media-relationships?page[limit]=20")?.optJSONArray("data")
+        if (edges != null) {
+            for (index in 0 until edges.length()) {
+                val edge = edges.optJSONObject(index) ?: continue
+                val role = edge.optJSONObject("attributes")?.optString("role").orEmpty()
+                val other = edge.optJSONObject("relationships")
+                    ?.optJSONObject("destination")
+                    ?.optJSONObject("data")
+                    ?: continue
+                if (other.optString("type") != "anime") continue
+                val otherId = other.optLong("id")
+                if (otherId <= 0L) continue
+                when (role) {
+                    "sequel" -> sequels += otherId
+                    "prequel" -> prequels += otherId
+                }
+            }
+        }
+        val start = attributes.optString("startDate").takeIf { it.isNotBlank() }?.take(10)
+        return Node(
+            id = id,
+            title = attributes.optString("canonicalTitle"),
+            episodes = attributes.optInt("episodeCount").takeIf { it > 0 },
+            state = when (attributes.optString("status")) {
+                "current" -> State.AIRING
+                "finished" -> State.FINISHED
+                "tba", "upcoming" -> State.NOT_YET
+                else -> State.UNKNOWN
+            },
+            startDate = start,
+            // Kitsu says when the next episode lands but never which one it is, and it keeps no
+            // count of what has aired: both stay unknown instead of being counted back from a date.
+            nextEpisode = null,
+            nextAirDate = attributes.optString("nextRelease").takeIf { it.isNotBlank() }?.take(10),
+            seasonKey = start?.take(4).orEmpty(),
+            sequelIds = sequels,
+            prequelIds = prequels,
+            kind = kindOf(attributes.optString("subtype")),
+        )
+    }
+
+    // ---- Bangumi ----
+
+    /**
+     * Bangumi's own entries. It carries the episode count and the day a part starts, and its related
+     * subjects name the sequels and the precursors. It carries no airing status and no count of what
+     * has aired, so a part whose status cannot be read off its dates stays unknown.
+     */
+    private suspend fun bangumiSeasons(
+        remoteId: Long?,
+        title: String,
+        failures: MutableList<String> = mutableListOf(),
+    ): List<Season> {
+        val start = remoteId ?: bangumiSearch(title) ?: return emptyList()
+        val nodes = LinkedHashMap<Long, Node>()
+        readBangumi(start)?.let { nodes[it.id] = it }
+        repeat(2) {
+            val known = nodes.keys.toSet()
+            val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
+                .filterNot { it in known }
+                .distinct()
+                .take(MAX_ENTRIES)
+            readNeighbours(wanted, failures) { id -> readBangumi(id) }.forEach { nodes[it.id] = it }
+        }
+        if (nodes.isEmpty()) return emptyList()
+        // A season aired in two cours is one entry here, and only its own episode dates say so.
+        val ordered = splitCours(chain(nodes, start)) { node ->
+            // Same as Kitsu: the cours split is a detail, and a failed date read cost the service's
+            // whole answer.
+            enriching("bangumi:dates:${node.id}") { bangumiEpisodeDates(node.id) } ?: emptyList()
+        }
+        // The films, the OVAs and the specials of the series are parts of it too, and they are not
+        // on the chain: they are gathered beside it, in the order they came out.
+        val extras = nodes.values
+            .filter { node -> node.kind != "series" && ordered.none { it.id == node.id } }
+            .sortedBy { it.startDate.orEmpty() }
+        // A series of a single entry still has one part, and it is answered like any other: the
+        // guide and the strip ask every linked tracker what it knows, and a service that answered
+        // «nothing» for a one-season series left its block empty beside a tracker that filled its
+        // own. Only a lookup that found no entry at all answers nothing.
+        return group(ordered, extras)
+    }
+
+    private suspend fun bangumiSearch(title: String): Long? {
+        if (title.isBlank()) return null
+        val body = JSONObject()
+            .put("keyword", title)
+            .put("filter", JSONObject().put("type", org.json.JSONArray().put(2)))
+            .toString()
+        val data = postObject("$BANGUMI_URL/search/subjects", body)?.optJSONArray("data") ?: return null
+        val wanted = normalise(title)
+        var best: Long? = null
+        var bestScore = Int.MIN_VALUE
+        for (index in 0 until data.length()) {
+            val item = data.optJSONObject(index) ?: continue
+            val id = item.optLong("id")
+            if (id <= 0L) continue
+            val names = listOfNotNull(
+                item.optString("name").takeIf { it.isNotBlank() },
+                item.optString("name_cn").takeIf { it.isNotBlank() },
+            )
+            val score = when {
+                names.any { normalise(it) == wanted } -> 3
+                names.any { normalise(it).startsWith(wanted) } -> 2
+                else -> 1
+            }
+            if (score > bestScore) {
+                bestScore = score
+                best = id
+            }
+        }
+        return best
+    }
+
+    private suspend fun readBangumi(id: Long): Node? {
+        val subject = getObject("$BANGUMI_URL/subjects/$id") ?: return null
+        val sequels = mutableListOf<Long>()
+        val prequels = mutableListOf<Long>()
+        val related = getJson("$BANGUMI_URL/subjects/$id/subjects")
+        if (related != null) {
+            for (index in 0 until related.length()) {
+                val item = related.optJSONObject(index) ?: continue
+                // Only the anime of the group: a game or an art book is not a part of the series.
+                if (item.optInt("type") != 2) continue
+                val otherId = item.optLong("id")
+                if (otherId <= 0L) continue
+                when (item.optString("relation")) {
+                    "续集" -> sequels += otherId
+                    "前传" -> prequels += otherId
+                }
+            }
+        }
+        val start = subject.optString("date").takeIf { it.isNotBlank() }?.take(10)
+        val end = subject.optJSONArray("infobox")?.let { box ->
+            (0 until box.length())
+                .mapNotNull { box.optJSONObject(it) }
+                .firstOrNull { it.optString("key") == "播放结束" }
+                ?.optString("value")
+                ?.filter { it.isDigit() || it == '-' }
+                ?.takeIf { it.length >= 10 }
+                ?.take(10)
+        }
+        val today = java.time.LocalDate.now().toString()
+        val state = when {
+            start == null -> State.UNKNOWN
+            start > today -> State.NOT_YET
+            end != null && end < today -> State.FINISHED
+            else -> State.UNKNOWN
+        }
+        val total = subject.optInt("eps").takeIf { it > 0 }
+            ?: subject.optInt("total_episodes").takeIf { it > 0 }
+        return Node(
+            id = id,
+            title = subject.optString("name_cn").ifBlank { subject.optString("name") },
+            episodes = total,
+            state = state,
+            startDate = start,
+            nextEpisode = null,
+            nextAirDate = null,
+            seasonKey = start?.take(4).orEmpty(),
+            sequelIds = sequels,
+            prequelIds = prequels,
+            kind = kindOf(subject.optString("platform")),
+        )
+    }
+
+    // ---- Simkl ----
+
+    /**
+     * Simkl's own entries. An entry carries its episode count, its status and the day it started,
+     * and its relations name the entries around it. Simkl keeps no count of what has aired and no
+     * day for the next episode, so both stay unknown here.
+     *
+     * Its relations mix a series with its films, its OVAs and its side stories, and a second season
+     * can be filed as an alternative setting of the first: only a sequel or a precursor that is a
+     * television or a web series is followed, so a film is never read as the next part of a season.
+     */
+    private suspend fun simklSeasons(
+        remoteId: Long?,
+        title: String,
+        failures: MutableList<String> = mutableListOf(),
+    ): List<Season> {
+        val start = remoteId ?: simklSearch(title) ?: return emptyList()
+        val nodes = LinkedHashMap<Long, Node>()
+        readSimkl(start)?.let { nodes[it.id] = it }
+        repeat(2) {
+            val known = nodes.keys.toSet()
+            val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
+                .filterNot { it in known }
+                .distinct()
+                .take(MAX_ENTRIES)
+            readNeighbours(wanted, failures) { id -> readSimkl(id) }.forEach { nodes[it.id] = it }
+        }
+        if (nodes.isEmpty()) return emptyList()
+        val ordered = chain(nodes, start)
+        // The films, the OVAs and the specials of the series are parts of it too, and they are not
+        // on the chain: they are gathered beside it, in the order they came out.
+        val extras = nodes.values
+            .filter { node -> node.kind != "series" && ordered.none { it.id == node.id } }
+            .sortedBy { it.startDate.orEmpty() }
+        // A series of a single entry still has one part, and it is answered like any other: the
+        // guide and the strip ask every linked tracker what it knows, and a service that answered
+        // «nothing» for a one-season series left its block empty beside a tracker that filled its
+        // own. Only a lookup that found no entry at all answers nothing.
+        return group(ordered, extras)
+    }
+
+    private suspend fun simklSearch(title: String): Long? {
+        if (title.isBlank()) return null
+        val url = "$SIMKL_URL/search/anime?q=" +
+            java.net.URLEncoder.encode(title, "UTF-8") +
+            "&client_id=$simklKey"
+        val json = getJson(url) ?: return null
+        val wanted = normalise(title)
+        var best: Long? = null
+        var bestScore = Int.MIN_VALUE
+        for (index in 0 until json.length()) {
+            val item = json.optJSONObject(index) ?: continue
+            val id = item.optJSONObject("ids")?.optLong("simkl_id") ?: continue
+            if (id <= 0L) continue
+            val names = listOfNotNull(
+                item.optString("title").takeIf { it.isNotBlank() },
+                item.optString("title_en").takeIf { it.isNotBlank() },
+                item.optString("title_romaji").takeIf { it.isNotBlank() },
+            )
+            val score = when {
+                names.any { normalise(it) == wanted } -> 3
+                names.any { normalise(it).startsWith(wanted) } -> 2
+                else -> 1
+            }
+            if (score > bestScore) {
+                bestScore = score
+                best = id
+            }
+        }
+        return best
+    }
+
+    private suspend fun readSimkl(id: Long): Node? {
+        val entry = getObject("$SIMKL_URL/anime/$id?client_id=$simklKey&ext=full") ?: return null
+        val sequels = mutableListOf<Long>()
+        val prequels = mutableListOf<Long>()
+        val relations = entry.optJSONArray("relations")
+        if (relations != null) {
+            for (index in 0 until relations.length()) {
+                val item = relations.optJSONObject(index) ?: continue
+                val kind = item.optString("anime_type")
+                if (kind != "tv" && kind != "ona") continue
+                val otherId = item.optJSONObject("ids")?.optLong("simkl") ?: continue
+                if (otherId <= 0L) continue
+                when (item.optString("relation_type")) {
+                    "sequel" -> sequels += otherId
+                    "prequel" -> prequels += otherId
+                }
+            }
+        }
+        val start = entry.optString("first_aired").takeIf { it.isNotBlank() }?.take(10)
+        return Node(
+            id = id,
+            title = entry.optString("title_en").ifBlank { entry.optString("title") },
+            episodes = entry.optInt("total_episodes").takeIf { it > 0 },
+            state = when (entry.optString("status")) {
+                "airing" -> State.AIRING
+                "ended" -> State.FINISHED
+                else -> State.UNKNOWN
+            },
+            startDate = start,
+            nextEpisode = null,
+            nextAirDate = null,
+            seasonKey = start?.take(4).orEmpty(),
+            sequelIds = sequels,
+            prequelIds = prequels,
+            kind = kindOf(entry.optString("anime_type")),
+        )
+    }
+
+    // ---- TMDB ----
+
+    /**
+     * TMDB's own seasons, when he has put his own key in the settings.
+     *
+     * A season there is a season: its number, its episode count and the day it started. TMDB keeps
+     * no films or OVAs beside a series, so those never come from here.
+     */
+    private suspend fun tmdbSeasons(
+        remoteId: Long?,
+        title: String,
+        failures: MutableList<String> = mutableListOf(),
+    ): List<Season> {
+        val key = tmdbKey() ?: return emptyList()
+        val id = remoteId ?: tmdbSearch(title, key) ?: return emptyList()
+        val show = getObject("$TMDB_URL/tv/$id?api_key=$key&language=en") ?: return emptyList()
+        val seasons = show.optJSONArray("seasons") ?: return emptyList()
+        val today = java.time.LocalDate.now().toString()
+        return (0 until seasons.length()).mapNotNull { index ->
+            val season = seasons.optJSONObject(index) ?: return@mapNotNull null
+            val number = season.optInt("season_number")
+            // Specials are season zero on TMDB, and they are not a season of the series.
+            if (number <= 0) return@mapNotNull null
+            val episodes = season.optInt("episode_count").takeIf { it > 0 }
+            val air = season.optString("air_date").takeIf { it.isNotBlank() }?.take(10)
+            val name = season.optString("name").ifBlank { "Season $number" }
+            // TMDB states the air date of every episode of the season, so a season that was aired in
+            // two cours is read off those dates: the second cour starts weeks after the first ended,
+            // and each half keeps its own count and its own aired count.
+            val cours = if ((episodes ?: 0) > 12) {
+                val dated = enriching("tmdb:season:$number") {
+                    getObject("$TMDB_URL/tv/$id/season/$number?api_key=$key&language=en")
+                        ?.optJSONArray("episodes")
+                }
+                val dates = dated?.let { array ->
+                    (0 until array.length()).mapNotNull { at ->
+                        val episode = array.optJSONObject(at) ?: return@mapNotNull null
+                        val numberInSeason = episode.optInt("episode_number")
+                        val day = episode.optString("air_date").take(10)
+                        if (numberInSeason <= 0 || day.length != 10) null else numberInSeason to day
+                    }
+                }.orEmpty()
+                coursOf(name, episodes, "series", air?.take(4).orEmpty(), dates)
+            } else {
+                null
+            }
+            Season(
+                number = number,
+                parts = cours ?: listOf(
+                    Part(
+                        title = name,
+                        episodes = episodes,
+                        state = when {
+                            air == null -> State.UNKNOWN
+                            air > today -> State.NOT_YET
+                            else -> State.UNKNOWN
+                        },
+                        startDate = air,
+                        nextEpisode = null,
+                        nextAirDate = null,
+                        seasonKey = air?.take(4).orEmpty(),
+                    ),
+                ),
+            )
+        }
+    }
+
+    private fun tmdbKey(): String? = runCatching {
+        Injekt.get<tachiyomi.domain.tmdb.service.TmdbPreferences>().apiKey().get().takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    private suspend fun tmdbSearch(title: String, key: String): Long? {
+        if (title.isBlank()) return null
+        val url = "$TMDB_URL/search/tv?api_key=$key&language=en&query=" +
+            java.net.URLEncoder.encode(title, "UTF-8")
+        val results = getObject(url)?.optJSONArray("results") ?: return null
+        val wanted = normalise(title)
+        var best: Long? = null
+        var bestScore = Int.MIN_VALUE
+        for (index in 0 until results.length()) {
+            val item = results.optJSONObject(index) ?: continue
+            val id = item.optLong("id")
+            if (id <= 0L) continue
+            val name = item.optString("name").ifBlank { item.optString("original_name") }
+            val score = when {
+                normalise(name) == wanted -> 3
+                normalise(name).startsWith(wanted) -> 2
+                else -> 1
+            }
+            if (score > bestScore) {
+                bestScore = score
+                best = id
+            }
+        }
+        return best
+    }
+
+    private suspend fun tmdbCandidates(query: String): List<Candidate> {
+        val key = tmdbKey() ?: return emptyList()
+        val url = "$TMDB_URL/search/tv?api_key=$key&language=en&query=" +
+            java.net.URLEncoder.encode(query, "UTF-8")
+        val results = getObject(url)?.optJSONArray("results") ?: return emptyList()
+        return (0 until results.length()).mapNotNull { index ->
+            val item = results.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optLong("id")
+            if (id <= 0L) return@mapNotNull null
+            Candidate(
+                id = id,
+                title = item.optString("name").ifBlank { item.optString("original_name") },
+                episodes = null,
+                year = item.optString("first_air_date").takeIf { it.isNotBlank() }?.take(4),
+            )
+        }
+    }
+
+    // ---- MyAnimeList ----
+
+    private suspend fun malSeasons(
+        remoteId: Long?,
+        title: String,
+        failures: MutableList<String> = mutableListOf(),
+    ): List<Season> {
+        val api = runCatching {
+            Injekt.get<eu.kanade.tachiyomi.data.track.TrackerManager>().myAnimeList.relationsApi()
+        }.getOrNull() ?: return emptyList()
+        val start = remoteId ?: api.searchAnime(title).firstOrNull()?.remote_id?.takeIf { it > 0L }
+            ?: return emptyList()
+        val nodes = LinkedHashMap<Long, Node>()
+        // The root of the chain is read under the same net as its neighbours. Outside it, a failure
+        // here escaped to readAnswer and the whole service answer was dropped, or - worse for the
+        // cache - came back empty with partial = false.
+        runCatching { readMal(api, start) }
+            .onFailure { error ->
+                if (error is CancellationException) throw error
+                logcat(LogPriority.DEBUG, error) { "parts: mal entry $start" }
+                failures.add("mal:entry:$start")
+            }
+            .getOrNull()
+            ?.let { nodes[it.id] = it }
+        repeat(2) {
+            val known = nodes.keys.toSet()
+            val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
+                .filterNot { it in known }
+                .distinct()
+                .take(MAX_ENTRIES)
+            readNeighbours(wanted, failures) { id -> readMal(api, id) }.forEach { nodes[it.id] = it }
+        }
+        if (nodes.isEmpty()) return emptyList()
+        // MAL carries no date for the next episode; AniList does, and the two entries are tied by
+        // the MAL id. One request fills the running part's "next ep" instead of leaving it empty.
+        val next = enriching("mal:next") { anilistNextEpisodes(nodes.keys.toList()) }
+            ?: emptyMap()
+        nodes.replaceAll { id, node ->
+            val airing = next[id] ?: return@replaceAll node
+            node.copy(
+                nextEpisode = node.nextEpisode ?: airing.first,
+                nextAirDate = node.nextAirDate ?: airing.second,
+            )
+        }
+        // A season aired in two cours is one entry here, and only its own episode dates say so.
+        val ordered = splitCours(chain(nodes, start)) { node ->
+            enriching("mal:dates:${node.id}") { malEpisodeDates(node.id) }
+                ?: emptyList()
+        }
+        // The films, the OVAs and the specials of the series are parts of it too, and they are not
+        // on the chain: they are gathered beside it, in the order they came out.
+        val extras = nodes.values
+            .filter { node -> node.kind != "series" && ordered.none { it.id == node.id } }
+            .sortedBy { it.startDate.orEmpty() }
+        // A series of a single entry still has one part, and it is answered like any other: the
+        // guide and the strip ask every linked tracker what it knows, and a service that answered
+        // «nothing» for a one-season series left its block empty beside a tracker that filled its
+        // own. Only a lookup that found no entry at all answers nothing.
+        return group(ordered, extras)
+    }
+
+    /** The next episode AniList knows for each MAL entry: the episode number and the day it lands. */
+    private suspend fun anilistNextEpisodes(malIds: List<Long>): Map<Long, Pair<Int?, String?>> {
+        if (malIds.isEmpty()) return emptyMap()
+        val query = """
+            query (${'$'}ids: [Int]) {
+              Page(perPage: 50) {
+                media(idMal_in: ${'$'}ids, type: ANIME) {
+                  idMal
+                  nextAiringEpisode { episode airingAt }
+                }
+              }
+            }
+        """.trimIndent()
+        val body = JSONObject()
+            .put("query", query)
+            .put("variables", JSONObject().put("ids", malIds.map { it.toInt() }))
+            .toString()
+        val json = post(body) ?: return emptyMap()
+        val media = json.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: return emptyMap()
+        val result = mutableMapOf<Long, Pair<Int?, String?>>()
+        for (index in 0 until media.length()) {
+            val item = media.optJSONObject(index) ?: continue
+            val malId = item.optLong("idMal")
+            if (malId <= 0L) continue
+            val next = item.optJSONObject("nextAiringEpisode") ?: continue
+            val at = next.optLong("airingAt")
+            result[malId] = next.optInt("episode").takeIf { it > 0 } to (
+                if (at > 0L) {
+                    java.time.Instant.ofEpochSecond(at)
+                        .atZone(java.time.ZoneId.systemDefault())
+                        .toLocalDate()
+                        .toString()
+                } else {
+                    null
+                }
+                )
+        }
+        return result
+    }
+
+    /**
+     * One MAL entry.
+     *
+     * It throws on a failed read instead of answering null: null here means "this entry says
+     * nothing", and a swallowed exception made a chain cut by failures look complete - which kept it
+     * in the six hour cache and let the guide save it as the catalogue's last word.
+     */
+    private suspend fun readMal(
+        api: eu.kanade.tachiyomi.data.track.myanimelist.MyAnimeListApi,
+        id: Long,
+    ): Node? {
+        val details = api.getAnimeDetails(id.toInt())
+        val relations = api.getAnimeRelations(id)
+        val start = details.start_date.takeIf { it.isNotBlank() }
+        return Node(
+            id = id,
+            title = details.title,
+            episodes = details.total_episodes.takeIf { it > 0L }?.toInt(),
+            state = when {
+                details.publishing_status.contains("not yet", ignoreCase = true) -> State.NOT_YET
+                details.publishing_status.contains("currently", ignoreCase = true) -> State.AIRING
+                else -> State.FINISHED
+            },
+            // The format is what says a film or an OVA is not a season of the series: without it
+            // every MAL entry was filed as a series, so a film sat in the strip as another season.
+            kind = kindOf(details.publishing_type),
+            startDate = start,
+            nextEpisode = null,
+            nextAirDate = null,
+            seasonKey = start?.take(4).orEmpty(),
+            sequelIds = relations.filter { it.first == "sequel" }.map { it.second },
+            prequelIds = relations.filter { it.first == "prequel" }.map { it.second },
+        )
+    }
+}
