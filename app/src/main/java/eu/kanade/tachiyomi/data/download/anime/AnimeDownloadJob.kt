@@ -127,18 +127,12 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
                 (downloadManager.downloaderStart() || downloadManager.isDownloaderActive)
 
             if (!active) {
-                // Not a retry: a retry runs this worker again on WorkManager's backoff, and on mobile data
-                // with the wifi-only rule on the constraint of the request built earlier is satisfied, so it
-                // would run again and again and post the same warning each time. Instead, if the rule is
-                // what stopped this run - the request was built before the rule changed - the queue goes
-                // back to WorkManager with the constraint the rule asks for now, and it waits there,
-                // across a process death, until that constraint is met.
-                if (!downloadManager.hasResumableDownloads) return Result.failure()
-                val onlyWifi = downloadPreferences.downloadOnlyOverWifi().get()
-                if (onlyWifi && !applicationContext.activeNetworkState().isWifi) {
-                    AnimeDownloadJob.start(applicationContext)
-                }
-                return Result.success()
+                // No connection but a queue waiting on it: ask to be run again rather than dropping it.
+                // Rows are QUEUE, not PAUSED, at this point, so the check is about what is waiting, not
+                // about what was paused. The platform's default backoff applies, so the queue can take a
+                // while to come back; that is the documented cost of not holding a constraint that can
+                // never be met on a metered Wi-Fi.
+                return if (downloadManager.hasResumableDownloads) Result.retry() else Result.failure()
             }
 
             setForegroundSafely()
@@ -177,15 +171,11 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
 
             // The network going is not the end of the queue: those rows were paused, not failed, and
             // nothing else would ever bring them back - the downloader skips a pause it thinks is his.
-            // WorkManager holds the request until its constraint is met, which is what brings the queue
-            // back when the connection returns. A stop he asked for ends the work for good.
+            // A stop he asked for ends the work for good.
             if (!isStopped && networkWentDown && downloadManager.hasResumableDownloads) {
-                // The connection went while the queue ran. Handing the work back to WorkManager with the
-                // constraint the rule asks for now is what brings the queue back when the connection
-                // returns, within seconds and even if this process is killed in between; a retry would
-                // instead wake on the backoff, and leaving it to the app process would not survive it.
-                AnimeDownloadJob.start(applicationContext)
-                return Result.success()
+                // Asking WorkManager for another run is what makes the queue carry on by itself when the
+                // connection returns; a stop he asked for ends the work for good.
+                return Result.retry()
             }
 
             // The gate closing is not the end of the queue: wait for it here, in this run, instead of
@@ -251,19 +241,16 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
 
         /** Starts the worker that downloads the queue and keeps it in the foreground. */
         fun start(context: Context) {
-            // The constraint follows the wifi-only rule, because WorkManager holds an unsatisfied constraint
-            // across a process death and runs the work the moment it is met - no polling, no backoff, and
-            // nothing in the app process has to stay alive for the queue to resume. With the rule on, a
-            // queue waiting for Wi-Fi is simply not run until there is Wi-Fi; with it off, any connection
-            // will do.
-            val onlyWifi = Injekt.get<DownloadPreferences>().downloadOnlyOverWifi().get()
+            // CONNECTED, whatever the wifi-only rule says: UNMETERED is a meteredness constraint, not a
+            // transport one, so on metered Wi-Fi (a hotel, an airport, a hotspot) the work would never run
+            // at all, and on unmetered cellular it would run, be stopped by the wifi-only check and be
+            // re-enqueued for ever. The rule itself is enforced in the worker, and the cost - a queue
+            // waiting on the network can take up to the backoff interval to resume - is accepted.
             val request = OneTimeWorkRequestBuilder<AnimeDownloadJob>()
                 .addTag(TAG)
                 .setConstraints(
                     Constraints.Builder()
-                        .setRequiredNetworkType(
-                            if (onlyWifi) NetworkType.UNMETERED else NetworkType.CONNECTED,
-                        )
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
                         .build(),
                 )
                 .build()

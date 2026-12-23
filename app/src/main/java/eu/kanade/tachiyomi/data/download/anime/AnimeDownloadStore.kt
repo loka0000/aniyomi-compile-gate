@@ -67,6 +67,13 @@ class AnimeDownloadStore(
      */
     private val clearEpoch = AtomicLong(0)
 
+    /**
+     * Guards the clear/restore handover. Without it the guard is a read followed by a write, and a clear
+     * that lands between them is undone: the epoch is bumped and the file cleared under this monitor, and
+     * the write of a restore's rows does its check and its write under the same one.
+     */
+    private val storeLock = Any()
+
     /** The epoch the rows returned by the last [restore] belong to. */
     @Volatile
     private var lastSnapshotEpoch = -1L
@@ -156,11 +163,15 @@ class AnimeDownloadStore(
     fun entryCount(): Int = preferences.all.size
 
     fun clear() {
-        preferences.edit {
-            clear()
+        synchronized(storeLock) {
+            // The epoch goes first: a restore that is between its check and its write has to see that a
+            // clear happened, not just the file it is about to rewrite.
+            clearEpoch.incrementAndGet()
+            preferences.edit {
+                clear()
+            }
+            publishCount()
         }
-        clearEpoch.incrementAndGet()
-        publishCount()
     }
 
     /**
@@ -240,7 +251,9 @@ class AnimeDownloadStore(
             publishCount()
             return emptyList()
         }
-        lastSnapshotEpoch = epoch
+        synchronized(storeLock) {
+            lastSnapshotEpoch = epoch
+        }
         publishCount()
         return downloads
     }
@@ -252,9 +265,12 @@ class AnimeDownloadStore(
      * never seen, the caller puts the cleared rows straight back into the file, and the next launch
      * restores and downloads them again.
      */
-    fun addRestored(downloads: List<AnimeDownload>) {
-        if (clearEpoch.get() != lastSnapshotEpoch) return
-        addAll(downloads)
+    fun addRestored(downloads: List<AnimeDownload>): Boolean {
+        synchronized(storeLock) {
+            if (clearEpoch.get() != lastSnapshotEpoch) return false
+            addAll(downloads)
+            return true
+        }
     }
 
     /**

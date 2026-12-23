@@ -1523,9 +1523,10 @@ class AnimeDownloader(
                 }
             }
             if (fromRestore) {
-                // The store re-checks the clear-epoch at the write: a «Clear» between the restore's own
-                // check and this line is otherwise never seen, and the cleared rows go straight back.
-                store.addRestored(added)
+                // The store re-checks the clear-epoch at the write, under the same monitor clear() takes:
+                // a «Clear» that wins keeps the queue empty in memory as well as on disk, so the cleared
+                // episodes do not download in this session and the page does not show them again.
+                if (!store.addRestored(added)) return@update it
             } else {
                 store.addAll(added)
             }
