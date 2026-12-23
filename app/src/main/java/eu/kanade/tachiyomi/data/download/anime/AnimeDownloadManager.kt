@@ -605,8 +605,11 @@ class AnimeDownloadManager(
         val categoriesToExclude =
             downloadPreferences.removeExcludeAnimeCategories().get().map(String::toLong)
 
-        val categoriesForAnime = getCategories.await(anime.id)
-            .map { it.id }
+        // Categories live on the parent, and a season row is never in one: reading only the
+        // season's own categories meant the excluded-category rule protected nothing on the paths
+        // that delete the most at once. The parent's categories count as the season's own.
+        val categoriesForAnime = listOfNotNull(anime.id, anime.parentId)
+            .flatMap { owner -> getCategories.await(owner).map { it.id } }
             .ifEmpty { listOf(0) }
         val filteredCategoryAnime = if (categoriesForAnime.intersect(categoriesToExclude).isNotEmpty()) {
             episodes.filterNot { it.seen }
