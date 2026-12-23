@@ -3080,14 +3080,20 @@ class PlayerViewModel @JvmOverloads constructor(
         }
 
     fun updateVideo(video: Video) {
+        // The address the item had before this update, which is the address its subtitle record was
+        // written with.
+        val previousUrl = currentVideo.value?.videoUrl
         _currentVideo.update { _ -> video }
         // Re-pointed at the address the player really has, not rebuilt from the selection: a source
         // that serves through this app's own server rewrites the address after the subtitle was
         // written down, and the cast matches a subtitle to its item by exact address. Rebuilding
         // read `_selectedSubtitles`, which for a subtitle the player added is usually still -1, so a
         // good record was replaced with «no subtitle».
+        // Only the record of the item being updated is re-pointed: rewriting whichever record was
+        // there relabelled the previous episode's subtitle to this address, and a cast of the new
+        // item then burned the old file.
         val existing = CastSubtitleSource.current
-        if (existing != null && existing.hasSomething) {
+        if (existing != null && existing.hasSomething && existing.videoUrl == previousUrl) {
             CastSubtitleSource.current = existing.copy(videoUrl = video.videoUrl)
         } else {
             publishCastSubtitle()
