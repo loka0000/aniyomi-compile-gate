@@ -209,6 +209,7 @@ private fun getSwipeAction(
             icon = when (downloadState) {
                 MangaDownload.State.NOT_DOWNLOADED, MangaDownload.State.ERROR -> Icons.Outlined.Download
                 MangaDownload.State.QUEUE, MangaDownload.State.DOWNLOADING -> Icons.Outlined.FileDownloadOff
+                MangaDownload.State.PAUSED -> Icons.Outlined.PlayArrow
                 MangaDownload.State.DOWNLOADED -> Icons.Outlined.Delete
             },
             background = background,

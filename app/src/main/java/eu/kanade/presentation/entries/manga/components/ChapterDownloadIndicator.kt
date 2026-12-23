@@ -60,13 +60,14 @@ fun ChapterDownloadIndicator(
             modifier = modifier,
             onClick = onClick,
         )
-        MangaDownload.State.QUEUE, MangaDownload.State.DOWNLOADING -> DownloadingIndicator(
-            enabled = enabled,
-            modifier = modifier,
-            downloadState = downloadState,
-            downloadProgressProvider = downloadProgressProvider,
-            onClick = onClick,
-        )
+        MangaDownload.State.QUEUE, MangaDownload.State.DOWNLOADING, MangaDownload.State.PAUSED ->
+            DownloadingIndicator(
+                enabled = enabled,
+                modifier = modifier,
+                downloadState = downloadState,
+                downloadProgressProvider = downloadProgressProvider,
+                onClick = onClick,
+            )
         MangaDownload.State.DOWNLOADED -> DownloadedIndicator(
             enabled = enabled,
             modifier = modifier,

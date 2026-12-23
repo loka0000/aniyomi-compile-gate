@@ -70,6 +70,14 @@ data class MangaDownload(
         DOWNLOADING(2),
         DOWNLOADED(3),
         ERROR(4),
+
+        /**
+         * Stopped on purpose, and still in the queue.
+         *
+         * Its number is above DOWNLOADING so the downloader's "is this one to work on" test leaves
+         * it alone, and it keeps its place and its bytes until he starts it again.
+         */
+        PAUSED(5),
     }
 
     companion object {
