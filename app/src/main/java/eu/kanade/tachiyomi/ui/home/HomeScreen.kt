@@ -213,7 +213,7 @@ object HomeScreen : Screen() {
                             navigator.push(MangaScreen(it.mangaIdToOpen))
                         }
                         if (it is Tab.More && it.toDownloads) {
-                            navigator.push(DownloadsTab)
+                            navigator.push(DownloadsTab(it.downloadPage))
                         }
                     }
                 }
@@ -358,6 +358,6 @@ object HomeScreen : Screen() {
         data object Updates : Tab
         data object History : Tab
         data class Browse(val toExtensions: Boolean = false, val anime: Boolean = false) : Tab
-        data class More(val toDownloads: Boolean) : Tab
+        data class More(val toDownloads: Boolean, val downloadPage: Int = 0) : Tab
     }
 }

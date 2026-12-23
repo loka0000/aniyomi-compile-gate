@@ -75,7 +75,13 @@ import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.TabText
 import tachiyomi.presentation.core.i18n.stringResource
 
-data object DownloadsTab : Tab {
+/**
+ * The download queue, opening on the stack the caller came for: page 0 is the anime queue and page 1
+ * is the manga queue. Both notification shortcuts used to land on this screen with nothing said about
+ * the stack, so the pager always opened on anime and a manga download notification showed the anime
+ * queue.
+ */
+data class DownloadsTab(val initialPage: Int = 0) : Tab {
 
     override val options: TabOptions
         @Composable
@@ -104,7 +110,7 @@ data object DownloadsTab : Tab {
             derivedStateOf { mangaDownloadList.sumOf { it.subItems.size } }
         }
 
-        val state = rememberPagerState { 2 }
+        val state = rememberPagerState(initialPage = initialPage) { 2 }
         val snackbarHostState = remember { SnackbarHostState() }
 
         val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())

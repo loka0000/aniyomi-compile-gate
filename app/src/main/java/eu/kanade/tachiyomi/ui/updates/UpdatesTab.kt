@@ -41,7 +41,7 @@ data object UpdatesTab : Tab {
             )
         }
     override suspend fun onReselect(navigator: Navigator) {
-        navigator.push(DownloadsTab)
+        navigator.push(DownloadsTab())
     }
 
     @Composable
