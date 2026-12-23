@@ -428,8 +428,7 @@ class AnimeDownloadManager(
         // provider is not asked about it, because it knows nothing about that folder.
         if (source is AnimeVideosSource) {
             return try {
-                deleteFolderVideos(filteredEpisodes, source)
-                DeleteResult(filteredEpisodes, skipped)
+                DeleteResult(deleteFolderVideos(filteredEpisodes, source), skipped)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 logcat(LogPriority.ERROR, e) { "Could not delete the downloaded episodes" }
@@ -477,14 +476,21 @@ class AnimeDownloadManager(
      * provider: the source removes the file, and the episode rows are dropped so the list is right
      * at once instead of at the next folder refresh.
      */
-    private suspend fun deleteFolderVideos(episodes: List<Episode>, source: AnimeVideosSource) {
-        if (episodes.isEmpty()) return
-        episodes.forEach { episode ->
+    private suspend fun deleteFolderVideos(episodes: List<Episode>, source: AnimeVideosSource): List<Episode> {
+        if (episodes.isEmpty()) return emptyList()
+        // What the source says it took, not what it was asked for: a file that would not go kept its
+        // row and lost its place in the folder listing, so the video came back on the next refresh
+        // with nothing saying it was ever meant to be deleted.
+        val removed = episodes.filter { episode ->
             runCatching { source.deleteVideo(episode.url) }
                 .onFailure { logcat(LogPriority.WARN, it) { "Could not delete a video from the folder" } }
+                .getOrDefault(false)
         }
-        runCatching { Injekt.get<EpisodeRepository>().removeEpisodesWithIds(episodes.map { it.id }) }
-            .onFailure { logcat(LogPriority.WARN, it) { "Could not drop the rows of the deleted videos" } }
+        if (removed.isNotEmpty()) {
+            runCatching { Injekt.get<EpisodeRepository>().removeEpisodesWithIds(removed.map { it.id }) }
+                .onFailure { logcat(LogPriority.WARN, it) { "Could not drop the rows of the deleted videos" } }
+        }
+        return removed
     }
 
     /**
