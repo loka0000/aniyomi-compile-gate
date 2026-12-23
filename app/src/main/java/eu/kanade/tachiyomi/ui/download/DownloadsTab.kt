@@ -142,10 +142,17 @@ data object DownloadsTab : Tab {
                                 modifier = Modifier.weight(1f, false),
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (animeDownloadCount > 0) {
+                            // The count of the page that is showing, not always the anime queue: the
+                            // title painted the anime total while the manga page was open.
+                            val shownDownloadCount = if (state.currentPage == 0) {
+                                animeDownloadCount
+                            } else {
+                                mangaDownloadCount
+                            }
+                            if (shownDownloadCount > 0) {
                                 val pillAlpha = if (isSystemInDarkTheme()) 0.12f else 0.08f
                                 Pill(
-                                    text = "$animeDownloadCount",
+                                    text = "$shownDownloadCount",
                                     modifier = Modifier.padding(start = 4.dp),
                                     color = MaterialTheme.colorScheme.onBackground
                                         .copy(alpha = pillAlpha),
