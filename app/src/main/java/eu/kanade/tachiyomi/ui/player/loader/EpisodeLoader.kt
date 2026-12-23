@@ -246,6 +246,23 @@ class EpisodeLoader {
          * he picked: this is what lets the sheet take the player's answer instead of asking for it a
          * second time.
          */
+
+        /**
+         * Forgets what was resolved for one episode, before that episode is opened again.
+         *
+         * The cache is per session so the servers sheet and the player ask the source once, but a
+         * signed address the source hands back has its own life: a second open of the same episode
+         * was given the first open's links, and a link that had expired came back dead with no
+         * second ask. Dropping this episode's entries at the start of an open keeps the cache doing
+         * its job within that open and makes the next one resolve fresh.
+         */
+        fun forgetEpisode(episodeId: Long) {
+            if (episodeId <= 0L) return
+            // The key carries the episode between two separators, so this matches that segment and
+            // not a longer number that happens to start with it.
+            resolvedVideos.keys.removeAll { it.contains("|$episodeId|") }
+        }
+
         fun cachedHosterVideos(source: AnimeSource, hoster: Hoster, episodeId: Long): List<Video>? =
             cacheKey(source, episodeId, hoster)?.let { resolvedVideos[it] }
 

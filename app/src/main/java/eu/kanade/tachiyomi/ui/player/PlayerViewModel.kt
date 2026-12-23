@@ -2744,6 +2744,10 @@ class PlayerViewModel @JvmOverloads constructor(
     ): Pair<InitResult, Result<Boolean>> {
         val defaultResult = InitResult(currentHosterList, qualityIndex, null)
         if (!needsInit(animeId, initialEpisodeId)) return Pair(defaultResult, Result.success(true))
+        // This episode is being opened, so what was resolved for it last time is dropped: a signed
+        // address the source handed back then may be dead by now, and the cache would have handed it
+        // over instead of asking again. Within this open the cache works as before.
+        EpisodeLoader.forgetEpisode(initialEpisodeId)
         return try {
             val anime = getAnime.await(animeId)
             if (anime != null) {
