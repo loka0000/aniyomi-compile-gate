@@ -288,7 +288,8 @@ data object AnimeLibraryTab : Tab {
                     onKeepFiles = { screenModel.keepDownloadsAndMarkSeen(dialog) },
                     message = pluralStringResource(
                         AYMR.plurals.confirm_delete_downloads_mark_seen,
-                        dialog.count,
+                        dialog.markedCount,
+                        dialog.markedCount,
                         dialog.count,
                     ),
                 )

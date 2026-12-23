@@ -69,8 +69,8 @@
         <item quantity="other">%1$d downloaded episodes will be deleted.</item>
     </plurals>
     <plurals name="confirm_delete_downloads_mark_seen">
-        <item quantity="one">Marking %1$d episode as watched also deletes its downloaded file.</item>
-        <item quantity="other">Marking %1$d episodes as watched also deletes their downloaded files.</item>
+        <item quantity="one">Marking %1$d episode as watched also deletes %2$d downloaded file.</item>
+        <item quantity="other">Marking %1$d episodes as watched also deletes %2$d downloaded files.</item>
     </plurals>
     <plurals name="confirm_delete_downloads_season">
         <item quantity="one">Marking the whole season as watched also deletes its %1$d downloaded episode.</item>

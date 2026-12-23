@@ -138,11 +138,11 @@
     </plurals>
     <plurals name="confirm_delete_downloads_mark_seen">
         <item quantity="zero">تعليم المشاهدة مش هيمسح أي ملف.</item>
-        <item quantity="one">تعليم حلقة واحدة كمشاهدة هيمسح ملفها المحمّل.</item>
-        <item quantity="two">تعليم حلقتين كمشاهدة هيمسح ملفاتهم المحمّلة.</item>
-        <item quantity="few">تعليم %1$d حلقات كمشاهدة هيمسح ملفاتهم المحمّلة.</item>
-        <item quantity="many">تعليم %1$d حلقة كمشاهدة هيمسح ملفاتهم المحمّلة.</item>
-        <item quantity="other">تعليم %1$d حلقة كمشاهدة هيمسح ملفاتهم المحمّلة.</item>
+        <item quantity="one">تعليم حلقة واحدة كمشاهدة هيمسح %2$d ملف محمّل.</item>
+        <item quantity="two">تعليم حلقتين كمشاهدة هيمسح %2$d ملف محمّل.</item>
+        <item quantity="few">تعليم %1$d حلقات كمشاهدة هيمسح %2$d ملف محمّل.</item>
+        <item quantity="many">تعليم %1$d حلقة كمشاهدة هيمسح %2$d ملف محمّل.</item>
+        <item quantity="other">تعليم %1$d حلقة كمشاهدة هيمسح %2$d ملف محمّل.</item>
     </plurals>
     <plurals name="confirm_delete_downloads_season">
         <item quantity="zero">تعليم الموسم كله مش هيمسح أي ملف.</item>

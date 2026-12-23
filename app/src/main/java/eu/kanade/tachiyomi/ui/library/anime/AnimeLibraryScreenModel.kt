@@ -529,6 +529,7 @@ class AnimeLibraryScreenModel(
             downloadPreferences.removeAfterMarkedAsRead().get()
         ) {
             screenModelScope.launchIO {
+                var markedCount = 0
                 val count = animes.sumOf { selected ->
                     // Marking seen writes seen = true, and the deletion is handed that state
                     // (SetSeenStatus copies it): the count has to be handed the same, or an
@@ -537,6 +538,7 @@ class AnimeLibraryScreenModel(
                     val episodes = getEpisodesByAnimeId.await(selected.anime.id)
                         .filterNot { it.seen }
                         .map { it.copy(seen = true) }
+                    markedCount += episodes.size
                     if (episodes.isEmpty()) {
                         0
                     } else {
@@ -549,6 +551,7 @@ class AnimeLibraryScreenModel(
                             dialog = Dialog.ConfirmMarkSeen(
                                 anime = animes.map { it.anime },
                                 count = count,
+                                markedCount = markedCount,
                             ),
                         )
                     }
@@ -861,7 +864,7 @@ class AnimeLibraryScreenModel(
             val initialSelection: ImmutableList<CheckboxState<Category>>,
         ) : Dialog
         data class DeleteAnime(val anime: List<Anime>) : Dialog
-        data class ConfirmMarkSeen(val anime: List<Anime>, val count: Int) : Dialog
+        data class ConfirmMarkSeen(val anime: List<Anime>, val count: Int, val markedCount: Int) : Dialog
     }
 
     @Immutable

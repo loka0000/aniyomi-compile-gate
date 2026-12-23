@@ -385,7 +385,12 @@ class AnimeScreen(
                     dialog.wholeSeason ->
                         pluralStringResource(AYMR.plurals.confirm_delete_downloads_season, count, count)
                     dialog.markSeen.isNotEmpty() ->
-                        pluralStringResource(AYMR.plurals.confirm_delete_downloads_mark_seen, count, count)
+                        pluralStringResource(
+                            AYMR.plurals.confirm_delete_downloads_mark_seen,
+                            dialog.markSeen.size,
+                            dialog.markSeen.size,
+                            count,
+                        )
                     else -> pluralStringResource(AYMR.plurals.confirm_delete_downloads, count, count)
                 }
                 // Two actions when marking is what raised the question, both of them finishing the
