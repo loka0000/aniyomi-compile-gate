@@ -170,6 +170,9 @@ internal class MangaDownloadNotifier(private val context: Context) {
      * Only works on Android 8+.
      */
     fun onWarning(reason: String, timeout: Long? = null, contentIntent: PendingIntent? = null, mangaId: Long? = null) {
+        // The progress card goes with it: a pause left it in the shade frozen at «3/20», undismissable,
+        // beside the warning that says why it stopped. The anime notifier already does this.
+        dismissProgress()
         with(errorNotificationBuilder) {
             setContentTitle(context.stringResource(MR.strings.download_notifier_downloader_title))
             setStyle(NotificationCompat.BigTextStyle().bigText(reason))
