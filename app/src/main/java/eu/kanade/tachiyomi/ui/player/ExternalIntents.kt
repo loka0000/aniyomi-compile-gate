@@ -318,17 +318,13 @@ class ExternalIntents {
     private fun addExtrasAndFlags(isSupportedPlayer: Boolean, intent: Intent): Intent {
         return intent.apply {
             putExtra("title", anime.title + " - " + episode.name)
-            // The unit is milliseconds for every player in the supported list, but the type is not.
-            // MX Player documents `position` as an int and its presence is what forces the resume,
-            // and Just Player reads it with getInt: a Long is invisible to both, so they started at
-            // 0:00. VLC and Next Player read a Long, which is why the milliseconds fix sent one.
-            val position = getLastPositionMs()
-            val target = component?.packageName.orEmpty()
-            if (target.startsWith(MX_PLAYER) || target == JUST_PLAYER) {
-                putExtra("position", position.toInt())
-            } else {
-                putExtra("position", position)
-            }
+            // Milliseconds, as an int, for every player. Upstream sent an int and the whole list
+            // reads one: mpv-android and Next Player document an int and Next Player says outright
+            // that a Long is not a substitute, MX Player's presence-forces-resume is an int, and
+            // Just Player and VLC read it with getInt. Sending a Long for «everything else» meant
+            // the default path - no component at all, so no package to choose by - handed a Long to
+            // whatever player he picked, and the episode opened at 0:00.
+            putExtra("position", getLastPositionMs().toInt())
             putExtra("return_result", true)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             if (isSupportedPlayer) putExtra("secure_uri", true)
