@@ -522,7 +522,11 @@ class ExternalIntents {
                     totalSeconds = totalSeconds,
                 ),
             )
-            if (trackPreferences.autoUpdateTrack().get() && currEp.seen) {
+            // The write above is what makes it seen: the row read here still says false on a first
+            // watch, and gating on it meant the external player - the path he uses most - never moved
+            // his tracker the first time an episode was watched, so MAL or AniList stopped wherever
+            // the internal player last left it. The state the write produced is what decides.
+            if (trackPreferences.autoUpdateTrack().get() && seen) {
                 updateTrackEpisodeSeen(currEp.episodeNumber.toDouble(), anime)
             }
             if (seen) {
