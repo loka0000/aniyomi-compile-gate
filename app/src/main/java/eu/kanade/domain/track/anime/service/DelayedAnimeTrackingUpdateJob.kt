@@ -48,16 +48,23 @@ class DelayedAnimeTrackingUpdateJob(private val context: Context, workerParams: 
             delayedTrackingStore.getAnimeItems().forEach { item ->
                 val track = getTracks.await(item.animeId).firstOrNull { it.trackerId == item.trackerId }
                 if (track != null) {
-                    if (track.lastEpisodeSeen >= item.lastEpisodeSeen) {
-                        delayedTrackingStore.removeAnimeRow(item.animeId, item.trackerId)
-                        return@forEach
+                    if (track.lastEpisodeSeen < item.lastEpisodeSeen) {
+                        logcat(LogPriority.DEBUG) {
+                            "Updating delayed track item: ${item.animeId}, last episode read: ${item.lastEpisodeSeen}"
+                        }
                     }
-                    logcat(LogPriority.DEBUG) {
-                        "Updating delayed track item: ${item.animeId}, last episode read: ${item.lastEpisodeSeen}"
-                    }
+                    // Replayed even when the row is already at this number. TrackEpisode is what
+                    // carries the number to the entries linked beside the row, and this item was
+                    // queued because one of them was behind: removing it on the row alone left that
+                    // entry where it was for ever. The row itself is skipped inside by its own
+                    // «episodeNumber <= lastEpisodeSeen» guard, so nothing is ever sent backwards.
                     trackEpisode.await(context, item.animeId, item.lastEpisodeSeen, setupJobOnFailure = false)
                     val after = getTracks.await(item.animeId).firstOrNull { it.trackerId == item.trackerId }
-                    if (after == null || after.lastEpisodeSeen >= item.lastEpisodeSeen) {
+                    val rowSettled = after == null || after.lastEpisodeSeen >= item.lastEpisodeSeen
+                    // The same test the entries' own branch below uses: nothing of his is behind.
+                    val entriesSettled = ExtraTrackLink.get(item.animeId)
+                        .none { item.lastEpisodeSeen > it.lastEpisodeSeen }
+                    if (rowSettled && entriesSettled) {
                         delayedTrackingStore.removeAnimeRow(item.animeId, item.trackerId)
                     }
                 } else if (updateByRemoteId(item, trackerManager)) {
