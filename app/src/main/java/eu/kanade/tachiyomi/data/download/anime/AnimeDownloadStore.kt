@@ -93,8 +93,12 @@ class AnimeDownloadStore(
      * Removes all the downloads from the store.
      */
     fun clear() {
+        // Only its own rows. The manga store still reads this file once, for the queue that is on his
+        // phone when he upgrades, so clearing the whole thing dropped a queue nobody had looked at.
         preferences.edit {
-            clear()
+            preferences.all.forEach { (key, value) ->
+                if ((value as? String)?.let { deserialize(it) } != null) remove(key)
+            }
         }
     }
 

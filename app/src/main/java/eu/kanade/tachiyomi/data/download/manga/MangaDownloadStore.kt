@@ -47,6 +47,11 @@ class MangaDownloadStore(
      */
     private var counter = 0
 
+    /** Set once the queue in the old shared file has been read. Never read twice. */
+    private companion object {
+        const val MIGRATED_KEY = "legacy_migrated"
+    }
+
     /**
      * Adds a list of downloads to the store.
      *
@@ -125,15 +130,23 @@ class MangaDownloadStore(
         val stored = preferences.all
             .mapNotNull { it.value as? String }
             .mapNotNull { deserialize(it) }
-        // Nothing of its own yet: take what the shared file still holds for this queue, and leave
-        // that file alone - the anime store reads and clears its own rows from it.
-        val objs = (
-            stored.ifEmpty {
-                legacyPreferences.all
-                    .mapNotNull { it.value as? String }
-                    .mapNotNull { deserialize(it) }
-            }
-            ).sortedBy { it.order }
+        // The shared file is read exactly once, and only while this store has never migrated.
+        // Falling back on emptiness alone resurrected a queue he had finished or cleared on every
+        // launch: nothing ever removed the old rows, so the first launch copied them, the queue
+        // emptied, and the next launch copied them again.
+        val objs = if (!preferences.getBoolean(MIGRATED_KEY, false)) {
+            val legacy = legacyPreferences.all
+                .mapNotNull { it.value as? String }
+                .mapNotNull { deserialize(it) }
+            // Taken out of the shared file as they are copied: what has been migrated is not left
+            // behind to be migrated again. Only this store's keys go - the anime store's rows in the
+            // same file do not decode here and are left where they are.
+            legacyPreferences.edit { legacy.forEach { remove(it.chapterId.toString()) } }
+            preferences.edit { putBoolean(MIGRATED_KEY, true) }
+            legacy.sortedBy { it.order }
+        } else {
+            stored.sortedBy { it.order }
+        }
 
         val downloads = mutableListOf<MangaDownload>()
         if (objs.isNotEmpty()) {
