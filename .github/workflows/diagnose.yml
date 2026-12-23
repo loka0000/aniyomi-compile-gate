@@ -1,0 +1,55 @@
+name: diagnose
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the tree
+        uses: actions/checkout@v4
+
+      - name: "1: is the test file in this commit"
+        if: always()
+        run: |
+          git log --oneline -1
+          echo "--- ls-tree ---"
+          git ls-tree -r --name-only HEAD | grep -i AnimeLinkAllScreenshotTest || echo "NOT IN TREE"
+          echo "--- ls of the directory ---"
+          ls -la app/src/test/java/eu/kanade/presentation/track/anime/ || echo "NO SUCH DIRECTORY"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: "2: what the test compiler produced"
+        if: always()
+        run: |
+          chmod +x gradlew
+          bash .github/scripts/build-flexible-adapter.sh
+          ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:compileDebugUnitTestKotlin 2>&1 | tail -15 || true
+          echo "=== find app/build for ScreenshotTest or LinkAll ==="
+          find app/build -name '*ScreenshotTest*' -o -name '*LinkAll*' 2>/dev/null | head -50 || true
+          echo "=== anime package dirs under kotlin-classes ==="
+          find app/build/tmp/kotlin-classes -maxdepth 6 -type d -name anime 2>/dev/null | head || true
+          echo "=== compiled Test classes in debugUnitTest ==="
+          find app/build/tmp/kotlin-classes/debugUnitTest -name '*Test.class' 2>/dev/null | head -20 || true
+
+      - name: "3: wildcard filter run with discovery logging"
+        if: always()
+        run: |
+          ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:testDebugUnitTest --tests "*AnimeLinkAllScreenshotTest" -Proborazzi.test.record=true --info 2>&1 | grep -iE "screenshot|no tests|test .*started|executing test" | tail -60 || true
+
+      - name: "4: every compiled unit test class"
+        if: always()
+        run: |
+          find app/build/tmp/kotlin-classes/debugUnitTest -name '*Test.class' 2>/dev/null | head -20 || echo "NO CLASSES"
+          echo "=== roborazzi output dir ==="
+          ls -la app/build/outputs/roborazzi/ 2>/dev/null || echo "NO ROBORAZZI OUTPUT"
