@@ -74,17 +74,19 @@ class SetReadStatus(
         Result.Success
     }
 
-    suspend fun await(mangaId: Long, read: Boolean): Result = withNonCancellableContext {
-        await(
-            read = read,
-            chapters = chapterRepository
-                .getChapterByMangaId(mangaId)
-                .toTypedArray(),
-        )
-    }
+    suspend fun await(mangaId: Long, read: Boolean, deleteDownloads: Boolean = true): Result =
+        withNonCancellableContext {
+            await(
+                read = read,
+                chapters = chapterRepository
+                    .getChapterByMangaId(mangaId)
+                    .toTypedArray(),
+                deleteDownloads = deleteDownloads,
+            )
+        }
 
-    suspend fun await(manga: Manga, read: Boolean) =
-        await(manga.id, read)
+    suspend fun await(manga: Manga, read: Boolean, deleteDownloads: Boolean = true) =
+        await(manga.id, read, deleteDownloads)
 
     sealed interface Result {
         data object Success : Result

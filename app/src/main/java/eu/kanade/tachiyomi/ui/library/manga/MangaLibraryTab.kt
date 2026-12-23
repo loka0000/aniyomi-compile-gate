@@ -290,6 +290,9 @@ data object MangaLibraryTab : Tab {
                 ConfirmDeleteDownloadsDialog(
                     onDismissRequest = onDismissRequest,
                     onConfirm = { screenModel.confirmMarkRead(dialog) },
+                    // Without this the dialog offered only Cancel, which marks nothing, or OK, which
+                    // marks and deletes: keeping the files meant not marking them at all.
+                    onKeepFiles = { screenModel.keepDownloadsAndMarkRead(dialog) },
                     message = pluralStringResource(
                         AYMR.plurals.confirm_delete_downloads_mark_read,
                         dialog.count,
