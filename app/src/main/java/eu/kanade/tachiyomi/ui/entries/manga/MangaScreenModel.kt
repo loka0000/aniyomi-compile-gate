@@ -912,7 +912,9 @@ class MangaScreenModel(
         // nothing (the same reason DeleteLibraryEntryDialog hides its delete checkbox for local
         // entries), so asking here would promise a deletion that never happens.
         if (manga.isLocal()) return emptyList()
-        return downloadManager.chaptersThatWouldBeDeleted(candidates, manga)
+        // The same flag the deletion is given: a read deletion is the one the bookmark rule and the
+        // excluded category filter, and the count has to be filtered by it too.
+        return downloadManager.chaptersThatWouldBeDeleted(candidates, manga, onRead = thenMarkRead)
     }
 
     /** Runs the deletion the confirmation was asked for. */

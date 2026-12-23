@@ -87,15 +87,36 @@ class MangaDownloadPendingDeleter(
      */
     @Synchronized
     fun getPendingChapters(): Map<Manga, List<Chapter>> {
-        val entries = decodeAll()
-        preferences.edit {
-            clear()
-        }
-        lastAddedEntry = null
-
-        return entries.associate { (chapters, manga) ->
+        // Read, not taken: the store used to be cleared here, before anything had been deleted, so a
+        // chapter whose extension was gone was dropped by the caller's `continue` and forgotten for
+        // ever, and a deletion that failed took the only note of the file with it. What is deleted is
+        // removed afterwards, by [removeDeleted].
+        return decodeAll().associate { (chapters, manga) ->
             manga.toModel() to chapters.map { it.toModel() }
         }
+    }
+
+    /**
+     * Forgets the chapters that have actually been deleted, and keeps the rest for the next try.
+     *
+     * A series whose extension is gone cannot be deleted by the downloader, which needs it to work
+     * out the folder. Those stay here, so nothing on disk is left with nothing left to say it was
+     * meant to go.
+     */
+    @Synchronized
+    fun removeDeleted(mangaId: Long, chapterIds: Collection<Long>) {
+        val key = mangaId.toString()
+        val raw = preferences.getString(key, null) ?: return
+        val entry = runCatching { json.decodeFromString<Entry>(raw) }.getOrNull() ?: return
+        val remaining = entry.chapters.filterNot { it.id in chapterIds }
+        preferences.edit {
+            if (remaining.isEmpty()) {
+                remove(key)
+            } else {
+                putString(key, json.encodeToString(entry.copy(chapters = remaining)))
+            }
+        }
+        lastAddedEntry = null
     }
 
     /**

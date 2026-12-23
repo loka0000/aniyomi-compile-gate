@@ -13,7 +13,9 @@ class DeleteChapterDownload(
 
     suspend fun awaitAll(manga: Manga, vararg chapters: Chapter) = withNonCancellableContext {
         sourceManager.get(manga.source)?.let { source ->
-            downloadManager.deleteChapters(chapters.toList(), manga, source)
+            // The read road: this is the deletion that follows marking read, so the excluded
+            // category's «only what has not been read» rule and the bookmark rule apply to it.
+            downloadManager.deleteChapters(chapters.toList(), manga, source, onRead = true)
         }
     }
 }

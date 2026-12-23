@@ -510,7 +510,8 @@ class MangaLibraryScreenModel(
                     if (chapters.isEmpty()) {
                         0
                     } else {
-                        downloadManager.chaptersThatWouldBeDeleted(chapters, selected.manga).size
+                        // A read deletion: the same rules the deletion itself will apply.
+                        downloadManager.chaptersThatWouldBeDeleted(chapters, selected.manga, onRead = true).size
                     }
                 }
                 if (count > 0) {

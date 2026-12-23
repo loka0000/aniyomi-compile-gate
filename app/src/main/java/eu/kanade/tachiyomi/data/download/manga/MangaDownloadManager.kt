@@ -261,23 +261,49 @@ class MangaDownloadManager(
      * @param manga the manga of the chapters.
      * @param source the source of the chapters.
      */
-    fun deleteChapters(chapters: List<Chapter>, manga: Manga, source: MangaSource) {
+    fun deleteChapters(
+        chapters: List<Chapter>,
+        manga: Manga,
+        source: MangaSource,
+        onRead: Boolean = false,
+    ) {
         launchIO {
-            val filteredChapters = getChaptersToDelete(chapters, manga)
-            if (filteredChapters.isEmpty()) {
-                return@launchIO
-            }
+            deleteChaptersNow(chapters, manga, source, onRead)
+        }
+    }
 
-            removeFromDownloadQueue(filteredChapters)
+    /**
+     * The deletion itself, answering what is no longer on disk.
+     *
+     * The pending store keeps everything that is not in that answer for the next try, so a chapter
+     * whose file survived a failure is not forgotten.
+     */
+    private suspend fun deleteChaptersNow(
+        chapters: List<Chapter>,
+        manga: Manga,
+        source: MangaSource,
+        onRead: Boolean,
+    ): List<Chapter> {
+        val filteredChapters = getChaptersToDelete(chapters, manga, onRead)
+        if (filteredChapters.isEmpty()) {
+            return emptyList()
+        }
 
-            val (mangaDir, chapterDirs) = provider.findChapterDirs(filteredChapters, manga, source)
-            chapterDirs.forEach { it.delete() }
-            cache.removeChapters(filteredChapters, manga)
+        removeFromDownloadQueue(filteredChapters)
 
-            // Delete manga directory if empty
-            if (mangaDir?.listFiles()?.isEmpty() == true) {
-                deleteManga(manga, source, removeQueued = false)
-            }
+        val (mangaDir, chapterDirs) = provider.findChapterDirs(filteredChapters, manga, source)
+        chapterDirs.forEach { it.delete() }
+        cache.removeChapters(filteredChapters, manga)
+
+        // Delete manga directory if empty
+        if (mangaDir?.listFiles()?.isEmpty() == true) {
+            deleteManga(manga, source, removeQueued = false)
+        }
+
+        // What is no longer on disk, asked after the cache has been told: the pending store keeps
+        // everything that is not in this answer for the next try.
+        return filteredChapters.filterNot {
+            isChapterDownloaded(it.name, it.scanlator, manga.title, manga.source)
         }
     }
 
@@ -329,7 +355,10 @@ class MangaDownloadManager(
      * @param manga the manga of the chapters.
      */
     suspend fun enqueueChaptersToDelete(chapters: List<Chapter>, manga: Manga) {
-        pendingDeleter.addChapters(getChaptersToDelete(chapters, manga), manga)
+        // A read path: every caller queues a chapter because it has just been read - the reader when
+        // it closes, the notification's mark-as-read. The flag says so, so the excluded category and
+        // the bookmark rule still apply here.
+        pendingDeleter.addChapters(getChaptersToDelete(chapters, manga, onRead = true), manga)
     }
 
     /**
@@ -337,9 +366,18 @@ class MangaDownloadManager(
      */
     fun deletePendingChapters() {
         val pendingChapters = pendingDeleter.getPendingChapters()
-        for ((manga, chapters) in pendingChapters) {
-            val source = sourceManager.get(manga.source) ?: continue
-            deleteChapters(chapters, manga, source)
+        launchIO {
+            for ((manga, chapters) in pendingChapters) {
+                // A series whose extension is gone stays in the store rather than being dropped: it
+                // cannot be deleted without the extension, and forgetting it here left the file on
+                // disk for ever with nothing left to say it was meant to go.
+                val source = sourceManager.get(manga.source) ?: continue
+                // Only what has actually gone is forgotten: the record used to be dropped the moment
+                // the deletion was started, and a deletion that failed took the only note of the
+                // file with it.
+                val settled = deleteChaptersNow(chapters, manga, source, onRead = true)
+                pendingDeleter.removeDeleted(manga.id, settled.map { it.id })
+            }
         }
     }
 
@@ -413,12 +451,20 @@ class MangaDownloadManager(
      * The confirmation asks with this number, so it names what will go instead of the size of the
      * selection, and a mark-read that deletes nothing asks nothing.
      */
-    suspend fun chaptersThatWouldBeDeleted(chapters: List<Chapter>, manga: Manga): List<Chapter> {
-        return getChaptersToDelete(chapters, manga)
+    suspend fun chaptersThatWouldBeDeleted(
+        chapters: List<Chapter>,
+        manga: Manga,
+        onRead: Boolean = false,
+    ): List<Chapter> {
+        return getChaptersToDelete(chapters, manga, onRead)
             .filter { isChapterDownloaded(it.name, it.scanlator, manga.title, manga.source) }
     }
 
-    private suspend fun getChaptersToDelete(chapters: List<Chapter>, manga: Manga): List<Chapter> {
+    private suspend fun getChaptersToDelete(
+        chapters: List<Chapter>,
+        manga: Manga,
+        onRead: Boolean,
+    ): List<Chapter> {
         // Retrieve the categories that are set to exclude from being deleted on read
         val categoriesToExclude = downloadPreferences.removeExcludeCategories().get().map(
             String::toLong,
@@ -427,13 +473,18 @@ class MangaDownloadManager(
         val categoriesForManga = getCategories.await(manga.id)
             .map { it.id }
             .ifEmpty { listOf(0) }
-        val filteredCategoryManga = if (categoriesForManga.intersect(categoriesToExclude).isNotEmpty()) {
-            chapters.filterNot { it.read }
-        } else {
-            chapters
-        }
+        // Both rules below are rules about a read, and they were applied to every deletion: an
+        // explicit delete of a bookmarked chapter then did nothing at all - the list came back
+        // empty, no confirmation appeared, and the file stayed with nothing said. The anime side
+        // separates the two with its onRead flag for exactly this.
+        val filteredCategoryManga =
+            if (onRead && categoriesForManga.intersect(categoriesToExclude).isNotEmpty()) {
+                chapters.filterNot { it.read }
+            } else {
+                chapters
+            }
 
-        return if (!downloadPreferences.removeBookmarkedChapters().get()) {
+        return if (onRead && !downloadPreferences.removeBookmarkedChapters().get()) {
             filteredCategoryManga.filterNot { it.bookmark }
         } else {
             filteredCategoryManga
