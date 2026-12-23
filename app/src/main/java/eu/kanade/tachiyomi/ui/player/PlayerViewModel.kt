@@ -407,9 +407,12 @@ class PlayerViewModel @JvmOverloads constructor(
             engine.state.collect { engineState ->
                 // Filled here, from the engine that is actually playing. Cheap: it only reloads the
                 // sheets when the lists themselves changed.
-                val signature = engineState.audioTracks.joinToString { it.id } +
+                // Ids and names, not ids alone: a server switch to a file with the same ids - routine
+                // for MP4s - kept the previous file's names and languages in the sheet, and the
+                // preferred-language pick matched against the old languages.
+                val signature = engineState.audioTracks.joinToString { "${it.id}:${it.name}:${it.language}" } +
                     "|" +
-                    engineState.subtitleTracks.joinToString { it.id }
+                    engineState.subtitleTracks.joinToString { "${it.id}:${it.name}:${it.language}" }
                 if (signature != engineTrackSignature) {
                     engineTrackSignature = signature
                     loadTracks()
