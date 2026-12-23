@@ -68,6 +68,10 @@ class AnimeDownloadManager(
 
     // For use by DownloadService only
     fun downloaderStart() = downloader.start()
+
+    /** Whether the store still holds rows the queue could not resolve. */
+    val hasStoredRows: Boolean
+        get() = downloader.hasStoredRows
     fun downloaderStop(reason: String? = null) = downloader.stop(reason)
 
     val isDownloaderRunning
@@ -213,7 +217,9 @@ class AnimeDownloadManager(
             addAll(0, fresh)
             reorderQueue(this)
         }
-        if (!AnimeDownloadJob.isRunning(context)) startDownloads()
+        // The downloader's own flag, not a blocking WorkManager query: this is reached from the
+        // player-close path on the main thread.
+        if (!downloader.isRunning) startDownloads()
     }
 
     /**

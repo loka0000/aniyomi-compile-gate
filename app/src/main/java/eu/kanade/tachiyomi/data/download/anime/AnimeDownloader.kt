@@ -107,6 +107,10 @@ class AnimeDownloader(
      */
     private val store = AnimeDownloadStore(context)
 
+    /** Whether the store still holds rows, including ones this launch could not resolve. */
+    val hasStoredRows: Boolean
+        get() = store.hasEntries()
+
     /**
      * Queue where active downloads are kept.
      */
@@ -366,7 +370,7 @@ class AnimeDownloader(
         cancelDownloaderJob()
 
         partials.clearAll()
-        internalClearQueue()
+        internalClearQueue(emptyList())
         // «Clear queue» is the one that really means everything goes.
         store.clear()
         notifier.dismissProgress()
@@ -1446,7 +1450,12 @@ class AnimeDownloader(
 
     private fun addAllToQueue(downloads: List<AnimeDownload>) {
         _queueState.update {
-            downloads.forEach { download ->
+            // Deduped before the write: the write used to come first, so memory kept the old row and the
+            // file got the new one - and two rows for one episode meant one never left QUEUE, so the job
+            // and its foreground notification never ended.
+            val known = it.mapTo(mutableSetOf()) { download -> download.episode.id }
+            val added = downloads.filterNot { download -> download.episode.id in known }
+            added.forEach { download ->
                 // A download restored as paused stays paused, and one the downloader gave up on
                 // stays given up on: this line runs on restore and on every reorder, and setting an
                 // ERROR row back to QUEUE rewrote failed=false and retried it on the next start.
@@ -1459,8 +1468,8 @@ class AnimeDownloader(
                     download.status = AnimeDownload.State.QUEUE
                 }
             }
-            store.addAll(downloads)
-            it + downloads
+            store.addAll(added)
+            it + added
         }
     }
 
@@ -1511,9 +1520,13 @@ class AnimeDownloader(
         removeFromQueueIf { it.anime.id == anime.id }
     }
 
-    private fun internalClearQueue() {
-        _queueState.update {
-            it.forEach { download ->
+    private fun internalClearQueue(kept: List<AnimeDownload>) {
+        _queueState.update { current ->
+            // Worked out inside the write: computing it before pause() dropped a row queued in that
+            // window from memory and never rewrote it.
+            val keptIds = kept.mapTo(mutableSetOf()) { it.episode.id }
+            val leaving = current.filterNot { it.episode.id in keptIds }
+            current.forEach { download ->
                 if (download.status == AnimeDownload.State.DOWNLOADING ||
                     download.status == AnimeDownload.State.QUEUE
                 ) {
@@ -1522,7 +1535,7 @@ class AnimeDownloader(
             }
             // Only the rows that are leaving: clearing the whole file destroyed rows the adapter never
             // held, and the caller then rewrites only the list it was handed.
-            store.removeAll(it)
+            store.removeAll(leaving)
             emptyList()
         }
     }

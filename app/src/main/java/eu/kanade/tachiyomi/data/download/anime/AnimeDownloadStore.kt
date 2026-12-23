@@ -97,6 +97,10 @@ class AnimeDownloadStore(
     /**
      * Removes all the downloads from the store.
      */
+
+    /** Whether the file holds any row at all, including ones this launch could not resolve. */
+    fun hasEntries(): Boolean = preferences.all.isNotEmpty()
+
     fun clear() {
         preferences.edit {
             clear()
