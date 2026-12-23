@@ -1014,10 +1014,13 @@ class AnimeScreenModel(
             }
             // The season's own anime, not the page's: with the parent, every file lookup was false,
             // no dialog appeared and the season's files were deleted with no confirmation at all.
+            // Read from the repository when the page's state does not hold the season - it holds only
+            // the seasons it has loaded, and a season missing from it fell back to the parent.
             val seasonAnime = successState?.seasons
                 ?.firstOrNull { it.seasonAnime.anime.id == seasonId }
                 ?.seasonAnime
                 ?.anime
+                ?: animeRepository.getAnimeById(seasonId)
             val willDelete = if (downloadPreferences.confirmBeforeDeleteDownloads().get()) {
                 episodesThatWillBeDeleted(episodes, thenMarkSeen = true, anime = seasonAnime)
             } else {
