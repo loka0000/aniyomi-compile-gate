@@ -169,10 +169,24 @@ class PlayerActivity : BaseActivity() {
                 video = video,
                 // The player counts seconds and the cast controller counts milliseconds: sending
                 // seconds made the TV start at a fraction of a second instead of the real position.
-                positionMs = (viewModel.pos.value * 1000L).toLong(),
+                // While the episode is still loading, pos and duration still hold the previous one's
+                // numbers - resetState does not clear them and only the engine writes them - so the
+                // TV started at another episode's second and the bar and the end test compared
+                // against another episode's length, which is why a shorter episode played on the TV
+                // never looked finished. The resume point is what the player itself uses here.
+                positionMs = if (viewModel.isLoadingEpisode.value) {
+                    (episode.lastSecondSeen * 1000L).toLong()
+                } else {
+                    (viewModel.pos.value * 1000L).toLong()
+                },
                 // What the player knows the episode to be, so the bar and the end of the episode
-                // have a length even when the TV is given a stream that carries none.
-                durationMs = (viewModel.duration.value * 1000L).toLong(),
+                // have a length even when the TV is given a stream that carries none. Zero while the
+                // episode is loading: no length is better than the last episode's.
+                durationMs = if (viewModel.isLoadingEpisode.value) {
+                    0L
+                } else {
+                    (viewModel.duration.value * 1000L).toLong()
+                },
             )
         }
 
