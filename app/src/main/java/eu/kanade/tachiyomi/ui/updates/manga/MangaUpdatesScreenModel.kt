@@ -10,6 +10,9 @@ import eu.kanade.core.preference.asState
 import eu.kanade.core.util.addOrRemove
 import eu.kanade.core.util.insertSeparators
 import eu.kanade.domain.items.chapter.interactor.SetReadStatus
+import eu.kanade.domain.track.manga.interactor.TrackChapter
+import eu.kanade.domain.track.model.AutoTrackState
+import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.presentation.entries.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.updates.manga.MangaUpdatesUiModel
 import eu.kanade.tachiyomi.data.download.manga.MangaDownloadCache
@@ -57,6 +60,8 @@ class MangaUpdatesScreenModel(
     private val downloadPreferences: DownloadPreferences = Injekt.get(),
     private val updateChapter: UpdateChapter = Injekt.get(),
     private val setReadStatus: SetReadStatus = Injekt.get(),
+    private val trackChapter: TrackChapter = Injekt.get(),
+    private val trackPreferences: TrackPreferences = Injekt.get(),
     private val getUpdates: GetMangaUpdates = Injekt.get(),
     private val getManga: GetManga = Injekt.get(),
     private val getChapter: GetChapter = Injekt.get(),
@@ -250,6 +255,14 @@ class MangaUpdatesScreenModel(
             chapters = chapters.toTypedArray(),
             deleteDownloads = deleteDownloads,
         )
+        // The tracker step the series page and the anime Updates tab run. Without it, marking a
+        // chapter read from here changed nothing on his public list.
+        if (read && trackPreferences.autoUpdateTrackOnMarkRead().get() == AutoTrackState.ALWAYS) {
+            val context = Injekt.get<Application>()
+            chapters.groupBy { it.mangaId }.forEach { (mangaId, ofManga) ->
+                trackChapter.await(context, mangaId, ofManga.maxOf { it.chapterNumber })
+            }
+        }
     }
 
     /** Marks them read after the confirmation. */
