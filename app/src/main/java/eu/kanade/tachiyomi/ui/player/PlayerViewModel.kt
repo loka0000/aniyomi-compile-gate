@@ -869,6 +869,11 @@ class PlayerViewModel @JvmOverloads constructor(
      */
     fun onFinishLoadingTracks() {
         val engine = media3Engine()
+        val itemUrl = currentVideo.value?.videoUrl
+        // The first track list of the item now loaded. The preference pick runs then and not on every
+        // later change: a subtitle added after the item is loaded changes the list, and picking again
+        // would take the sheet off the track he is reading.
+        val freshItem = restoreTracksPending || appliedTrackToken != itemLoadToken || appliedTrackUrl != itemUrl
         val preferredSubtitle = trackSelect.getPreferredTrackIndex(subtitleTracks.value)
         // Never the «Off» row as the default: it is the first entry of the list, and taking it here
         // would turn every episode's subtitles off on load.
@@ -883,7 +888,7 @@ class PlayerViewModel @JvmOverloads constructor(
                 activity.player.secondarySid = -1
                 activity.player.sid = -1
             }
-        } else {
+        } else if (freshItem) {
             (preferredSubtitle ?: subtitleTracks.value.firstOrNull { it.id != -1 })?.let {
                 if (engine != null) {
                     // What the engine plays is what the sheet ticks, from the first load on. Without
@@ -908,11 +913,6 @@ class PlayerViewModel @JvmOverloads constructor(
             }
         }
 
-        // The cast reads this when it starts, and the track the engine picked on its own was never
-        // written down: casting a playing episode with subtitles on gave a TV with none until the
-        // sheet was touched.
-        publishCastSubtitle()
-
         val preferredAudio = trackSelect.getPreferredTrackIndex(audioTracks.value, subtitle = false)
         if (audioOffByUser) {
             // Off stays off, the way the subtitle does: a reload of the list does not turn the
@@ -923,7 +923,7 @@ class PlayerViewModel @JvmOverloads constructor(
             } else {
                 MPVLib.setPropertyString("aid", "no")
             }
-        } else {
+        } else if (freshItem) {
             (preferredAudio ?: audioTracks.value.getOrNull(1))?.let {
                 // What the engine ends up playing is what the sheet ticks, from the first load on.
                 _selectedAudio.update { _ -> it.id }
@@ -939,19 +939,24 @@ class PlayerViewModel @JvmOverloads constructor(
         // Once per item: this is the first moment the item is loaded, so a subtitle or an added
         // sound track survives the rebuild a quality or server switch makes, and an engine switch
         // puts them back the same way.
-        val itemUrl = currentVideo.value?.videoUrl
         // restoreTracksPending is the engine switch: it does not go through loadVideo, so the token
         // and the address are both unchanged and the flag is the only thing that says a new engine
         // needs the files back. Without it an engine switch dropped the subtitle he was reading,
         // the dub he added and the track he had selected.
-        if (restoreTracksPending || appliedTrackToken != itemLoadToken || appliedTrackUrl != itemUrl) {
+        if (freshItem) {
             appliedTrackToken = itemLoadToken
             appliedTrackUrl = itemUrl
             restoreTracksPending = false
             restoreAddedTracks()
+            // After the restore, not before: the files that were just put back are what the cast has
+            // to be told about, and publishing first announced the wrong subtitle, or none.
+            publishCastSubtitle()
         }
 
-        isLoadingTracks.update { _ -> true }
+        // The list is in, so this load is done: the flag stayed true and every later list - a
+        // subtitle that arrives after the item - never ran this at all, so the sheet ticked «Off»
+        // while a subtitle was playing.
+        isLoadingTracks.update { _ -> false }
         updateIsLoadingEpisode(false)
         setPausedState()
     }
