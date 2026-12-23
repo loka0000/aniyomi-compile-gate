@@ -43,6 +43,16 @@ object ExtraTrackLink {
 
     private val revisionFlow = MutableStateFlow(0)
 
+    /**
+     * Serialises every change to one series' entry list.
+     *
+     * Each change reads the list, edits it and writes it back, and TrackEpisode drives them from one
+     * async per due entry: two writes landing together lost one of them, and a lost total leaves the
+     * offset of every entry after it wrong - a wrong number on the service. The lock is taken for the
+     * whole read-edit-write, not only for the write, because the read is the other half of it.
+     */
+    private val lock = Any()
+
     /** Changes whenever an entry does, so a page that is already open picks the change up. */
     val revision: StateFlow<Int> = revisionFlow.asStateFlow()
 
@@ -101,19 +111,19 @@ object ExtraTrackLink {
      * Adds one entry, or replaces the one already held for the same entry on the same service. The
      * other entries of that service stay exactly as they are.
      */
-    fun add(animeId: Long, entry: Entry) {
+    fun add(animeId: Long, entry: Entry) = synchronized(lock) {
         val kept = get(animeId).filterNot { it.trackerId == entry.trackerId && it.remoteId == entry.remoteId }
         save(animeId, kept + entry)
     }
 
     /** Drops one entry and leaves every other entry of that service alone. */
-    fun remove(animeId: Long, entry: Entry) {
+    fun remove(animeId: Long, entry: Entry) = synchronized(lock) {
         val kept = get(animeId).filterNot { it.trackerId == entry.trackerId && it.remoteId == entry.remoteId }
         save(animeId, kept)
     }
 
     /** Records how far this one entry has been watched, so the next episode moves it forward. */
-    fun setProgress(animeId: Long, entry: Entry, lastEpisodeSeen: Double) {
+    fun setProgress(animeId: Long, entry: Entry, lastEpisodeSeen: Double) = synchronized(lock) {
         save(
             animeId,
             get(animeId).map {
@@ -127,7 +137,7 @@ object ExtraTrackLink {
     }
 
     /** Records the total the service states for this one entry, when it states one. */
-    fun setTotal(animeId: Long, entry: Entry, totalEpisodes: Long) {
+    fun setTotal(animeId: Long, entry: Entry, totalEpisodes: Long) = synchronized(lock) {
         if (totalEpisodes <= 0L) return
         save(
             animeId,
@@ -141,7 +151,7 @@ object ExtraTrackLink {
         )
     }
 
-    fun clear(animeId: Long) {
+    fun clear(animeId: Long) = synchronized(lock) {
         preference(animeId).delete()
         revisionFlow.value++
     }
