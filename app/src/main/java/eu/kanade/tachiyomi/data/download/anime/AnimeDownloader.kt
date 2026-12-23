@@ -1363,7 +1363,7 @@ class AnimeDownloader(
                                 removeFromQueue(download)
                             }
                             if (areAllAnimeDownloadsFinished()) {
-                                stop()
+                                stop(failed = queueState.value.any { it.status == AnimeDownload.State.ERROR })
                             }
                         }
                     }
