@@ -56,7 +56,12 @@ class MangaDownloadQueueScreenModel(
                     (item as MangaDownloadItem).download
                 }
             }
-            reorder(downloads)
+            // The queue is the truth about what is in it, not the adapter: a row removed mid-drag (the
+            // drain removes a finished one) is still in the adapter's list, and handing it back as the
+            // new queue put it back as QUEUE and rewrote its key - so the next launch downloaded a
+            // chapter that had already finished.
+            val queued = downloadManager.queueState.value.mapTo(mutableSetOf()) { it.chapter.id }
+            reorder(downloads.filter { it.chapter.id in queued })
         }
 
         /**
