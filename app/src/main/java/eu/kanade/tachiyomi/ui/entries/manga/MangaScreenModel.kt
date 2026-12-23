@@ -633,6 +633,9 @@ class MangaScreenModel(
                     MangaDownload.State.QUEUE,
                     MangaDownload.State.DOWNLOADING,
                     -> ChapterDownloadAction.CANCEL
+                    // No RESUME on this side: the manga indicator has no resume action, so a
+                    // paused row is started again, which is what START_NOW does.
+                    MangaDownload.State.PAUSED -> ChapterDownloadAction.START_NOW
                     MangaDownload.State.DOWNLOADED -> ChapterDownloadAction.DELETE
                 }
                 runChapterDownloadActions(
