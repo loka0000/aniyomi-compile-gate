@@ -344,7 +344,13 @@ internal fun partLines(
             val aired = if (count == null) {
                 fromTracker
             } else {
-                libraryCountFor(seasons, season, index, count, libraryMaxEpisode) ?: fromTracker
+                val library = libraryCountFor(seasons, season, index, count, libraryMaxEpisode)
+                // The source lists episodes it has not aired yet: a running season whose source
+                // already lists all twenty-four read «24 of 24, finished» and lost the next-episode
+                // line, while the catalogue said the next one lands on the 27th. A part with a known
+                // next episode has not aired past the one before it.
+                val ceiling = part.nextEpisode?.let { it - 1 }
+                if (library != null && ceiling != null) minOf(library, ceiling) else library ?: fromTracker
             }
             // A field the tracker does not answer is shown as an ellipsis, never as a number worked
             // out from something else: a wrong count reads as a fact and is worse than a blank.
