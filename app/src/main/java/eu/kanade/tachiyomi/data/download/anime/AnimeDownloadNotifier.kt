@@ -79,26 +79,28 @@ internal class AnimeDownloadNotifier(private val context: Context) {
         with(progressNotificationBuilder) {
             if (!isDownloading) {
                 setSmallIcon(android.R.drawable.stat_sys_download)
-                clearActions()
                 // Open download manager when clicked
                 setContentIntent(
                     NotificationHandler.openAnimeDownloadManagerPendingActivity(context),
                 )
                 isDownloading = true
-                // Pause action
-                addAction(
-                    R.drawable.ic_pause_24dp,
-                    // It pauses, and the next notification offers to resume: the word said stop, one
-                    // tap away from «إلغاء الكل», which is what actually stops everything.
-                    context.stringResource(MR.strings.action_pause),
-                    NotificationReceiver.pauseAnimeDownloadsPendingBroadcast(context),
-                )
-                addAction(
-                    R.drawable.ic_book_24dp,
-                    context.stringResource(AYMR.strings.action_show_anime),
-                    NotificationReceiver.openAnimeEntryPendingActivity(context, download.anime.id),
-                )
             }
+            // Both actions are rebuilt for this card on every change. They used to be added once,
+            // inside the block above, with the first series of the run - so «show anime» on a card
+            // for a second series opened the first one.
+            clearActions()
+            addAction(
+                R.drawable.ic_pause_24dp,
+                // It pauses, and the next notification offers to resume: the word said stop, one
+                // tap away from «إلغاء الكل», which is what actually stops everything.
+                context.stringResource(MR.strings.action_pause),
+                NotificationReceiver.pauseAnimeDownloadsPendingBroadcast(context),
+            )
+            addAction(
+                R.drawable.ic_book_24dp,
+                context.stringResource(AYMR.strings.action_show_anime),
+                NotificationReceiver.openAnimeEntryPendingActivity(context, download.anime.id),
+            )
 
             // A transfer that is sitting out a delay is still downloading: it says so instead of
             // looking stuck at a percentage that is not moving.
