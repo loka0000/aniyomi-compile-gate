@@ -327,7 +327,7 @@ class MangaDownloader(
     fun clearQueue() {
         cancelDownloaderJob()
 
-        internalClearQueue(queueState.value)
+        internalClearQueue(emptyList())
         // «Clear queue» is the one that really means everything goes, including rows the app could not
         // resolve this launch.
         store.clear()
@@ -906,19 +906,20 @@ class MangaDownloader(
         removeFromQueueIf { it.manga.id == manga.id }
     }
 
-    private fun internalClearQueue(leaving: List<MangaDownload>) {
-        _queueState.update {
-            it.forEach { download ->
+    private fun internalClearQueue(kept: List<MangaDownload>) {
+        _queueState.update { current ->
+            // Worked out here, inside the write, against the queue as it stands: computing it before
+            // pause() and before the update left a chapter queued in that window dropped from memory
+            // and never rewritten.
+            val keptIds = kept.mapTo(mutableSetOf()) { it.chapter.id }
+            val leaving = current.filterNot { it.chapter.id in keptIds }
+            current.forEach { download ->
                 if (download.status == MangaDownload.State.DOWNLOADING ||
                     download.status == MangaDownload.State.QUEUE
                 ) {
                     download.status = MangaDownload.State.NOT_DOWNLOADED
                 }
             }
-            // Only the rows that actually left are removed, worked out against the queue at the moment
-            // of the write. Removing the keys of the whole in-memory list deleted rows that had been
-            // added since the caller built its list - the restore or queueChapters on IO - because
-            // only the caller's list is rewritten afterwards.
             store.removeAll(leaving)
             emptyList()
         }
@@ -933,15 +934,16 @@ class MangaDownloader(
         val wasRunning = isRunning
 
         if (downloads.isEmpty()) {
-            clearQueue()
+            // Not «the queue is empty»: the caller can build an empty list from a store that still has
+            // rows - a drag whose rows had all already left. Clearing the whole file belongs to the
+            // Clear control and nowhere else, so this goes through the normal path, which removes only
+            // the rows that actually left.
             stop()
             return
         }
 
-        // What is not in the new list is what is leaving.
-        val leaving = queueState.value.filter { old -> downloads.none { it.chapter.id == old.chapter.id } }
         pause()
-        internalClearQueue(leaving)
+        internalClearQueue(downloads)
         addAllToQueue(downloads)
 
         if (wasRunning) {
