@@ -55,6 +55,9 @@ fun SubtitlesSheet(
     onOpenSubtitleDelay: () -> Unit,
     onDismissRequest: () -> Unit,
     subtitleDelaySupported: Boolean = true,
+    // Its own capability, not the delay flag: the palette opens the appearance settings, which have
+    // nothing to do with a delay being supported. Both are true today, so nothing shows either way.
+    subtitleAppearanceSupported: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     GenericTracksSheet(
@@ -64,7 +67,7 @@ fun SubtitlesSheet(
             TrackSheetTitle(
                 title = stringResource(AYMR.strings.pref_player_subtitle),
                 actions = {
-                    if (subtitleDelaySupported) {
+                    if (subtitleAppearanceSupported) {
                         TextButton(onClick = onOpenSubtitleSettings) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
