@@ -8,7 +8,6 @@ import eu.kanade.domain.entries.manga.model.getComicInfo
 import eu.kanade.domain.items.chapter.model.toSChapter
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.cache.ChapterCache
-import eu.kanade.tachiyomi.data.download.DownloadSchedule
 import eu.kanade.tachiyomi.data.download.manga.model.MangaDownload
 import eu.kanade.tachiyomi.data.library.manga.MangaLibraryUpdateNotifier
 import eu.kanade.tachiyomi.data.notification.NotificationHandler
@@ -169,18 +168,6 @@ class MangaDownloader(
      */
     fun start(): Boolean {
         if (isRunning || queueState.value.isEmpty()) {
-            return false
-        }
-
-        // The charger and night gate is enforced in the worker, but the worker is not the only way in:
-        // retryDownloads and startDownloadNow launch this directly while the worker sits in its gate,
-        // so a red icon on a series page downloaded with the charger unplugged. The gate is asked here
-        // too - where a download actually starts.
-        // A closed gate says no here and stops nothing: the worker stays where it is and does its own
-        // recheck, which is what carries the queue on when the charger is plugged back in. Stopping
-        // here paused the rows and posted the warning, and nothing outside the workers watches the
-        // charger - so the queue sat until a restart.
-        if (!DownloadSchedule.met(context, downloadPreferences) { _ -> }) {
             return false
         }
 
@@ -958,7 +945,9 @@ class MangaDownloader(
         addAllToQueue(downloads)
 
         if (wasRunning) {
-            start()
+            // The worker, not this class: it is the only thing that starts the downloader, so the gate
+            // and the foreground service are always in the picture.
+            MangaDownloadJob.start(context)
         }
     }
 

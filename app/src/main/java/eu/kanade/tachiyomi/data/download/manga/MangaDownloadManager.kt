@@ -96,9 +96,9 @@ class MangaDownloadManager(
         // No blocking WorkManager query here: getWorkInfosForUniqueWork(...).get() blocks, and this is
         // reached from a broadcast receiver on the notification path. The downloader knows whether it
         // is working; if it is, the rows are already being consumed and the worker is already there.
-        if (downloader.isRunning) {
-            downloader.start()
-        } else {
+        // The worker is the only thing that starts the downloader. Nothing to do when it is already
+        // working: enqueueing with REPLACE would cancel it.
+        if (!downloader.isRunning) {
             MangaDownloadJob.start(context)
         }
     }
@@ -418,7 +418,7 @@ class MangaDownloadManager(
             if (queueState.value.isEmpty()) {
                 downloader.stop()
             } else if (queueState.value.isNotEmpty()) {
-                downloader.start()
+                startDownloads()
             }
         }
     }

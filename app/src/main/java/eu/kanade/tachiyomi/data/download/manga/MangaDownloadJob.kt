@@ -59,68 +59,85 @@ class MangaDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
     }
 
     override suspend fun doWork(): Result {
-        // The charger and the night window are asked of both queues: a download scheduled for either
-        // waits here instead of giving up, and starts by itself when the condition comes.
-        if (!scheduleMet()) {
-            setForegroundSafely()
-            while (!isStopped && !scheduleMet()) {
-                delay(DownloadSchedule.RECHECK_MS)
-            }
-            if (isStopped) return Result.success()
-        }
-
-        var networkCheck = checkNetworkState(
-            applicationContext.activeNetworkState(),
-            downloadPreferences.downloadOnlyOverWifi().get(),
-        )
-        var active = networkCheck && downloadManager.downloaderStart()
-
-        if (!active) {
-            // Offline, or the downloader would not start: the rows are QUEUE, so this is work that
-            // is waiting rather than work that failed. Asking to be run again is what makes it pick
-            // up when the connection comes back; failure marked it dead with nothing to retry.
-            return if (downloadManager.hasResumableDownloads) Result.retry() else Result.failure()
-        }
-
-        setForegroundSafely()
-
-        // The queue is watched here, and this scope ends with it. The collector used to be launched
-        // with launchIn(this) and never cancelled, so the scope waited on a flow that never
-        // completes: everything below it - the loop, the retry - was unreachable, and the worker
-        // stayed RUNNING for ever with its notification after the network went.
-        // Sticky: the loop can exit in the same second the connection came back, and reading the
-        // live flag then said «nothing happened» - rows paused by a wifi-to-mobile handover were
-        // left with no worker at all.
-        var networkWentDown = false
-        coroutineScope {
-            val networkWatcher = launch {
-                combineTransform(
-                    applicationContext.networkStateFlow(),
-                    downloadPreferences.downloadOnlyOverWifi().changes(),
-                    transform = { a, b -> emit(checkNetworkState(a, b)) },
-                )
-                    .collect {
-                        if (!it) networkWentDown = true
-                        networkCheck = it
-                    }
-            }
-            try {
-                while (!isStopped && downloadManager.isRunning && networkCheck) {
-                    delay(QUEUE_RECHECK_MS)
+        // This worker is the only thing that starts the downloader. Everything else - the queue page,
+        // a new chapter, the library update, a retry, a reorder - enqueues the worker and nothing more,
+        // so the gate and the network are asked here and nowhere else.
+        while (!isStopped) {
+            // The charger and the night window are asked of both queues: a download scheduled for either
+            // waits here instead of giving up, and starts by itself when the condition comes.
+            if (!scheduleMet()) {
+                setForegroundSafely()
+                while (!isStopped && !scheduleMet()) {
+                    delay(DownloadSchedule.RECHECK_MS)
                 }
-            } finally {
-                networkWatcher.cancel()
+                if (isStopped) return Result.success()
+                // The gate opened again: the next hold is a new one and is announced again.
+                holdAnnounced = false
             }
-        }
 
-        // The network going is not the end of the queue: those rows were paused, not failed, and
-        // nothing else would ever bring them back - the downloader skips a pause it thinks is his.
-        // Asking WorkManager for another run is what makes the queue carry on by itself when the
-        // connection returns. A stop he asked for ends the work for good.
-        if (!isStopped && networkWentDown && downloadManager.hasResumableDownloads) {
-            return Result.retry()
-        }
+            var networkCheck = checkNetworkState(
+                applicationContext.activeNetworkState(),
+                downloadPreferences.downloadOnlyOverWifi().get(),
+            )
+            var active = networkCheck && downloadManager.downloaderStart()
 
+            if (!active) {
+                // Offline, or the downloader would not start: the rows are QUEUE, so this is work that
+                // is waiting rather than work that failed. Asking to be run again is what makes it pick
+                // up when the connection comes back; failure marked it dead with nothing to retry.
+                return if (downloadManager.hasResumableDownloads) Result.retry() else Result.failure()
+            }
+
+            setForegroundSafely()
+
+            // The queue is watched here, and this scope ends with it. The collector used to be launched
+            // with launchIn(this) and never cancelled, so the scope waited on a flow that never
+            // completes: everything below it - the loop, the retry - was unreachable, and the worker
+            // stayed RUNNING for ever with its notification after the network went.
+            // Sticky: the loop can exit in the same second the connection came back, and reading the
+            // live flag then said «nothing happened» - rows paused by a wifi-to-mobile handover were
+            // left with no worker at all.
+            var networkWentDown = false
+            coroutineScope {
+                val networkWatcher = launch {
+                    combineTransform(
+                        applicationContext.networkStateFlow(),
+                        downloadPreferences.downloadOnlyOverWifi().changes(),
+                        transform = { a, b -> emit(checkNetworkState(a, b)) },
+                    )
+                        .collect {
+                            if (!it) networkWentDown = true
+                            networkCheck = it
+                        }
+                }
+                try {
+                    // The gate is watched alongside the network: unplugging the charger mid-queue used to
+                    // be noticed by nothing, and the remaining chapters downloaded on battery until the
+                    // queue drained. scheduleMet stops the downloader itself when the gate closes.
+                    while (!isStopped && downloadManager.isRunning && networkCheck && scheduleMet()) {
+                        delay(QUEUE_RECHECK_MS)
+                    }
+                } finally {
+                    networkWatcher.cancel()
+                }
+            }
+
+            // The network going is not the end of the queue: those rows were paused, not failed, and
+            // nothing else would ever bring them back - the downloader skips a pause it thinks is his.
+            // Asking WorkManager for another run is what makes the queue carry on by itself when the
+            // connection returns. A stop he asked for ends the work for good.
+            if (!isStopped && networkWentDown && downloadManager.hasResumableDownloads) {
+                return Result.retry()
+            }
+
+            // The gate closing is not the end of the queue: wait for it here, in this run, instead of
+            // returning and leaving the rows paused with nothing watching the charger.
+            if (!isStopped && !scheduleMet() && downloadManager.hasResumableDownloads) {
+                continue
+            }
+
+            return Result.success()
+        }
         return Result.success()
     }
 
@@ -132,11 +149,13 @@ class MangaDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
         applicationContext,
         downloadPreferences,
     ) { why ->
-        // The gate is asked once a minute while the queue waits, and telling the downloader to stop
-        // on every poll re-posted the same warning all night and rewrote the store each time. The
-        // first hold is announced; after it the queue is already stopped and says so.
+        // The warning is posted once per hold; the downloader is stopped whenever the gate is closed
+        // and it is still running - the watch loop asks this every couple of seconds, so a gate that
+        // closes mid-queue has to stop it, and a gate already closed has nothing left to stop.
         if (!holdAnnounced) {
             holdAnnounced = true
+            downloadManager.downloaderStop(why)
+        } else if (downloadManager.isRunning) {
             downloadManager.downloaderStop(why)
         }
     }
