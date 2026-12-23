@@ -87,7 +87,7 @@ class AnimeDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
             // no worker, no foreground service and no gate or network watch until a retry lands. This
             // loop can reach here after a pause() from refreshQueue or removeFromDownloadQueue, so the
             // guard has to be at the start itself.
-            if (isStopped || !isActive) {
+            if (isStopped || !coroutineContext.isActive) {
                 return Result.success()
             }
             var active = networkCheck && downloadManager.downloaderStart()
