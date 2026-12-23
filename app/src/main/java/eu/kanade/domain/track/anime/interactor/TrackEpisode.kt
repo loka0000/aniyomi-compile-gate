@@ -45,8 +45,14 @@ class TrackEpisode(
                                 service.animeService.update(updatedTrack.toDbTrack(), true)
                                 insertTrack.await(updatedTrack)
                                 delayedTrackingStore.removeAnimeItem(track.id)
+                                delayedTrackingStore.removeAnimeRow(track.animeId, track.trackerId)
                             } else {
-                                delayedTrackingStore.addAnime(track.id, episodeNumber)
+                                delayedTrackingStore.addAnime(
+                                    animeId = track.animeId,
+                                    trackerId = track.trackerId,
+                                    remoteId = track.remoteId,
+                                    lastEpisodeSeen = episodeNumber,
+                                )
                                 if (setupJobOnFailure) {
                                     DelayedAnimeTrackingUpdateJob.setupTask(context)
                                 }
@@ -75,7 +81,12 @@ class TrackEpisode(
                 val entryBehind = extraEntries.any { episodeNumber > it.lastEpisodeSeen }
                 tracks.forEach { track ->
                     if (entryBehind || episodeNumber > track.lastEpisodeSeen) {
-                        delayedTrackingStore.addAnime(track.id, episodeNumber)
+                        delayedTrackingStore.addAnime(
+                            animeId = track.animeId,
+                            trackerId = track.trackerId,
+                            remoteId = track.remoteId,
+                            lastEpisodeSeen = episodeNumber,
+                        )
                     }
                 }
                 // A series whose only link is an entry has no row to key the queue by, so the

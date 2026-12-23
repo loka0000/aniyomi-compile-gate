@@ -12,32 +12,54 @@ class DelayedAnimeTrackingStore(context: Context) {
      */
     private val preferences = context.getSharedPreferences("tracking_queue", Context.MODE_PRIVATE)
 
-    fun addAnime(trackId: Long, lastEpisodeSeen: Double) {
-        val previousLastEpisodeSeen = preferences.getFloat(trackId.toString(), 0f)
-        if (lastEpisodeSeen > previousLastEpisodeSeen) {
-            logcat(LogPriority.DEBUG) { "Queuing track item: $trackId, last episode seen: $lastEpisodeSeen" }
-            preferences.edit {
-                putFloat(trackId.toString(), lastEpisodeSeen.toFloat())
-            }
+    /**
+     * Queues one episode for one row.
+     *
+     * Keyed by the show and the service, not by the row's id: the tracking table is written with
+     * INSERT OR REPLACE, so a refresh that replaces a row gives it a new id, and a queue keyed by
+     * the old one was dropped at the drain as «row gone» - the episode never reached the service.
+     * The entry's own remote id is kept with it, so the number still lands when the row itself is
+     * gone by the time it drains.
+     */
+    fun addAnime(animeId: Long, trackerId: Long, remoteId: Long, lastEpisodeSeen: Double) {
+        val key = rowKey(animeId, trackerId)
+        val current = decodeShow(key, preferences.getString(key, null))
+        if (current != null && lastEpisodeSeen <= current.lastEpisodeSeen) return
+        logcat(LogPriority.DEBUG) { "Queuing track item: anime $animeId, tracker $trackerId, episode $lastEpisodeSeen" }
+        preferences.edit {
+            putString(key, encodeShow(lastEpisodeSeen, remoteId))
         }
     }
 
+    /** A row queued by its id before the key changed: still removable that way. */
     fun removeAnimeItem(trackId: Long) {
         preferences.edit {
             remove(trackId.toString())
         }
     }
 
+    fun removeAnimeRow(animeId: Long, trackerId: Long) {
+        preferences.edit {
+            remove(rowKey(animeId, trackerId))
+        }
+    }
+
     fun getAnimeItems(): List<DelayedAnimeTrackingItem> {
         return preferences.all.mapNotNull {
+            val key = it.key
             // The entries linked beside the rows are queued under a negative key and are read by
             // [getExtraAnimeItems] only. Taken for a row here, a negative id would not resolve to a
             // track and the job would delete the queued entry as if its row had been removed.
-            val trackId = it.key.toLongOrNull() ?: return@mapNotNull null
+            if (key.startsWith(ROW_KEY_PREFIX)) {
+                return@mapNotNull decodeShow(key, it.value)
+            }
+            // The shape this queue had before: a plain row id with a float. Read for as long as one
+            // can still be there, so an episode queued before the update is not lost by it.
+            val trackId = key.toLongOrNull() ?: return@mapNotNull null
             if (trackId <= 0L) return@mapNotNull null
-            DelayedAnimeTrackingItem(
+            DelayedAnimeTrackingItem.LegacyRow(
                 trackId = trackId,
-                lastEpisodeSeen = it.value.toString().toFloat(),
+                lastEpisodeSeen = it.value.toString().toDoubleOrNull() ?: return@mapNotNull null,
             )
         }
     }
@@ -112,10 +134,42 @@ class DelayedAnimeTrackingStore(context: Context) {
         )
     }
 
-    data class DelayedAnimeTrackingItem(
-        val trackId: Long,
-        val lastEpisodeSeen: Float,
-    )
+    /** One queued episode: a row queued by the show, or one queued by its id before the key changed. */
+    sealed interface DelayedAnimeTrackingItem {
+        val lastEpisodeSeen: Double
+
+        /** Queued before the key changed: resolved by the row id, and dropped when that row is gone. */
+        data class LegacyRow(
+            val trackId: Long,
+            override val lastEpisodeSeen: Double,
+        ) : DelayedAnimeTrackingItem
+
+        /** Queued by the show and the service, with the entry's own remote id as the fallback. */
+        data class Show(
+            val animeId: Long,
+            val trackerId: Long,
+            val remoteId: Long,
+            override val lastEpisodeSeen: Double,
+        ) : DelayedAnimeTrackingItem
+    }
+
+    private fun rowKey(animeId: Long, trackerId: Long): String = "$ROW_KEY_PREFIX$animeId:$trackerId"
+
+    private fun encodeShow(lastEpisodeSeen: Double, remoteId: Long): String = "$lastEpisodeSeen|$remoteId"
+
+    private fun decodeShow(key: String, value: Any?): DelayedAnimeTrackingItem.Show? {
+        val ids = key.removePrefix(ROW_KEY_PREFIX).split(':')
+        val animeId = ids.getOrNull(0)?.toLongOrNull() ?: return null
+        val trackerId = ids.getOrNull(1)?.toLongOrNull() ?: return null
+        val parts = value?.toString()?.split('|') ?: return null
+        val lastEpisodeSeen = parts.getOrNull(0)?.toDoubleOrNull() ?: return null
+        return DelayedAnimeTrackingItem.Show(
+            animeId = animeId,
+            trackerId = trackerId,
+            remoteId = parts.getOrNull(1)?.toLongOrNull() ?: 0L,
+            lastEpisodeSeen = lastEpisodeSeen,
+        )
+    }
 
     /** One queued episode for the series' own entries: the series is the key, there is no row. */
     data class DelayedExtraAnimeTrackingItem(
@@ -127,5 +181,8 @@ class DelayedAnimeTrackingStore(context: Context) {
     companion object {
         /** How many drains may leave a queued entry where it was before it is given up on. */
         private const val EXTRA_ATTEMPT_LIMIT = 3
+
+        /** Rows queued by show and service carry this; a plain number is a row queued before. */
+        private const val ROW_KEY_PREFIX = "r:"
     }
 }

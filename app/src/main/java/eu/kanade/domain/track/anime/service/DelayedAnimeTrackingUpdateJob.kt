@@ -9,9 +9,11 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkerParameters
 import eu.kanade.domain.track.anime.interactor.TrackEpisode
+import eu.kanade.domain.track.anime.model.toDbTrack
 import eu.kanade.domain.track.anime.store.DelayedAnimeTrackingStore
 import eu.kanade.tachiyomi.data.track.ExtraTrackLink
 import eu.kanade.tachiyomi.data.track.TrackerManager
+import eu.kanade.tachiyomi.data.track.toTrack
 import eu.kanade.tachiyomi.util.system.workManager
 import logcat.LogPriority
 import tachiyomi.core.common.util.lang.withIOContext
@@ -39,26 +41,38 @@ class DelayedAnimeTrackingUpdateJob(private val context: Context, workerParams: 
         val delayedTrackingStore = Injekt.get<DelayedAnimeTrackingStore>()
 
         withIOContext {
-            delayedTrackingStore.getAnimeItems()
-                .mapNotNull {
-                    val track = getTracks.awaitOne(it.trackId)
-                    if (track == null) {
-                        delayedTrackingStore.removeAnimeItem(it.trackId)
+            delayedTrackingStore.getAnimeItems().forEach { item ->
+                when (item) {
+                    // Queued before the key changed: resolved by its row id, and dropped when that
+                    // row is gone - which is all it ever could do, and why the key changed.
+                    is DelayedAnimeTrackingStore.DelayedAnimeTrackingItem.LegacyRow -> {
+                        val track = getTracks.awaitOne(item.trackId)
+                        if (track == null) {
+                            delayedTrackingStore.removeAnimeItem(item.trackId)
+                            return@forEach
+                        }
+                        logcat(LogPriority.DEBUG) {
+                            "Updating delayed track item: ${track.animeId}, last episode read: ${item.lastEpisodeSeen}"
+                        }
+                        trackEpisode.await(context, track.animeId, item.lastEpisodeSeen, setupJobOnFailure = false)
                     }
-                    track?.copy(lastEpisodeSeen = it.lastEpisodeSeen.toDouble())
-                }
-                .forEach { animeTrack ->
-                    logcat(LogPriority.DEBUG) {
-                        "Updating delayed track item: ${animeTrack.animeId}" +
-                            ", last chapter read: ${animeTrack.lastEpisodeSeen}"
+                    // Queued by the show and the service: the row may have been re-inserted with
+                    // another id since, so it is found by the show and not by the id it had.
+                    is DelayedAnimeTrackingStore.DelayedAnimeTrackingItem.Show -> {
+                        val track = getTracks.await(item.animeId).firstOrNull { it.trackerId == item.trackerId }
+                        if (track != null) {
+                            logcat(LogPriority.DEBUG) {
+                                "Updating delayed track item: ${item.animeId}, last episode read: ${item.lastEpisodeSeen}"
+                            }
+                            trackEpisode.await(context, item.animeId, item.lastEpisodeSeen, setupJobOnFailure = false)
+                        } else if (!updateByRemoteId(item, trackerManager)) {
+                            // Still nothing to write it to: left for the next drain.
+                            return@forEach
+                        }
+                        delayedTrackingStore.removeAnimeRow(item.animeId, item.trackerId)
                     }
-                    trackEpisode.await(
-                        context,
-                        animeTrack.animeId,
-                        animeTrack.lastEpisodeSeen,
-                        setupJobOnFailure = false,
-                    )
                 }
+            }
 
             // The episodes queued for the entries linked beside the rows, for series that have no row
             // at all. Each one is replayed through the same update, and dropped the moment nothing
@@ -104,6 +118,40 @@ class DelayedAnimeTrackingUpdateJob(private val context: Context, workerParams: 
         } else {
             Result.retry()
         }
+    }
+
+    /**
+     * Writes a queued number straight to the service, for a row that no longer exists.
+     *
+     * The remote id was kept with the number when it was queued, so the entry can still be found on
+     * the service even though the row it came from is gone. The entry is read before it is written,
+     * the same way every other update is, so its status and score are not replaced with zeros.
+     *
+     * @return true when there is nothing left to retry: written, or nothing that could ever take it.
+     */
+    private suspend fun updateByRemoteId(
+        item: DelayedAnimeTrackingStore.DelayedAnimeTrackingItem.Show,
+        trackerManager: TrackerManager,
+    ): Boolean {
+        val service = trackerManager.get(item.trackerId) ?: return true
+        if (!service.isLoggedIn) return false
+        if (item.remoteId <= 0L) return true
+        return runCatching {
+            val entry = ExtraTrackLink.Entry(
+                trackerId = item.trackerId,
+                remoteId = item.remoteId,
+                totalEpisodes = 0L,
+                lastEpisodeSeen = 0.0,
+                title = "",
+            )
+            val remote = service.animeService.refresh(entry.toTrack(item.animeId).toDbTrack())
+            if (item.lastEpisodeSeen > remote.last_episode_seen) {
+                remote.last_episode_seen = item.lastEpisodeSeen
+                service.animeService.update(remote, true)
+            }
+        }.onFailure {
+            logcat(LogPriority.INFO, it) { "Could not write a queued track item to its service" }
+        }.isSuccess
     }
 
     companion object {
