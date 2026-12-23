@@ -1549,7 +1549,8 @@ class AnimeDownloader(
         if (downloads.isEmpty()) {
             // Not «the queue is empty»: a reorder can build an empty list from a store that still has
             // rows. Clearing the whole file belongs to the Clear control and nowhere else.
-            stop()
+            // An empty list from a reorder leaves the rows alone: stop() with no reason is «his own
+            // pause-all», which turned every queued row into a pause of his and cancelled the worker.
             return
         }
 

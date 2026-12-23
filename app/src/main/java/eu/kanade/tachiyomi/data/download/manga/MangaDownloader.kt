@@ -937,7 +937,8 @@ class MangaDownloader(
             // rows - a drag whose rows had all already left. Clearing the whole file belongs to the
             // Clear control and nowhere else, so this goes through the normal path, which removes only
             // the rows that actually left.
-            stop()
+            // An empty list from a reorder leaves the rows alone: stop() with no reason is «his own
+            // pause-all», which turned every queued row into a pause of his and cancelled the worker.
             return
         }
 
