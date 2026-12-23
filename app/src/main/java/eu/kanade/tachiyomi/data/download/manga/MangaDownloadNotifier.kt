@@ -37,11 +37,18 @@ internal class MangaDownloadNotifier(private val context: Context) {
         }
     }
 
-    private val errorNotificationBuilder by lazy {
+    /**
+     * A fresh builder for one error or warning notification.
+     *
+     * The two used to share one builder, so an error inherited whatever the warning before it had set:
+     * its big-text style, its timeout, and the auto-cancel flag it never set itself. A chapter that
+     * failed after a warning was shown expanded to the warning's reason and dismissed on its timeout,
+     * and the only notice that the chapter failed was gone. The anime notifier already does this.
+     */
+    private fun errorBuilder(): NotificationCompat.Builder =
         context.notificationBuilder(Notifications.CHANNEL_DOWNLOADER_ERROR) {
-            setAutoCancel(false)
+            setAutoCancel(true)
         }
-    }
 
     /**
      * Status of download. Used for correct notification icon.
@@ -173,7 +180,7 @@ internal class MangaDownloadNotifier(private val context: Context) {
         // The progress card goes with it: a pause left it in the shade frozen at «3/20», undismissable,
         // beside the warning that says why it stopped. The anime notifier already does this.
         dismissProgress()
-        with(errorNotificationBuilder) {
+        with(errorBuilder()) {
             setContentTitle(context.stringResource(MR.strings.download_notifier_downloader_title))
             setStyle(NotificationCompat.BigTextStyle().bigText(reason))
             setSmallIcon(R.drawable.ic_warning_white_24dp)
@@ -208,7 +215,7 @@ internal class MangaDownloadNotifier(private val context: Context) {
      */
     fun onError(error: String? = null, chapter: String? = null, mangaTitle: String? = null, mangaId: Long? = null) {
         // Create notification
-        with(errorNotificationBuilder) {
+        with(errorBuilder()) {
             setContentTitle(
                 mangaTitle?.plus(": $chapter") ?: context.stringResource(
                     MR.strings.download_notifier_downloader_title,

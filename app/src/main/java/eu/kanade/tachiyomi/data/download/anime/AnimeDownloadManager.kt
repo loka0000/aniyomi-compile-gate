@@ -70,6 +70,10 @@ class AnimeDownloadManager(
     // For use by DownloadService only
     fun downloaderStart() = downloader.start()
 
+    /** Whether the downloader itself is running, for a worker that has to tell "already running" apart. */
+    val isDownloaderActive: Boolean
+        get() = downloader.isRunning
+
     /** Whether the store still holds rows the queue could not resolve. */
     val hasStoredRows: Boolean
         get() = downloader.hasStoredRows

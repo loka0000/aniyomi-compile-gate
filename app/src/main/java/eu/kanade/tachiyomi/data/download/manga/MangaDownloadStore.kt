@@ -21,6 +21,7 @@ import tachiyomi.domain.items.chapter.interactor.GetChapter
 import tachiyomi.domain.source.manga.service.MangaSourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -61,6 +62,15 @@ class MangaDownloadStore(
     // queue page suppresses the notice until then.
     private val _count = MutableStateFlow(0)
     val count: StateFlow<Int> = _count.asStateFlow()
+
+    /**
+     * Bumped by [clear]. A restore that was already running when the queue was cleared must not write
+     * its snapshot back: the rows it holds were cleared, and writing them back undid the clear. The
+     * notification's cancel-all reaches clearQueue on the receiver while a restore can be blocked for up
+     * to thirty seconds waiting for the source map, and the guard has to live here - a screen cannot
+     * cover that path.
+     */
+    private val clearEpoch = AtomicLong(0)
 
     private fun publishCount() {
         // Inside the flow's CAS retry loop: a plain read-then-assign is not atomic with the mutation, and
@@ -149,6 +159,7 @@ class MangaDownloadStore(
         preferences.edit {
             clear()
         }
+        clearEpoch.incrementAndGet()
         publishCount()
     }
 
@@ -165,6 +176,8 @@ class MangaDownloadStore(
      * Returns the list of downloads to restore. It should be called in a background thread.
      */
     fun restore(): List<MangaDownload> {
+        // Anything cleared from here on is newer than this snapshot.
+        val epoch = clearEpoch.get()
         // Its own rows, and nothing else. The queue the old shared file held is not migrated: a
         // migration that resurrected a finished queue and then, once gated, dropped every queue on
         // every restart is not worth the one upgrade's pending chapters it carried across. On the
@@ -227,6 +240,12 @@ class MangaDownloadStore(
         // this and the caller's write lost the rows.
         if (undecodable.isNotEmpty()) {
             preferences.edit { undecodable.forEach { remove(it) } }
+        }
+        if (clearEpoch.get() != epoch) {
+            // «Clear» ran while this restore was blocked: these rows are gone, and returning them would
+            // let the init write them back and download them again.
+            publishCount()
+            return emptyList()
         }
         publishCount()
         return downloads

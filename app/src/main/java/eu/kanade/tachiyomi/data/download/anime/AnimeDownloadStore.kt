@@ -21,6 +21,7 @@ import tachiyomi.domain.items.episode.interactor.GetEpisode
 import tachiyomi.domain.source.anime.service.AnimeSourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -56,6 +57,15 @@ class AnimeDownloadStore(
     // queue page suppresses the notice until then.
     private val _count = MutableStateFlow(0)
     val count: StateFlow<Int> = _count.asStateFlow()
+
+    /**
+     * Bumped by [clear]. A restore that was already running when the queue was cleared must not write
+     * its snapshot back: the rows it holds were cleared, and writing them back undid the clear. The
+     * notification's cancel-all reaches clearQueue on the receiver while a restore can be blocked for up
+     * to thirty seconds waiting for the source map, and the guard has to live here - a screen cannot
+     * cover that path.
+     */
+    private val clearEpoch = AtomicLong(0)
 
     private fun publishCount() {
         // Inside the flow's CAS retry loop: a plain read-then-assign is not atomic with the mutation, and
@@ -145,6 +155,7 @@ class AnimeDownloadStore(
         preferences.edit {
             clear()
         }
+        clearEpoch.incrementAndGet()
         publishCount()
     }
 
@@ -161,6 +172,8 @@ class AnimeDownloadStore(
      * Returns the list of downloads to restore. It should be called in a background thread.
      */
     fun restore(): List<AnimeDownload> {
+        // Anything cleared from here on is newer than this snapshot.
+        val epoch = clearEpoch.get()
         // An entry that does not decode at all is removed; one that decodes but cannot be resolved
         // stays where it is - a cold start can reach here before the sources are registered, and a
         // row that fails to resolve today is not a row that is gone.
@@ -216,6 +229,12 @@ class AnimeDownloadStore(
         // under the same keys.
         if (undecodable.isNotEmpty()) {
             preferences.edit { undecodable.forEach { remove(it) } }
+        }
+        if (clearEpoch.get() != epoch) {
+            // «Clear» ran while this restore was blocked: these rows are gone, and returning them would
+            // let the init write them back and download them again.
+            publishCount()
+            return emptyList()
         }
         publishCount()
         return downloads

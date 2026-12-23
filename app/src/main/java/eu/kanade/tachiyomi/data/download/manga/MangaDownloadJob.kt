@@ -88,7 +88,12 @@ class MangaDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
                 applicationContext.activeNetworkState(),
                 downloadPreferences.downloadOnlyOverWifi().get(),
             )
-            var active = networkCheck && downloadManager.downloaderStart()
+            // start() answers false both when it cannot start and when the downloader is already running,
+            // and the second is not a failure: a live worker that this one replaced left the transfer
+            // going, so this run takes over the watch instead of asking for a retry - which left the queue
+            // transferring with no worker and no foreground notification.
+            var active = networkCheck &&
+                (downloadManager.downloaderStart() || downloadManager.isDownloaderActive)
 
             if (!active) {
                 // Offline, or the downloader would not start: the rows are QUEUE, so this is work that

@@ -146,7 +146,10 @@ class MangaDownloader(
      * Whether the downloader is running.
      */
     val isRunning: Boolean
-        get() = downloaderJob?.isActive ?: false
+        // A job that has been asked to stop is not running any more as far as the caller is concerned,
+        // but it is still alive and may still be inside a blocking write: the launch below waits for it
+        // rather than writing the same rows beside it.
+        get() = downloaderJob?.let { it.isActive && !it.isCancelled } ?: false
 
     /**
      * Whether the downloader is paused
@@ -226,7 +229,14 @@ class MangaDownloader(
         // «Stop all» has to stop what is waiting as well, not only what is transferring.
         val toStop = when {
             failed && failedDownload != null -> listOf(MangaDownload.State.DOWNLOADING)
-            reason == null -> listOf(MangaDownload.State.DOWNLOADING, MangaDownload.State.QUEUE)
+            // His own «stop all» has to capture the rows the world paused as well: a gate or network
+            // stop leaves them PAUSED with pausedByUser = false, and a stop that skipped PAUSED recorded
+            // nothing as his, so the next start trigger re-queued them and his stop did not stick.
+            reason == null -> listOf(
+                MangaDownload.State.DOWNLOADING,
+                MangaDownload.State.QUEUE,
+                MangaDownload.State.PAUSED,
+            )
             else -> listOf(MangaDownload.State.DOWNLOADING)
         }
         val changed = queueState.value
@@ -354,7 +364,12 @@ class MangaDownloader(
     private fun launchDownloaderJob() {
         if (isRunning) return
 
-        downloaderJob = scope.launch {
+        // The previous job may have been cancelled without having finished yet - cancel() only asks, and
+        // the coroutine can be inside a blocking write that is not a cancellation point. It still owns
+        // the queue and the same <name>_tmp folder, so this job waits for it before touching either.
+        val previous = downloaderJob
+        val job = scope.launch {
+            previous?.join()
             val activeDownloadsFlow = combine(queueState, queueRevision) { queue, _ -> queue }
                 .transformLatest { queue ->
                     while (true) {
@@ -395,6 +410,17 @@ class MangaDownloader(
                 }
             }
         }
+        job.invokeOnCompletion {
+            // Only this job clears the reference, so an older one finishing late does not forget a
+            // newer one.
+            if (downloaderJob === job) {
+                downloaderJob = null
+            }
+        }
+        downloaderJob = job
+        if (job.isCompleted && downloaderJob === job) {
+            downloaderJob = null
+        }
     }
 
     private fun CoroutineScope.launchDownloadJob(download: MangaDownload) = launchIO {
@@ -426,8 +452,10 @@ class MangaDownloader(
      * Destroys the downloader subscriptions.
      */
     private fun cancelDownloaderJob() {
+        // The reference is not dropped here: cancel() only asks, and the job's own completion clears it.
+        // Keeping it lets the next launch wait for this job to really finish, so a start() in the window
+        // after a pause cannot put a second job on the same queue and the same temp folder.
         downloaderJob?.cancel()
-        downloaderJob = null
     }
 
     /**

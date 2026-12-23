@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.runBlocking
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.extension
@@ -81,6 +80,10 @@ class MangaDownloadManager(
         }
 
     fun downloaderStart() = downloader.start()
+
+    /** Whether the downloader itself is running, for a worker that has to tell "already running" apart. */
+    val isDownloaderActive: Boolean
+        get() = downloader.isRunning
 
     /** Whether the store still holds rows the queue could not resolve. */
     val hasStoredRows: Boolean
@@ -164,17 +167,29 @@ class MangaDownloadManager(
 
     fun startDownloadNow(chapterId: Long) {
         val existingDownload = getQueuedDownloadOrNull(chapterId)
-        // If not in queue try to start a new download
-        val toAdd = existingDownload ?: runBlocking { MangaDownload.fromChapterId(chapterId) } ?: return
         // «Download this now» clears what stopped the row: start() skips an error and a pause he made
         // by design, so the row used to jump to the top of the queue and nothing downloaded.
-        downloader.requeue(listOf(toAdd))
-        queueState.value.toMutableList().apply {
-            existingDownload?.let { remove(it) }
-            add(0, toAdd)
-            reorderQueue(this)
+        if (existingDownload != null) {
+            downloader.requeue(listOf(existingDownload))
+            queueState.value.toMutableList().apply {
+                remove(existingDownload)
+                add(0, existingDownload)
+                reorderQueue(this)
+            }
+            startDownloads()
+            return
         }
-        startDownloads()
+        // Building the download reads the chapter from the database. Doing that with runBlocking on the
+        // caller's thread made this button block the series page it was pressed on.
+        launchIO {
+            val toAdd = MangaDownload.fromChapterId(chapterId) ?: return@launchIO
+            downloader.requeue(listOf(toAdd))
+            queueState.value.toMutableList().apply {
+                add(0, toAdd)
+                reorderQueue(this)
+            }
+            startDownloads()
+        }
     }
 
     /**
@@ -208,7 +223,10 @@ class MangaDownloadManager(
             addAll(0, downloads)
             reorderQueue(this)
         }
-        if (!MangaDownloadJob.isRunning(context)) startDownloads()
+        // The downloader's own flag, not a blocking WorkManager query: getWorkInfosForUniqueWork(...).get()
+        // here blocks on WorkManager's database, and this is reached from the reader-close and
+        // player-close paths on the main thread. The anime side already reads the flag.
+        if (!downloader.isRunning) startDownloads()
     }
 
     /**
