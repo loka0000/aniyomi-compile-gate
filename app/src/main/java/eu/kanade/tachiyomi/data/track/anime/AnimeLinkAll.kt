@@ -1,0 +1,280 @@
+package eu.kanade.tachiyomi.data.track.anime
+
+import eu.kanade.domain.track.anime.model.toDomainTrack
+import eu.kanade.tachiyomi.data.anime.AnimeLinkRejections
+import eu.kanade.tachiyomi.data.track.AnimeTracker
+import eu.kanade.tachiyomi.data.track.TrackerManager
+import eu.kanade.tachiyomi.data.track.model.AnimeTrackSearch
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.items.episode.interactor.GetEpisodesByAnimeId
+import tachiyomi.domain.track.anime.interactor.InsertAnimeTrack
+import kotlin.math.abs
+
+/**
+ * «اربط الكل»: one name, one press, and every season of the series is linked on every service.
+ *
+ * The matching is the whole of this class, because a wrong link is worse than a missing one: a
+ * strip that is not there can be filled by hand, while a link to the wrong show writes his progress
+ * to a series he is not watching. So a service is linked only when the name and the season agree,
+ * the episode count is used to tell two entries of the same name apart, and anything below the floor
+ * is left unlinked and reported as unmatched rather than guessed at.
+ *
+ * Nothing here writes progress. The track is created from what the service itself answers - [bind]
+ * asks it and fills the entry in - and the local watched count is never pushed to the site. The
+ * register path that treated «the last episode exists» as watched is not used.
+ */
+class AnimeLinkAll(
+    private val trackerManager: TrackerManager,
+    private val rejections: AnimeLinkRejections,
+    private val getEpisodesByAnimeId: GetEpisodesByAnimeId,
+    private val insertTrack: InsertAnimeTrack,
+) {
+
+    /** One season or part to link: what it is called and how many episodes it has. */
+    data class Target(
+        val season: Int,
+        val part: Int,
+        val title: String,
+        val episodes: Int?,
+    )
+
+    /** One link that was made. */
+    data class Linked(
+        val serviceId: Long,
+        val remoteId: Long,
+        val title: String,
+        val season: Int,
+        val part: Int,
+    )
+
+    /** One part a service had nothing confident to give for. */
+    data class Unmatched(
+        val serviceId: Long,
+        val season: Int,
+        val part: Int,
+    )
+
+    data class Result(
+        val linked: List<Linked> = emptyList(),
+        val unmatched: List<Unmatched> = emptyList(),
+        val skippedExisting: Int = 0,
+        val skippedRejected: Int = 0,
+        val failed: List<Long> = emptyList(),
+    )
+
+    /**
+     * Searches [query] on every service and links each of [targets] to the entry that answers it.
+     *
+     * [alreadyLinked] holds the services that already carry a track for this series: those are left
+     * exactly as they are, because a strip that is already there is his, not this press's.
+     * [onService] is told each service as it starts, so the box can say what it is doing.
+     */
+    suspend fun link(
+        animeId: Long,
+        query: String,
+        targets: List<Target>,
+        alreadyLinked: Set<Long>,
+        onService: (Long) -> Unit = {},
+    ): Result {
+        if (targets.isEmpty()) return Result()
+        val hasSeenEpisodes = getEpisodesByAnimeId.await(animeId).any { it.seen }
+        val rejected = rejections.rejectedFor(animeId)
+
+        var skippedExisting = 0
+        var skippedRejected = 0
+        val made = mutableListOf<Linked>()
+        val unmatched = mutableListOf<Unmatched>()
+        val failed = mutableListOf<Long>()
+
+        // The id comes from the list this loop walks: AnimeTracker is a bare interface and does not
+        // carry one, and widening it for this would touch every service for no gain.
+        SERVICES.forEach service@{ serviceId ->
+            val tracker = trackerManager.get(serviceId) as? AnimeTracker ?: return@service
+            if (serviceId in alreadyLinked) {
+                skippedExisting += targets.size
+                return@service
+            }
+            onService(serviceId)
+            val candidates = runCatching { tracker.searchAnime(query) }
+                .onFailure { logcat(LogPriority.WARN, it) { "Could not search service $serviceId" } }
+                .getOrNull()
+            if (candidates == null) {
+                failed += serviceId
+                return@service
+            }
+            val seriesName = normalizeTitle(query)
+            targets.forEach target@{ target ->
+                val best = candidates
+                    .map { candidate -> candidate to matchScore(target, candidate) }
+                    .filter { it.second >= CONFIDENCE_FLOOR }
+                    .maxByOrNull { it.second }
+                    ?.first
+                    // A service that ships a season as its own entry with no season marker at all
+                    // never matches by name and season, and the season would silently never link.
+                    ?: unmarkedMatch(seriesName, target, candidates, rejected, animeId, serviceId)
+                if (best == null) {
+                    unmatched += Unmatched(serviceId, target.season, target.part)
+                    return@target
+                }
+                if (AnimeLinkRejections.Key(animeId, serviceId, best.remote_id) in rejected) {
+                    skippedRejected++
+                    return@target
+                }
+                val created = runCatching {
+                    best.anime_id = animeId
+                    // Real values only: the service is asked what it holds, and nothing is pushed.
+                    tracker.bind(best, hasSeenEpisodes)
+                    best.toDomainTrack(idRequired = false)?.let { insertTrack.await(it) }
+                }
+                    .onFailure { logcat(LogPriority.WARN, it) { "Could not link $serviceId" } }
+                    .isSuccess
+                if (!created) {
+                    failed += serviceId
+                    return@target
+                }
+                made += Linked(serviceId, best.remote_id, best.title, target.season, target.part)
+            }
+        }
+        return Result(made, unmatched, skippedExisting, skippedRejected, failed.distinct())
+    }
+
+    /**
+     * The second pass, for a service that names a season without saying which one it is.
+     *
+     * It runs only where the first pass found nothing, and it links only when all of these hold: the
+     * name is a strong prefix of the series' own name with the season marker stripped, the entry
+     * says no season of its own, its episode count is exactly the target's, and it is the only entry
+     * left once the rejected ones are removed. Two entries that both fit means no link - the point
+     * of the pass is a season that would otherwise never link, not a guess between two strangers.
+     */
+    private fun unmarkedMatch(
+        seriesName: String,
+        target: Target,
+        candidates: List<AnimeTrackSearch>,
+        rejected: Set<AnimeLinkRejections.Key>,
+        animeId: Long,
+        serviceId: Long,
+    ): AnimeTrackSearch? {
+        val episodes = target.episodes ?: return null
+        if (seriesName.isEmpty()) return null
+        val fitting = candidates.filter { candidate ->
+            seasonOf(candidate.title) == null &&
+                candidate.total_episodes == episodes.toLong() &&
+                isStrongPrefix(seriesName, normalizeTitle(candidate.title)) &&
+                AnimeLinkRejections.Key(animeId, serviceId, candidate.remote_id) !in rejected
+        }
+        return fitting.singleOrNull()
+    }
+
+    private companion object {
+        /** The six services this searches: MAL, AniList, Kitsu, Shikimori, Bangumi, Simkl. */
+        val SERVICES = listOf(1L, 2L, 3L, 4L, 5L, 101L)
+
+        /** Below this, the entry is not the series and is left alone. */
+        const val CONFIDENCE_FLOOR = 0.75
+    }
+}
+
+/**
+ * How sure the match is, from 0 to 1.
+ *
+ * The name has to be the same after the things two catalogues spell differently are put in one form,
+ * and the season number has to agree - one service calling a second season a second entry and
+ * another calling it a season of the first is exactly the case that made two services disagree.
+ * The episode count then separates two entries of the same name, and a count that is far off is a
+ * different entry, not a tie.
+ */
+internal fun matchScore(target: AnimeLinkAll.Target, candidate: AnimeTrackSearch): Double {
+    val candidateTitle = candidate.title.takeIf { it.isNotBlank() } ?: return 0.0
+    val targetName = normalizeTitle(target.title)
+    val candidateName = normalizeTitle(candidateTitle)
+    if (targetName.isEmpty() || candidateName.isEmpty()) return 0.0
+
+    val nameScore = when {
+        targetName == candidateName -> 1.0
+        targetName.startsWith(candidateName) || candidateName.startsWith(targetName) -> 0.8
+        else -> return 0.0
+    }
+
+    // A name with no season of its own is the first season of it.
+    val targetSeason = seasonOf(target.title) ?: target.season
+    val candidateSeason = seasonOf(candidateTitle) ?: 1
+    if (targetSeason != candidateSeason) return 0.0
+
+    var score = nameScore
+    val candidateEpisodes = candidate.total_episodes.takeIf { it > 0L }?.toInt()
+    val targetEpisodes = target.episodes
+    if (targetEpisodes != null && candidateEpisodes != null) {
+        score -= when (abs(targetEpisodes - candidateEpisodes)) {
+            0 -> 0.0
+            1 -> 0.1
+            else -> 0.35
+        }
+    }
+    return score.coerceIn(0.0, 1.0)
+}
+
+/**
+ * Whether one name is the other with more words after it - «the same series, said longer».
+ *
+ * A prefix is not enough on its own: «fate» is a prefix of «fate stay night» and of «fate zero»,
+ * which are two different series. What is asked here is the whole of the shorter name being the
+ * first words of the longer one, which is how a catalogue writes a season of a series it also lists
+ * on its own.
+ */
+internal fun isStrongPrefix(seriesName: String, candidateName: String): Boolean {
+    if (seriesName.isEmpty() || candidateName.isEmpty()) return false
+    if (candidateName == seriesName) return true
+    return candidateName.startsWith("$seriesName ")
+}
+
+/**
+ * A title as two catalogues can agree on it: lowercase, roman numerals as digits, the season marker
+ * taken out, and every punctuation mark turned into a space. Arabic titles go through the same
+ * steps, so «الموسم 2» and «Season 2» stop being two different names.
+ */
+internal fun normalizeTitle(raw: String): String {
+    var text = withRomanNumerals(raw.lowercase())
+    text = SEASON_MARKER.replace(text, " ")
+    text = text.replace(NON_WORD, " ")
+    return text.replace(MULTI_SPACE, " ").trim()
+}
+
+/**
+ * The season a title names, or null when it names none.
+ *
+ * Three spellings cover every catalogue in the list: «Season 2», «2nd Season», and «الموسم 2».
+ */
+internal fun seasonOf(raw: String): Int? {
+    val text = withRomanNumerals(raw.lowercase())
+    ARABIC_SEASON.find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { return it }
+    NUMERIC_SEASON.find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { return it }
+    ORDINAL_SEASON.find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { return it + 1 }
+    return null
+}
+
+private fun withRomanNumerals(text: String): String {
+    var result = text
+    ROMAN_NUMERALS.forEach { (roman, digit) ->
+        result = result.replace(Regex("\\b$roman\\b"), digit)
+    }
+    return result
+}
+
+private val ROMAN_NUMERALS = listOf(
+    "x" to "10", "ix" to "9", "viii" to "8", "vii" to "7", "vi" to "6",
+    "v" to "5", "iv" to "4", "iii" to "3", "ii" to "2",
+)
+
+private val SEASON_MARKER = Regex(
+    "\\b(?:season|s)\\s*[0-9]{1,2}\\b" +
+        "|\\b[0-9](?:st|nd|rd|th)\\s+season\\b" +
+        "|الموسم\\s*[0-9]+",
+)
+
+private val ARABIC_SEASON = Regex("الموسم\\s*([0-9]+)")
+private val NUMERIC_SEASON = Regex("\\b(?:season|s)\\s*([0-9]{1,2})\\b")
+private val ORDINAL_SEASON = Regex("\\b([0-9])(?:st|nd|rd|th)\\s+season\\b")
+private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
+private val MULTI_SPACE = Regex("\\s+")
