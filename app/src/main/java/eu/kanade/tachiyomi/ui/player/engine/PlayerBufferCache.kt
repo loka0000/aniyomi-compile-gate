@@ -166,7 +166,13 @@ object PlayerBufferCache {
         // signs its links does it in both places. A segment that looks like a signature - long, and
         // only the characters a signature uses - is dropped from the key, so the same file keeps
         // the same key however it was signed.
-        val parts = address.split('/')
+        // The port of this app's own server changes every session and is not part of what the
+        // address names - the path carries the episode. Kept, an episode played from a download in
+        // progress got a new key every session, so its subtitle was fetched again every time.
+        val stable = address
+            .replace(Regex("^http://127\\.0\\.0\\.1:\\d+"), "http://127.0.0.1")
+            .replace(Regex("^http://localhost:\\d+"), "http://localhost")
+        val parts = stable.split('/')
         val cleaned = parts.map { part -> if (looksLikeSignature(part)) SIGNATURE_PLACEHOLDER else part }
         return cleaned.joinToString("/")
     }
