@@ -159,18 +159,34 @@ class MangaDownloader(
     /**
      * Stops the downloader.
      */
-    fun stop(reason: String? = null) {
+    fun stop(reason: String? = null, failed: Boolean = false) {
         cancelDownloaderJob()
+        // Who asked decides how the row reads, the same rule the anime downloader already follows.
+        // The network going, the wifi-only rule and the schedule's gate leave the bytes good, so
+        // those rows are pauses and carry on by themselves when the condition comes back; marking
+        // them ERROR made a connection loss look like broken files, and the worker then found
+        // nothing resumable and gave up on the queue for good. Only a stop the downloader gave up on
+        // is an error, because resuming would fail the same way and the row has to say so.
+        // «Stop all» has to stop what is waiting as well, not only what is transferring.
+        val toStop = when {
+            failed -> listOf(MangaDownload.State.DOWNLOADING)
+            reason == null -> listOf(MangaDownload.State.DOWNLOADING, MangaDownload.State.QUEUE)
+            else -> listOf(MangaDownload.State.DOWNLOADING)
+        }
         queueState.value
-            .filter { it.status == MangaDownload.State.DOWNLOADING }
-            .forEach { it.status = MangaDownload.State.ERROR }
+            .filter { it.status in toStop }
+            .forEach { it.status = if (failed) MangaDownload.State.ERROR else MangaDownload.State.PAUSED }
 
         if (reason != null) {
             notifier.onWarning(reason)
             return
         }
 
-        if (isPaused && queueState.value.isNotEmpty()) {
+        // The caller has already shown the error that ended this download, and a "paused" or
+        // "finished" notification on top of it says the opposite of what the row now says.
+        if (failed) return
+
+        if (queueState.value.isNotEmpty()) {
             notifier.onPaused()
         } else {
             notifier.onComplete()

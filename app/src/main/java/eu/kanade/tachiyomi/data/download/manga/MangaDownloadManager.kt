@@ -74,7 +74,10 @@ class MangaDownloadManager(
      * itself when the connection comes back - the same answer the anime queue gives.
      */
     val hasResumableDownloads: Boolean
-        get() = downloader.queueState.value.any { it.status == MangaDownload.State.QUEUE }
+        get() = downloader.queueState.value.any {
+            it.status == MangaDownload.State.QUEUE ||
+                it.status == MangaDownload.State.PAUSED
+        }
 
     fun downloaderStart() = downloader.start()
     fun downloaderStop(reason: String? = null) = downloader.stop(reason)
