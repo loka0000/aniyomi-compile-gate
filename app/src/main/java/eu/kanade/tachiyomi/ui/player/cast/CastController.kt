@@ -695,6 +695,7 @@ object CastController : SessionManagerListener<CastSession> {
         // episode and say it was sent before that answer came back, so a TV that refused the stream
         // was left with a bar at 0:00/0:00, a saved cast and nothing playing.
         val answer = CompletableDeferred<CastRefusal?>()
+        val generation = castGeneration
         pendingLoad = answer
         // The same guard the DLNA half arms, and for the same reason: the receiver answers after
         // cast() has already returned, so switchInFlight and advancing are both clear while the load
@@ -729,8 +730,10 @@ object CastController : SessionManagerListener<CastSession> {
             }
             // The cast can be ended while the load is in flight: the session that carried it is not
             // the current one any more, and remembering here put the bar, the record and the card
-            // back for a cast he ended.
-            if (CastSender.currentSession(context) !== session) {
+            // back for a cast he ended. The generation, not the session identity: stop() ends the
+            // session but the SDK clears currentCastSession asynchronously, so an answer in that
+            // window still compared equal to the session it came from.
+            if (generation != castGeneration) {
                 answer.complete(null)
                 return@setResultCallback
             }
