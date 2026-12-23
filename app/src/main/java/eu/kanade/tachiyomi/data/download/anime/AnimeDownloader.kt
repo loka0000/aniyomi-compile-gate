@@ -155,6 +155,14 @@ class AnimeDownloader(
         scope.launch {
             val episodes = async { store.restore() }
             addAllToQueue(episodes.await())
+            // The manga queue learned this the hard way: a queue that survives a restart and then does
+            // not carry on reads as broken. The worker checks the wifi-only rule and the schedule gate
+            // itself, so this only has to ask.
+            val runnable = queueState.value.any {
+                it.status == AnimeDownload.State.QUEUE ||
+                    (it.status == AnimeDownload.State.PAUSED && !it.pausedByUser)
+            }
+            if (runnable) AnimeDownloadJob.start(context)
         }
     }
 
