@@ -119,6 +119,13 @@ class MangaDownloadManager(
         downloader.stop()
     }
 
+    /** Tries a download the downloader gave up on again, from what is already on disk. */
+    fun retryDownloads(downloads: List<MangaDownload>) {
+        downloader.retry(downloads)
+        // The rows are queued again by retry(); the worker is what actually runs them.
+        startDownloads()
+    }
+
     /**
      * Empties the download queue.
      */

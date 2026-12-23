@@ -241,6 +241,22 @@ class MangaDownloader(
     }
 
     /**
+     * Puts downloads the downloader gave up on back in the queue.
+     *
+     * A row in ERROR is not a pause: start() skips it on purpose and the pause does not touch it -
+     * so a chapter that failed once could only be tried again by finding it on its series page, and
+     * the red icon there did nothing either. What was already fetched stays on disk; the transfer
+     * starts again from there.
+     */
+    fun retry(downloads: List<MangaDownload>) {
+        val failed = downloads.filter { it.status == MangaDownload.State.ERROR }
+        if (failed.isEmpty()) return
+        failed.forEach { it.status = MangaDownload.State.QUEUE }
+        // Written down as queued, or the row comes back in ERROR the next time the app starts.
+        store.update(failed)
+    }
+
+    /**
      * Carries on with every row he paused: «resume all» and nothing else.
      *
      * Kept apart from [start] so that a pause is only undone by the action that says so - the

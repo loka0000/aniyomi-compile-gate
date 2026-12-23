@@ -168,9 +168,19 @@ class MangaUpdatesScreenModel(
         screenModelScope.launch {
             when (action) {
                 ChapterDownloadAction.START -> {
-                    downloadChapters(items)
-                    if (items.any { it.downloadStateProvider() == MangaDownload.State.ERROR }) {
-                        downloadManager.startDownloads()
+                    // The same split the series page makes: a row in ERROR is not brought back by
+                    // queueing it - it is already in the queue and start() skips it - so it takes the
+                    // retry path, and everything else is queued as before.
+                    val failed = items.filter { it.downloadStateProvider() == MangaDownload.State.ERROR }
+                    val fresh = items.filter { it.downloadStateProvider() != MangaDownload.State.ERROR }
+                    if (fresh.isNotEmpty()) {
+                        downloadChapters(fresh)
+                    }
+                    if (failed.isNotEmpty()) {
+                        val downloads = failed.mapNotNull {
+                            downloadManager.getQueuedDownloadOrNull(it.update.chapterId)
+                        }
+                        if (downloads.isNotEmpty()) downloadManager.retryDownloads(downloads)
                     }
                 }
                 ChapterDownloadAction.START_NOW -> {

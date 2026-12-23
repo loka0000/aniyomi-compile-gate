@@ -704,9 +704,18 @@ class MangaScreenModel(
     ) {
         when (action) {
             ChapterDownloadAction.START -> {
-                startDownload(items.map { it.chapter }, false)
-                if (items.any { it.downloadState == MangaDownload.State.ERROR }) {
-                    downloadManager.startDownloads()
+                // A row in ERROR cannot be brought back by START: it is still in the queue, so
+                // queueing drops it, and start() skips ERROR on purpose - the red icon on the series
+                // page did nothing at all. It takes the queue page's own retry instead, and the rest
+                // of the selection is queued as before.
+                val failed = items.filter { it.downloadState == MangaDownload.State.ERROR }
+                val fresh = items.filter { it.downloadState != MangaDownload.State.ERROR }
+                if (fresh.isNotEmpty()) {
+                    startDownload(fresh.map { it.chapter }, false)
+                }
+                if (failed.isNotEmpty()) {
+                    val downloads = failed.mapNotNull { downloadManager.getQueuedDownloadOrNull(it.chapter.id) }
+                    if (downloads.isNotEmpty()) downloadManager.retryDownloads(downloads)
                 }
             }
             ChapterDownloadAction.START_NOW -> {
