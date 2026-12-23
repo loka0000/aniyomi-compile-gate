@@ -105,14 +105,17 @@ class MangaDownloadManager(
      * cancel, a new chapter or the library update cannot silently resume one.
      */
     fun resumeAllDownloads() {
+        // Read before anything moves: resumeAll turns every paused row into QUEUE, so asking
+        // afterwards is always true and the retry below ran on every call - pressing Resume with
+        // three rows paused by hand and twenty failed re-downloaded all twenty-three.
+        val hadPaused = downloader.queueState.value.any { it.status == MangaDownload.State.PAUSED }
         // Rows first, worker second: leaving the worker out left the rows queued under a stopped
         // worker, so the page still offered «Continue» and pressing it again did nothing.
         downloader.resumeAll()
         // A queue that is all failures has nothing paused, and start() skips ERROR on purpose - so
-        // the page's own Resume did nothing at all there. When there is nothing of his to lift, it
-        // tries the rows the downloader gave up on instead: one condition, one call, and the retry
-        // path is the one the red icon already uses.
-        if (downloader.queueState.value.none { it.status == MangaDownload.State.PAUSED }) {
+        // the page's own Resume did nothing at all there. Only when there was nothing of his to lift
+        // does it try the rows the downloader gave up on, through the path the red icon uses.
+        if (!hadPaused) {
             downloader.retry(downloader.queueState.value)
         }
         startDownloads()
