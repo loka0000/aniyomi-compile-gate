@@ -112,7 +112,7 @@ fun PlayerSheets(
     onSetAsArt: (ArtType, (() -> InputStream)) -> Unit,
     onShare: (() -> InputStream) -> Unit,
     onSave: (() -> InputStream) -> Unit,
-    takeScreenshot: (String, Boolean) -> InputStream?,
+    takeScreenshot: (String, Boolean) -> InputStream,
     onDismissScreenshot: () -> Unit,
 
     onOpenPanel: (Panels) -> Unit,

@@ -40,7 +40,7 @@ fun ScreenshotSheet(
     onSetAsArt: (ArtType, (() -> InputStream)) -> Unit,
     onShare: (() -> InputStream) -> Unit,
     onSave: (() -> InputStream) -> Unit,
-    takeScreenshot: (String, Boolean) -> InputStream?,
+    takeScreenshot: (String, Boolean) -> InputStream,
 
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
