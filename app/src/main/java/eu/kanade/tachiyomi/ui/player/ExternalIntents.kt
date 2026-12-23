@@ -592,7 +592,13 @@ class ExternalIntents {
                                     tracker.animeService.update(updatedTrack.toDbTrack(), true)
                                     insertTrack.await(updatedTrack)
                                 } else {
-                                    delayedTrackingStore.addAnime(track.animeId, lastEpisodeSeen = episodeNumber)
+                                    // Keyed by the row, not by the series: the store and the
+                                    // drain resolve with getTracks.awaitOne(trackId) against
+                                    // anime_sync._id. With the anime id the drain usually found no
+                                    // row and dropped the item, losing the offline update - and
+                                    // where an anime id happened to equal a row id it resolved to
+                                    // another show and wrote this number onto it.
+                                    delayedTrackingStore.addAnime(track.id, lastEpisodeSeen = episodeNumber)
                                     DelayedAnimeTrackingUpdateJob.setupTask(context)
                                 }
                             }
