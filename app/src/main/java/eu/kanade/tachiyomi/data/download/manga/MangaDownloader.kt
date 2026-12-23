@@ -98,6 +98,15 @@ class MangaDownloader(
     private val store = MangaDownloadStore(context)
 
     /**
+     * Bumped whenever a download is paused, resumed or retried by hand.
+     *
+     * The queue's own list does not change when one download's state does, and the scheduler below
+     * only looks again when the list it watches changes: without this a retried row sat at QUEUE
+     * until something else touched the queue.
+     */
+    private val queueRevision = MutableStateFlow(0L)
+
+    /**
      * Queue where active downloads are kept.
      */
     private val _queueState = MutableStateFlow<List<MangaDownload>>(emptyList())
@@ -254,6 +263,7 @@ class MangaDownloader(
         failed.forEach { it.status = MangaDownload.State.QUEUE }
         // Written down as queued, or the row comes back in ERROR the next time the app starts.
         store.update(failed)
+        if (isRunning) queueRevision.update { it + 1 }
     }
 
     /**
@@ -273,6 +283,7 @@ class MangaDownloader(
             it.pausedByUser = false
         }
         store.update(moved)
+        if (isRunning) queueRevision.update { it + 1 }
     }
 
     /**
@@ -289,6 +300,9 @@ class MangaDownloader(
             it.pausedByUser = false
         }
         store.update(paused)
+        // A running downloader looks at the queue through queueRevision: without this bump the rows
+        // went back to QUEUE and nothing picked them up until some other change to the queue.
+        if (isRunning) queueRevision.update { it + 1 }
     }
 
     /**
@@ -308,26 +322,27 @@ class MangaDownloader(
         if (isRunning) return
 
         downloaderJob = scope.launch {
-            val activeDownloadsFlow = queueState.transformLatest { queue ->
-                while (true) {
-                    val activeDownloads = queue.asSequence()
-                        .filter {
-                            it.status.value <= MangaDownload.State.DOWNLOADING.value
-                        } // Ignore completed downloads, leave them in the queue
-                        .groupBy { it.source }
-                        .toList().take(5) // Concurrently download from 5 different sources
-                        .map { (_, downloads) -> downloads.first() }
-                    emit(activeDownloads)
+            val activeDownloadsFlow = combine(queueState, queueRevision) { queue, _ -> queue }
+                .transformLatest { queue ->
+                    while (true) {
+                        val activeDownloads = queue.asSequence()
+                            .filter {
+                                it.status.value <= MangaDownload.State.DOWNLOADING.value
+                            } // Ignore completed downloads, leave them in the queue
+                            .groupBy { it.source }
+                            .toList().take(5) // Concurrently download from 5 different sources
+                            .map { (_, downloads) -> downloads.first() }
+                        emit(activeDownloads)
 
-                    if (activeDownloads.isEmpty()) break
-                    // Suspend until a download enters the ERROR state
-                    val activeDownloadsErroredFlow =
-                        combine(activeDownloads.map(MangaDownload::statusFlow)) { states ->
-                            states.contains(MangaDownload.State.ERROR)
-                        }.filter { it }
-                    activeDownloadsErroredFlow.first()
-                }
-            }.distinctUntilChanged()
+                        if (activeDownloads.isEmpty()) break
+                        // Suspend until a download enters the ERROR state
+                        val activeDownloadsErroredFlow =
+                            combine(activeDownloads.map(MangaDownload::statusFlow)) { states ->
+                                states.contains(MangaDownload.State.ERROR)
+                            }.filter { it }
+                        activeDownloadsErroredFlow.first()
+                    }
+                }.distinctUntilChanged()
 
             // Use supervisorScope to cancel child jobs when the downloader job is cancelled
             supervisorScope {
