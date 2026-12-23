@@ -2989,6 +2989,11 @@ class PlayerViewModel @JvmOverloads constructor(
 
     fun updateVideo(video: Video) {
         _currentVideo.update { _ -> video }
+        // Said again with the address the player really has. A source that serves through this
+        // app's own server rewrites the address after the subtitle was written down, and both the
+        // cast and the burn match a subtitle to its item by exact address: the TV was handed no
+        // subtitle at all.
+        publishCastSubtitle()
     }
 
     fun onVideoClicked(hosterIndex: Int, videoIndex: Int) {
