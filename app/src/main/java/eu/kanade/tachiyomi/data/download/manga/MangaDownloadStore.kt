@@ -120,6 +120,13 @@ class MangaDownloadStore(
         // every restart is not worth the one upgrade's pending chapters it carried across. On the
         // first launch after the update the queue starts empty and the chapters already downloaded
         // are untouched, which is the whole of what is lost.
+        // An entry that does not decode at all is removed; one that decodes but cannot be resolved
+        // stays where it is. The source map is filled by an IO coroutine and a cold start reaches
+        // here before it is ready, so a row that fails to resolve is not a row that is gone.
+        val undecodable = preferences.all
+            .filterValues { (it as? String)?.let { value -> deserialize(value) } == null }
+            .keys
+        val resolved = mutableSetOf<Long>()
         val objs = preferences.all
             .mapNotNull { it.value as? String }
             .mapNotNull { deserialize(it) }
@@ -148,11 +155,17 @@ class MangaDownloadStore(
                     download.pausedByUser = obj.pausedByUser
                 }
                 downloads.add(download)
+                resolved += obj.chapterId
             }
         }
 
-        // Clear the store, downloads will be added again immediately.
-        clear()
+        // What was taken is removed, and what could not be resolved is left to be tried again on the
+        // next launch - the caller rewrites the rows it holds, so clearing the file here would delete
+        // an episode whose extension was not registered yet.
+        preferences.edit {
+            undecodable.forEach { remove(it) }
+            resolved.forEach { remove(it.toString()) }
+        }
         return downloads
     }
 

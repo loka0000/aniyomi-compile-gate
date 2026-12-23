@@ -111,6 +111,13 @@ class AnimeDownloadStore(
      * Returns the list of downloads to restore. It should be called in a background thread.
      */
     fun restore(): List<AnimeDownload> {
+        // An entry that does not decode at all is removed; one that decodes but cannot be resolved
+        // stays where it is - a cold start can reach here before the sources are registered, and a
+        // row that fails to resolve today is not a row that is gone.
+        val undecodable = preferences.all
+            .filterValues { (it as? String)?.let { value -> deserialize(value) } == null }
+            .keys
+        val resolved = mutableSetOf<Long>()
         val objs = preferences.all
             .mapNotNull { it.value as? String }
             .mapNotNull { deserialize(it) }
@@ -139,12 +146,16 @@ class AnimeDownloadStore(
                     download.pausedByUser = obj.pausedByUser
                 }
                 downloads.add(download)
+                resolved += obj.episodeId
             }
         }
 
-        // Nothing else reads this file any more - the manga store has its own - so it is cleared
-        // whole, including any row an older version of that store left in it.
-        clear()
+        // What was taken is removed, plus anything that does not decode. A decoded row that could not
+        // be resolved stays, so an extension that is not registered yet does not cost him the queue.
+        preferences.edit {
+            undecodable.forEach { remove(it) }
+            resolved.forEach { remove(it.toString()) }
+        }
         return downloads
     }
 
