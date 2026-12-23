@@ -210,6 +210,13 @@ object CastController : SessionManagerListener<CastSession> {
      * last was what played - not necessarily the episode the queue ended on. One at a time.
      */
     private var switchInFlight = false
+
+    /**
+     * A DLNA hand-over is running. cast() answers true as soon as the hand-over is started - the set
+     * answers seconds later - so switchInFlight and advancing are already clear while the set is
+     * still being moved, and a press in that window started a second hand-over on the same set.
+     */
+    private var handoverInFlight = false
     private var positionOnEnd = 0L
     private var castFromPlayer = false
 
@@ -368,7 +375,7 @@ object CastController : SessionManagerListener<CastSession> {
         val castQueue = queueInUse()
         // An episode that ended on the TV is already opening the next one: the press waits for it
         // rather than sending a second link behind it.
-        if (switchInFlight || advancing) return
+        if (switchInFlight || advancing || handoverInFlight) return
         switchInFlight = true
         scope.launch {
             try {
@@ -623,8 +630,13 @@ object CastController : SessionManagerListener<CastSession> {
             // written - so the bar named an episode the TV never took and the restarted poll wrote
             // the old episode's numbers into it. sendToConnected and connectDlna remember only on
             // success too.
+            handoverInFlight = true
             scope.launch {
-                sendToDlna(dlna, newItem, castQueue, fromPlayer, previous)
+                try {
+                    sendToDlna(dlna, newItem, castQueue, fromPlayer, previous)
+                } finally {
+                    handoverInFlight = false
+                }
             }
             return true
         }
@@ -1271,7 +1283,7 @@ object CastController : SessionManagerListener<CastSession> {
         if (advancing) return
         // The other direction of the same race: an episode ending while a press is opening another
         // one would send the set two links.
-        if (switchInFlight) return
+        if (switchInFlight || handoverInFlight) return
         // The end of an episode is never acted on while the set is being moved onto a copy: the
         // numbers that arrive in that moment are about a file that has not started yet.
         if (dlnaSession?.switching == true) return
