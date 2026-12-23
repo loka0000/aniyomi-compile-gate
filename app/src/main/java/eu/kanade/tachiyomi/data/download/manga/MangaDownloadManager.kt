@@ -80,6 +80,10 @@ class MangaDownloadManager(
         }
 
     fun downloaderStart() = downloader.start()
+
+    /** Whether the store still holds rows the queue could not resolve. */
+    val hasStoredRows: Boolean
+        get() = downloader.hasStoredRows
     fun downloaderStop(reason: String? = null, failed: Boolean = false) = downloader.stop(reason, failed)
 
     val isDownloaderRunning

@@ -98,6 +98,9 @@ class MangaDownloadStore(
         }
     }
 
+    /** Whether the file holds any row at all, including ones this launch could not resolve. */
+    fun hasEntries(): Boolean = preferences.all.isNotEmpty()
+
     /**
      * Removes all the downloads from the store.
      */

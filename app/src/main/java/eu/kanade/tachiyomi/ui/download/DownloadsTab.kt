@@ -387,7 +387,10 @@ data object DownloadsTab : Tab {
         mangaScreenModel: MangaDownloadQueueScreenModel,
         mangaDownloadList: List<MangaDownloadHeaderItem>,
     ) {
-        if (mangaDownloadList.isNotEmpty()) {
+        // Rendered whenever the store holds rows, not only when the queue shows some: with every row
+        // unresolvable the list is empty, and the only whole-file clear lived inside this condition -
+        // so those rows could never be removed from inside the app.
+        if (mangaDownloadList.isNotEmpty() || mangaScreenModel.hasStoredRows()) {
             var sortExpanded by remember { mutableStateOf(false) }
             val onDismissRequest = { sortExpanded = false }
             DropdownMenu(

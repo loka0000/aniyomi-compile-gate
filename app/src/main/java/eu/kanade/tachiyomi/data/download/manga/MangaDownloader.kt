@@ -107,6 +107,10 @@ class MangaDownloader(
      */
     private val queueRevision = MutableStateFlow(0L)
 
+    /** Whether the store still holds rows, including ones this launch could not resolve. */
+    val hasStoredRows: Boolean
+        get() = store.hasEntries()
+
     /**
      * Queue where active downloads are kept.
      */
