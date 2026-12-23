@@ -877,7 +877,10 @@ class PlayerViewModel @JvmOverloads constructor(
         val preferredSubtitle = trackSelect.getPreferredTrackIndex(subtitleTracks.value)
         // Never the «Off» row as the default: it is the first entry of the list, and taking it here
         // would turn every episode's subtitles off on load.
-        if (subtitlesOffByUser) {
+        if (!freshItem) {
+            // A later list for the item already loaded changes nothing here: what is playing is what
+            // he picked, and asking the engine again on every change is a selection loop.
+        } else if (subtitlesOffByUser) {
             // Off stays off: a reload does not choose for him again. On libmpv that means saying it
             // again, the way the audio branch says aid = no: the file is reloaded, mpv picks a
             // subtitle of its own, and its sid observer writes that choice back.
@@ -888,7 +891,7 @@ class PlayerViewModel @JvmOverloads constructor(
                 activity.player.secondarySid = -1
                 activity.player.sid = -1
             }
-        } else if (freshItem) {
+        } else {
             (preferredSubtitle ?: subtitleTracks.value.firstOrNull { it.id != -1 })?.let {
                 if (engine != null) {
                     // What the engine plays is what the sheet ticks, from the first load on. Without
@@ -914,7 +917,9 @@ class PlayerViewModel @JvmOverloads constructor(
         }
 
         val preferredAudio = trackSelect.getPreferredTrackIndex(audioTracks.value, subtitle = false)
-        if (audioOffByUser) {
+        if (!freshItem) {
+            // Same as the subtitle: nothing to re-assert for a list of the item already loaded.
+        } else if (audioOffByUser) {
             // Off stays off, the way the subtitle does: a reload of the list does not turn the
             // sound back on by itself.
             _selectedAudio.update { _ -> -1 }
@@ -923,7 +928,7 @@ class PlayerViewModel @JvmOverloads constructor(
             } else {
                 MPVLib.setPropertyString("aid", "no")
             }
-        } else if (freshItem) {
+        } else {
             (preferredAudio ?: audioTracks.value.getOrNull(1))?.let {
                 // What the engine ends up playing is what the sheet ticks, from the first load on.
                 _selectedAudio.update { _ -> it.id }
@@ -3003,11 +3008,17 @@ class PlayerViewModel @JvmOverloads constructor(
 
     fun updateVideo(video: Video) {
         _currentVideo.update { _ -> video }
-        // Said again with the address the player really has. A source that serves through this
-        // app's own server rewrites the address after the subtitle was written down, and both the
-        // cast and the burn match a subtitle to its item by exact address: the TV was handed no
-        // subtitle at all.
-        publishCastSubtitle()
+        // Re-pointed at the address the player really has, not rebuilt from the selection: a source
+        // that serves through this app's own server rewrites the address after the subtitle was
+        // written down, and the cast matches a subtitle to its item by exact address. Rebuilding
+        // read `_selectedSubtitles`, which for a subtitle the player added is usually still -1, so a
+        // good record was replaced with «no subtitle».
+        val existing = CastSubtitleSource.current
+        if (existing != null && existing.hasSomething) {
+            CastSubtitleSource.current = existing.copy(videoUrl = video.videoUrl)
+        } else {
+            publishCastSubtitle()
+        }
     }
 
     fun onVideoClicked(hosterIndex: Int, videoIndex: Int) {
