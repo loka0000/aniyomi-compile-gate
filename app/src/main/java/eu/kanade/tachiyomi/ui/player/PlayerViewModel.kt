@@ -943,10 +943,9 @@ class PlayerViewModel @JvmOverloads constructor(
         if (!subtitlePickPending) {
             // Already settled for this item: what is playing is what he picked, and asking the
             // engine again on every change is a selection loop.
-        } else if (recordedSubtitleStillThere) {
-            // Nothing to choose: what he picked is what plays.
-            subtitlePickPending = false
         } else if (subtitlesOffByUser) {
+            // Off is tested before the record, not after: a default the engine re-selected can be
+            // written into the record, and it used to beat «off» on a quality or server switch.
             // Off stays off: a reload does not choose for him again. On libmpv that means saying it
             // again, the way the audio branch says aid = no: the file is reloaded, mpv picks a
             // subtitle of its own, and its sid observer writes that choice back.
@@ -959,6 +958,9 @@ class PlayerViewModel @JvmOverloads constructor(
                 activity.player.secondarySid = -1
                 activity.player.sid = -1
             }
+        } else if (recordedSubtitleStillThere) {
+            // Nothing to choose: what he picked is what plays.
+            subtitlePickPending = false
         } else {
             (preferredSubtitle ?: subtitleTracks.value.firstOrNull { it.id != -1 })?.let {
                 if (engine != null) {
@@ -1004,9 +1006,9 @@ class PlayerViewModel @JvmOverloads constructor(
         val audioChoice = audioTracks.value.any { it.id != -1 }
         if (!audioPickPending) {
             // Same as the subtitle: nothing to re-assert once this item's pick has settled.
-        } else if (recordedAudioStillThere) {
-            audioPickPending = false
         } else if (audioOffByUser) {
+            // Off before the record, the same rule as the subtitle: a track the engine picked on a
+            // reload must not beat «sound off».
             // Off stays off, the way the subtitle does: a reload of the list does not turn the
             // sound back on by itself.
             _selectedAudio.update { _ -> -1 }
@@ -1016,6 +1018,8 @@ class PlayerViewModel @JvmOverloads constructor(
             } else {
                 MPVLib.setPropertyString("aid", "no")
             }
+        } else if (recordedAudioStillThere) {
+            audioPickPending = false
         } else {
             (preferredAudio ?: audioTracks.value.getOrNull(1))?.let {
                 // What the engine ends up playing is what the sheet ticks, from the first load on.
@@ -1256,6 +1260,11 @@ class PlayerViewModel @JvmOverloads constructor(
     }
 
     fun updateAudio(id: Int) {
+        // libmpv reports its own pick here the moment the file loads, and that is not a choice he
+        // made. While the pick for this item is still owed the engine's answer must not be recorded:
+        // onFinishLoadingTracks reads the record as «still there» and skips TrackSelect - the same
+        // shape M15 removed from Media3, still present on this engine.
+        if (audioPickPending) return
         _selectedAudio.update { id }
     }
 
@@ -1573,6 +1582,10 @@ class PlayerViewModel @JvmOverloads constructor(
     }
 
     fun updateSubtitle(sid: Int, secondarySid: Int) {
+        // The sid observer writes mpv's own pick on load. Recording it before the pick has run made
+        // a container-flagged default subtitle look like his choice, and the preferred subtitle
+        // language was never applied on this engine.
+        if (subtitlePickPending) return
         _selectedSubtitles.update { Pair(sid, secondarySid) }
     }
 
