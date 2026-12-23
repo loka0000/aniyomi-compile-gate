@@ -39,7 +39,6 @@ import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.storage.toFFmpegString
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.isOnline
-import eu.kanade.tachiyomi.util.system.networkStateFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -196,31 +195,6 @@ class AnimeDownloader(
             // Enqueuing while a worker is live cancels it (REPLACE) and the replacement exits at once.
             if (runnable && !isRunning) AnimeDownloadJob.start(context)
         }
-
-        // A queue waiting on the network is woken here rather than by WorkManager's retry backoff. On
-        // mobile data with the wifi-only rule on, the worker's CONNECTED constraint is satisfied, so a
-        // retry really runs the worker on every attempt - each time a little later - and posts the same
-        // warning each time. This enqueues one worker the moment the connection (and the rule) allows, and
-        // does nothing at all while it does not. It cannot strand the queue: a row waiting on the network
-        // is QUEUE, the worker is enqueued on this change, and the app's own start enqueues it as well.
-        scope.launch {
-            combine(
-                context.networkStateFlow(),
-                downloadPreferences.downloadOnlyOverWifi().changes(),
-            ) { state, onlyWifi -> state.isOnline && (!onlyWifi || state.isWifi) }
-                .distinctUntilChanged()
-                .collect { usable ->
-                    if (usable && !isRunning && hasResumableDownloads()) {
-                        AnimeDownloadJob.start(context)
-                    }
-                }
-        }
-    }
-
-    /** Rows still waiting on the world: queued ones, and ones the world paused rather than him. */
-    private fun hasResumableDownloads(): Boolean = queueState.value.any {
-        it.status == AnimeDownload.State.QUEUE ||
-            (it.status == AnimeDownload.State.PAUSED && !it.pausedByUser)
     }
 
     /**
