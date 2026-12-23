@@ -1270,15 +1270,15 @@ class AnimeScreenModel(
         screenModelScope.launchNonCancellable {
             try {
                 successState?.let { state ->
-                    if (state.anime.isVideosFolder()) {
-                        deleteFolderVideos(episodes, state)
-                    } else {
-                        downloadManager.deleteEpisodes(
-                            episodes,
-                            state.anime,
-                            state.source,
-                        )
-                    }
+                    // The «Aniyomi videos» folder goes through the manager too: deleting its files
+                    // straight from the source skipped the bookmark and excluded-category filters
+                    // the confirmation counts with, so a bookmarked video counted as zero, no dialog
+                    // appeared, and the file went anyway.
+                    downloadManager.deleteEpisodes(
+                        episodes,
+                        state.anime,
+                        state.source,
+                    )
                 }
             } catch (e: Throwable) {
                 logcat(LogPriority.ERROR, e)
