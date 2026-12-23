@@ -1,0 +1,24 @@
+name: compile gate
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    name: Compile app Kotlin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 17
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Ensure the wrapper is executable
+        run: chmod +x gradlew
+      - name: Build FlexibleAdapter from source
+        run: bash .github/scripts/build-flexible-adapter.sh
+      - name: Compile app Kotlin (release)
+        run: ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:compileReleaseKotlin --console=plain --stacktrace
