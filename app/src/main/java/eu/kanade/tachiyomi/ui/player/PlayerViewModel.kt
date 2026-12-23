@@ -976,9 +976,17 @@ class PlayerViewModel @JvmOverloads constructor(
         if (subtitlePickedNow) publishCastSubtitle()
 
         val preferredAudio = trackSelect.getPreferredTrackIndex(audioTracks.value, subtitle = false)
+        // The same rule as the subtitle: the sound he picked by hand wins over the preferred
+        // language while it is still in the list. Without it a quality or server switch put the
+        // preferred track - or, when none matched, whatever sat second in the list - back over his
+        // dub, because nothing but an engine switch carried a restore label.
+        val recordedAudioStillThere = _selectedAudio.value >= 0 &&
+            audioTracks.value.any { it.id == _selectedAudio.value }
         val audioChoice = audioTracks.value.any { it.id != -1 }
         if (!audioPickPending) {
             // Same as the subtitle: nothing to re-assert once this item's pick has settled.
+        } else if (recordedAudioStillThere) {
+            audioPickPending = false
         } else if (audioOffByUser) {
             // Off stays off, the way the subtitle does: a reload of the list does not turn the
             // sound back on by itself.
@@ -1348,7 +1356,12 @@ class PlayerViewModel @JvmOverloads constructor(
                 applySubtitle(uri, track.label, track.mimeType)
             }
         }
-        val subtitleLabel = restoreSubtitleLabel
+        // What was drawn before the files were handed over again, by name: the ids move when the
+        // list is rebuilt, and a re-added file comes back unselected on every path, not only on an
+        // engine switch - so the recorded subtitle is put back here as well.
+        val recordedSubtitleName = _selectedSubtitles.value.first.takeIf { it >= 0 }
+            ?.let { id -> subtitleTracks.value.firstOrNull { it.id == id }?.name }
+        val subtitleLabel = restoreSubtitleLabel ?: recordedSubtitleName
         val audioLabel = restoreAudioLabel
         restoreSubtitleLabel = null
         restoreAudioLabel = null
