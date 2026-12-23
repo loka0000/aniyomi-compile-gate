@@ -756,7 +756,13 @@ class MangaDownloader(
      * Returns true if all the queued downloads are in DOWNLOADED or ERROR state.
      */
     private fun areAllDownloadsFinished(): Boolean {
-        return queueState.value.none { it.status.value <= MangaDownload.State.DOWNLOADING.value }
+        return queueState.value.none {
+            it.status.value <= MangaDownload.State.DOWNLOADING.value ||
+                // A row he paused is not work this job is doing. Counting it as unfinished kept the
+                // downloader, the worker and its notification alive for ever after a pause; a row
+                // the network paused still keeps it alive, because that one is waiting for it.
+                (it.status == MangaDownload.State.PAUSED && !it.pausedByUser)
+        }
     }
 
     private fun addAllToQueue(downloads: List<MangaDownload>) {
