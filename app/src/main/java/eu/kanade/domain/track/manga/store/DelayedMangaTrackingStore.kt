@@ -13,11 +13,15 @@ class DelayedMangaTrackingStore(context: Context) {
     private val preferences = context.getSharedPreferences("tracking_queue", Context.MODE_PRIVATE)
 
     fun addManga(trackId: Long, lastChapterRead: Double) {
-        val previousLastChapterRead = preferences.getFloat(trackId.toString(), 0f)
+        // Read the way getMangaItems reads: the file is shared with the anime queue, so this key can
+        // hold a String - "12|3456" for instance - and getFloat on it throws ClassCastException.
+        // TrackChapter swallowed that, so the chapter was silently never queued.
+        val key = trackId.toString()
+        val previousLastChapterRead = preferences.all[key]?.toString()?.toFloatOrNull() ?: 0f
         if (lastChapterRead > previousLastChapterRead) {
             logcat(LogPriority.DEBUG) { "Queuing track item: $trackId, last chapter read: $lastChapterRead" }
             preferences.edit {
-                putFloat(trackId.toString(), lastChapterRead.toFloat())
+                putFloat(key, lastChapterRead.toFloat())
             }
         }
     }
