@@ -41,9 +41,14 @@ fun DownloadQueueScreen(
         val storedRowCount by screenModel.storedRowCount.collectAsState()
         val restoring by screenModel.restoring.collectAsState()
         if (downloadList.isEmpty()) {
-            // The store has not finished restoring: rows may be about to appear, so say nothing and
-            // offer nothing to clear rather than call them unresolvable.
+            // The store has not finished restoring: rows may be about to appear, so the neutral empty
+            // state, with no claim about their source and nothing to clear. A blank surface read as a
+            // broken page at every cold start; the list appears as soon as the restore finishes.
             if (restoring) {
+                EmptyScreen(
+                    stringRes = MR.strings.information_no_downloads,
+                    modifier = Modifier.padding(contentPadding),
+                )
                 return@Scaffold
             }
             if (storedRowCount == 0) {
