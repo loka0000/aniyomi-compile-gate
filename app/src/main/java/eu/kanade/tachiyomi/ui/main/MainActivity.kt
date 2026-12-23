@@ -324,7 +324,10 @@ class MainActivity : BaseActivity() {
 
         // The «Aniyomi videos» folder belongs in the library from the start, not only after the next
         // download; this also retires the category it used to have of its own.
-        if (isLaunch && featurePreferences.socialDownloads().get()) {
+        // The switch that governs this entry is the folder one, not social downloads: the wrong
+        // guard meant the entry was ensured on the wrong setting here while App.kt already does it
+        // unconditionally.
+        if (isLaunch && featurePreferences.animeVideosFolder().get()) {
             lifecycleScope.launchIO {
                 ensureAnimeVideosLibrary.await()
             }
