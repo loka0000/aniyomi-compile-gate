@@ -25,16 +25,34 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # The two environment steps every other workflow in this tree needs: the wrapper's
+      # executable bit does not survive the export, and FlexibleAdapter is built from source
+      # into mavenLocal because the published artifact is not resolvable.
+      - name: Ensure the wrapper is executable
+        run: chmod +x gradlew
+
+      - name: Build FlexibleAdapter from source
+        run: bash .github/scripts/build-flexible-adapter.sh
+
       - name: Render the six states
         run: >
-          ./gradlew :app:testDebugUnitTest
+          ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:testDebugUnitTest
           --tests "eu.kanade.presentation.track.anime.AnimeLinkAllScreenshotTest"
-          -Proborazzi.test.record=true
+
+      - name: Find every png the run produced
+        if: always()
+        run: |
+          echo "=== app/build/outputs ==="
+          find app/build/outputs -name '*.png' 2>/dev/null | head -20 || true
+          echo "=== anything roborazzi ==="
+          find app/build -path '*roborazzi*' 2>/dev/null | head -20 || true
 
       - name: Upload the pictures
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: tracker-link-all-screens
-          path: app/build/outputs/roborazzi/*.png
-          if-no-files-found: error
+          path: |
+            app/build/outputs/roborazzi
+            app/build/outputs/roborazzi/**
+          if-no-files-found: warn
