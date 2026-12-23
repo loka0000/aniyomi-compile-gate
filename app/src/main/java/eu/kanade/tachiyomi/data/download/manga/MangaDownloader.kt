@@ -8,6 +8,7 @@ import eu.kanade.domain.entries.manga.model.getComicInfo
 import eu.kanade.domain.items.chapter.model.toSChapter
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.cache.ChapterCache
+import eu.kanade.tachiyomi.data.download.DownloadSchedule
 import eu.kanade.tachiyomi.data.download.manga.model.MangaDownload
 import eu.kanade.tachiyomi.data.library.manga.MangaLibraryUpdateNotifier
 import eu.kanade.tachiyomi.data.notification.NotificationHandler
@@ -162,6 +163,14 @@ class MangaDownloader(
      */
     fun start(): Boolean {
         if (isRunning || queueState.value.isEmpty()) {
+            return false
+        }
+
+        // The charger and night gate is enforced in the worker, but the worker is not the only way in:
+        // retryDownloads and startDownloadNow launch this directly while the worker sits in its gate,
+        // so a red icon on a series page downloaded with the charger unplugged. The gate is asked here
+        // too - where a download actually starts.
+        if (!DownloadSchedule.met(context, downloadPreferences) { why -> stop(why) }) {
             return false
         }
 
