@@ -1879,9 +1879,12 @@ class PlayerActivity : BaseActivity() {
         if (player.isExiting) return
         setMpvOptions()
         setMpvMediaTitle()
-        // The player reports no length until the file is open. A missing one is left out rather
-        // than handed on as a zero, which would be stored as a zero-length episode.
-        player.duration?.let { onItemLoaded(it) }
+        // The player reports no length until the file is open, and a stream that reports none at all
+        // - a live one - never got here: the tracks, the source's chapter marks and the skip lookup
+        // all hung off the number, so the item played with no tracks and no chapters, and on the
+        // session's first item the track list stayed "loading" so the preferred language never ran.
+        // Only the AniSkip question needs a length, and onItemLoaded leaves that one out on its own.
+        onItemLoaded(player.duration?.toInt() ?: 0)
     }
 
     /** The item the work below was last run for, so it runs once per episode and not per state push. */
