@@ -26,7 +26,16 @@ class SetReadStatus(
         )
     }
 
-    suspend fun await(read: Boolean, vararg chapters: Chapter): Result = withNonCancellableContext {
+    /**
+     * @param deleteDownloads whether marking read also deletes the file. False when he answered the
+     * confirmation with «keep the files»: the mark is what he asked for, and the deletion is the
+     * side effect the question was about.
+     */
+    suspend fun await(
+        read: Boolean,
+        vararg chapters: Chapter,
+        deleteDownloads: Boolean = true,
+    ): Result = withNonCancellableContext {
         val chaptersToUpdate = chapters.filter {
             when (read) {
                 true -> !it.read
@@ -46,8 +55,13 @@ class SetReadStatus(
             return@withNonCancellableContext Result.InternalError(e)
         }
 
-        if (read && downloadPreferences.removeAfterMarkedAsRead().get()) {
+        if (read && deleteDownloads && downloadPreferences.removeAfterMarkedAsRead().get()) {
+            // The downloader's rule is «delete what has not been read», and these objects still say
+            // read = false: the write went to the database, not to them. So a series in a category
+            // excluded from deletion was still deleted on this path while the setting promised it
+            // would not be. The state the write just produced is what the rule is given.
             chaptersToUpdate
+                .map { it.copy(read = true) }
                 .groupBy { it.mangaId }
                 .forEach { (mangaId, chapters) ->
                     deleteDownload.awaitAll(

@@ -295,7 +295,11 @@ class NotificationReceiver : BroadcastReceiver() {
                         if (manga != null) {
                             val source = sourceManager.get(manga.source)
                             if (source != null) {
-                                mangaDownloadManager.deleteChapters(listOf(it), manga, source)
+                                // The copy, not the row: the row still says read = false, and a
+                                // deletion that reads the state as it was keeps a file in a category
+                                // excluded from delete-on-read. The same shape the episode half of
+                                // this file was fixed to.
+                                mangaDownloadManager.deleteChapters(listOf(chapter), manga, source, onRead = true)
                             }
                         }
                     }
