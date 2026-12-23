@@ -13,15 +13,6 @@ class DelayedAnimeTrackingStore(context: Context) {
     private val preferences = context.getSharedPreferences("anime_tracking_queue", Context.MODE_PRIVATE)
 
     /**
-     * The file this queue shared with the manga one before it had a file of its own.
-     *
-     * Read, never written: an episode queued before the split is still in there under a plain row
-     * id, and it has to drain. Nothing is moved out of it - a plain number in that file could be a
-     * manga chapter's and moving it would take the chapter with it.
-     */
-    private val legacyPreferences = context.getSharedPreferences("tracking_queue", Context.MODE_PRIVATE)
-
-    /**
      * Queues one episode for one row.
      *
      * Keyed by the show and the service, not by the row's id: the tracking table is written with
@@ -40,17 +31,6 @@ class DelayedAnimeTrackingStore(context: Context) {
         }
     }
 
-    /** A row queued by its id before the key changed: still removable that way. */
-    fun removeAnimeItem(trackId: Long) {
-        // Both files: a row queued before the split lives in the old one.
-        preferences.edit {
-            remove(trackId.toString())
-        }
-        legacyPreferences.edit {
-            remove(trackId.toString())
-        }
-    }
-
     fun removeAnimeRow(animeId: Long, trackerId: Long) {
         preferences.edit {
             remove(rowKey(animeId, trackerId))
@@ -58,23 +38,7 @@ class DelayedAnimeTrackingStore(context: Context) {
     }
 
     fun getAnimeItems(): List<DelayedAnimeTrackingItem> {
-        return (preferences.all.asSequence() + legacyPreferences.all.asSequence()).mapNotNull {
-            val key = it.key
-            // The entries linked beside the rows are queued under a negative key and are read by
-            // [getExtraAnimeItems] only. Taken for a row here, a negative id would not resolve to a
-            // track and the job would delete the queued entry as if its row had been removed.
-            if (key.startsWith(ROW_KEY_PREFIX)) {
-                return@mapNotNull decodeShow(key, it.value)
-            }
-            // The shape this queue had before: a plain row id with a float. Read for as long as one
-            // can still be there, so an episode queued before the update is not lost by it.
-            val trackId = key.toLongOrNull() ?: return@mapNotNull null
-            if (trackId <= 0L) return@mapNotNull null
-            DelayedAnimeTrackingItem.LegacyRow(
-                trackId = trackId,
-                lastEpisodeSeen = it.value.toString().toDoubleOrNull() ?: return@mapNotNull null,
-            )
-        }.toList()
+        return preferences.all.mapNotNull { decodeShow(it.key, it.value) }
     }
 
     /**
@@ -92,16 +56,10 @@ class DelayedAnimeTrackingStore(context: Context) {
             putString(extraKey(animeId), encodeExtra(lastEpisodeSeen, current?.attempts ?: 0))
         }
         // Moved out of the shared file as it is written: the manga queue must never see it again.
-        legacyPreferences.edit {
-            remove(extraKey(animeId))
-        }
     }
 
     fun removeAnimeExtra(animeId: Long) {
         preferences.edit {
-            remove(extraKey(animeId))
-        }
-        legacyPreferences.edit {
             remove(extraKey(animeId))
         }
     }
@@ -131,16 +89,12 @@ class DelayedAnimeTrackingStore(context: Context) {
     }
 
     fun getExtraAnimeItems(): List<DelayedExtraAnimeTrackingItem> {
-        // Both files: an entry queued before the split is still in the old one.
-        return (preferences.all.asSequence() + legacyPreferences.all.asSequence())
-            .mapNotNull { decodeExtra(it.key, it.value) }
-            .toList()
+        return preferences.all.mapNotNull { decodeExtra(it.key, it.value) }
     }
 
     fun getExtraAnimeItem(animeId: Long): DelayedExtraAnimeTrackingItem? {
         val key = extraKey(animeId)
         return decodeExtra(key, preferences.getString(key, null))
-            ?: decodeExtra(key, legacyPreferences.getString(key, null))
     }
 
     /** A row id is positive, so the entries are keyed by the negated series id. */
@@ -159,36 +113,25 @@ class DelayedAnimeTrackingStore(context: Context) {
         )
     }
 
-    /** One queued episode: a row queued by the show, or one queued by its id before the key changed. */
-    sealed interface DelayedAnimeTrackingItem {
-        val lastEpisodeSeen: Double
-
-        /** Queued before the key changed: resolved by the row id, and dropped when that row is gone. */
-        data class LegacyRow(
-            val trackId: Long,
-            override val lastEpisodeSeen: Double,
-        ) : DelayedAnimeTrackingItem
-
-        /** Queued by the show and the service, with the entry's own remote id as the fallback. */
-        data class Show(
-            val animeId: Long,
-            val trackerId: Long,
-            val remoteId: Long,
-            override val lastEpisodeSeen: Double,
-        ) : DelayedAnimeTrackingItem
-    }
+    /** One queued episode, queued by the show and the service it belongs to. */
+    data class DelayedAnimeTrackingItem(
+        val animeId: Long,
+        val trackerId: Long,
+        val remoteId: Long,
+        val lastEpisodeSeen: Double,
+    )
 
     private fun rowKey(animeId: Long, trackerId: Long): String = "$ROW_KEY_PREFIX$animeId:$trackerId"
 
     private fun encodeShow(lastEpisodeSeen: Double, remoteId: Long): String = "$lastEpisodeSeen|$remoteId"
 
-    private fun decodeShow(key: String, value: Any?): DelayedAnimeTrackingItem.Show? {
+    private fun decodeShow(key: String, value: Any?): DelayedAnimeTrackingItem? {
         val ids = key.removePrefix(ROW_KEY_PREFIX).split(':')
         val animeId = ids.getOrNull(0)?.toLongOrNull() ?: return null
         val trackerId = ids.getOrNull(1)?.toLongOrNull() ?: return null
         val parts = value?.toString()?.split('|') ?: return null
         val lastEpisodeSeen = parts.getOrNull(0)?.toDoubleOrNull() ?: return null
-        return DelayedAnimeTrackingItem.Show(
+        return DelayedAnimeTrackingItem(
             animeId = animeId,
             trackerId = trackerId,
             remoteId = parts.getOrNull(1)?.toLongOrNull() ?: 0L,
