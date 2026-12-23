@@ -34,7 +34,9 @@ fun DownloadQueueScreen(
     nestedScrollConnection: NestedScrollConnection,
 ) {
     Scaffold {
-        if (downloadList.isEmpty()) {
+        // The store can hold rows the queue could not resolve this launch: the page says «no downloads»
+        // and the overflow still offers «cancel all», which contradict each other.
+        if (downloadList.isEmpty() && !screenModel.hasStoredRows()) {
             EmptyScreen(
                 stringRes = MR.strings.information_no_downloads,
                 modifier = Modifier.padding(contentPadding),
