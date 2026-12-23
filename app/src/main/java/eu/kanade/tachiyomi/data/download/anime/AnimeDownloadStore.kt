@@ -130,9 +130,13 @@ class AnimeDownloadStore(
         // The source map is filled by an IO coroutine at startup and this restore can reach it first.
         // Without the wait every row failed to resolve and the queue came back empty; the timeout is
         // the ceiling, not a failure - whatever is registered by then is what is used.
-        withTimeoutOrNull(30.seconds) {
-            extensionManager.isInitialized.first { it }
-            sourceManager.isInitialized.first { it }
+        // runBlocking for the same reason the row resolution below uses it: restore() is a plain fun
+        // called from the downloader's init, and withTimeoutOrNull is suspend.
+        runBlocking {
+            withTimeoutOrNull(30.seconds) {
+                extensionManager.isInitialized.first { it }
+                sourceManager.isInitialized.first { it }
+            }
         }
 
         val downloads = mutableListOf<AnimeDownload>()
