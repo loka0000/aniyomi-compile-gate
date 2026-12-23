@@ -18,6 +18,7 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.TabContent
+import eu.kanade.presentation.entries.components.ConfirmDeleteDownloadsDialog
 import eu.kanade.presentation.updates.UpdatesDeleteConfirmationDialog
 import eu.kanade.presentation.updates.manga.MangaUpdateScreen
 import eu.kanade.tachiyomi.ui.entries.manga.MangaScreen
@@ -31,6 +32,7 @@ import mihon.feature.upcoming.manga.UpcomingMangaScreen
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable
@@ -81,6 +83,18 @@ fun Screen.mangaUpdatesTab(
 
             val onDismissDialog = { screenModel.setDialog(null) }
             when (val dialog = state.dialog) {
+                is MangaUpdatesScreenModel.Dialog.ConfirmMarkRead -> {
+                    ConfirmDeleteDownloadsDialog(
+                        onDismissRequest = onDismissDialog,
+                        onConfirm = { screenModel.confirmMarkRead(dialog) },
+                        onKeepFiles = { screenModel.keepDownloadsAndMarkRead(dialog) },
+                        message = pluralStringResource(
+                            AYMR.plurals.confirm_delete_downloads_mark_read,
+                            dialog.count,
+                            dialog.count,
+                        ),
+                    )
+                }
                 is MangaUpdatesScreenModel.Dialog.DeleteConfirmation -> {
                     UpdatesDeleteConfirmationDialog(
                         onDismissRequest = onDismissDialog,

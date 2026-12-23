@@ -34,11 +34,13 @@ import kotlinx.coroutines.launch
 import logcat.LogPriority
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.entries.manga.interactor.GetManga
 import tachiyomi.domain.items.chapter.interactor.GetChapter
 import tachiyomi.domain.items.chapter.interactor.UpdateChapter
+import tachiyomi.domain.items.chapter.model.Chapter
 import tachiyomi.domain.items.chapter.model.ChapterUpdate
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.source.manga.service.MangaSourceManager
@@ -205,14 +207,63 @@ class MangaUpdatesScreenModel(
      */
     fun markUpdatesRead(updates: List<MangaUpdatesItem>, read: Boolean) {
         screenModelScope.launchIO {
-            setReadStatus.await(
-                read = read,
-                chapters = updates
-                    .mapNotNull { getChapter.await(it.update.chapterId) }
-                    .toTypedArray(),
-            )
+            val chapters = updates.mapNotNull { getChapter.await(it.update.chapterId) }
+            // The same two guards the series page and the anime updates tab use: «delete after
+            // reading» decides whether marking deletes anything at all, and the confirmation only
+            // speaks for a deletion that will really happen. This screen used to go straight to the
+            // write, so his confirmation was skipped on the one path that had none.
+            if (read &&
+                downloadPreferences.confirmBeforeDeleteDownloads().get() &&
+                downloadPreferences.removeAfterMarkedAsRead().get()
+            ) {
+                // The count is handed the state the write is about to produce, the same way the
+                // deletion is: with pre-write objects an excluded category counted files the
+                // deletion keeps.
+                val willDelete = chapters
+                    .filterNot { it.read }
+                    .map { it.copy(read = true) }
+                    .groupBy { it.mangaId }
+                    .flatMap { (mangaId, ofManga) ->
+                        val manga = getManga.await(mangaId) ?: return@flatMap emptyList()
+                        downloadManager.chaptersThatWouldBeDeleted(ofManga, manga, onRead = true)
+                    }
+                if (willDelete.isNotEmpty()) {
+                    // The selection stays while the confirmation is up: it is what the dialog is
+                    // asking about, and cancelling must leave it as it was.
+                    setDialog(Dialog.ConfirmMarkRead(chapters, willDelete.size))
+                    return@launchIO
+                }
+            }
+            markReadNow(chapters, read)
+            withUIContext { toggleAllSelection(false) }
         }
+    }
+
+    /** Marks them read, with or without the files, once the confirmation is behind us. */
+    private suspend fun markReadNow(
+        chapters: List<Chapter>,
+        read: Boolean,
+        deleteDownloads: Boolean = true,
+    ) {
+        setReadStatus.await(
+            read = read,
+            chapters = chapters.toTypedArray(),
+            deleteDownloads = deleteDownloads,
+        )
+    }
+
+    /** Marks them read after the confirmation. */
+    fun confirmMarkRead(dialog: Dialog.ConfirmMarkRead) {
+        setDialog(null)
         toggleAllSelection(false)
+        screenModelScope.launchIO { markReadNow(dialog.chapters, read = true) }
+    }
+
+    /** The other half of the confirmation: read, with the files left where they are. */
+    fun keepDownloadsAndMarkRead(dialog: Dialog.ConfirmMarkRead) {
+        setDialog(null)
+        toggleAllSelection(false)
+        screenModelScope.launchIO { markReadNow(dialog.chapters, read = true, deleteDownloads = false) }
     }
 
     /**
@@ -401,6 +452,7 @@ class MangaUpdatesScreenModel(
 
     sealed interface Dialog {
         data class DeleteConfirmation(val toDelete: List<MangaUpdatesItem>) : Dialog
+        data class ConfirmMarkRead(val chapters: List<Chapter>, val count: Int) : Dialog
     }
 
     sealed interface Event {
