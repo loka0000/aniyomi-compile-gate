@@ -936,7 +936,11 @@ class PlayerViewModel @JvmOverloads constructor(
         }
 
         // After the engine's own choice, so the files he picked and the track he had selected win.
-        if (restoreTracksPending) {
+        // Once per item: this is the first moment the item is loaded, so a subtitle or an added
+        // sound track survives the rebuild a quality or server switch makes, and an engine switch
+        // puts them back the same way.
+        if (appliedTrackToken != itemLoadToken) {
+            appliedTrackToken = itemLoadToken
             restoreTracksPending = false
             restoreAddedTracks()
         }
@@ -1036,6 +1040,10 @@ class PlayerViewModel @JvmOverloads constructor(
 
     /** Set by an engine switch: the picked files and the selection go back when the new engine is ready. */
     private var restoreTracksPending = false
+
+    /** Bumped for every item handed to the player, so this episode's files are put back once. */
+    private var itemLoadToken = 0
+    private var appliedTrackToken = -1
     private var restoreSubtitleLabel: String? = null
     private var restoreAudioLabel: String? = null
 
@@ -1192,13 +1200,6 @@ class PlayerViewModel @JvmOverloads constructor(
         restoreAudioLabel = _selectedAudio.value.takeIf { it >= 0 }
             ?.let { selected -> audioTracks.value.firstOrNull { it.id == selected }?.name }
         restoreTracksPending = true
-    }
-
-    /** Puts this episode's own subtitle files back after the engine was given a new item. */
-    private fun reapplyAddedSubtitles() {
-        addedTracks.filterNot { it.isAudio }.forEach { track ->
-            applySubtitle(Uri.parse(track.uri), track.label, track.mimeType)
-        }
     }
 
     /**
@@ -2948,11 +2949,11 @@ class PlayerViewModel @JvmOverloads constructor(
         // then waiting when the item opens and is attached with it, instead of being added to a
         // playing player and rebuilding it for a re-buffer a second into the episode.
         fetchArabicSubtitle(playable)
+        // A new item, so the files of this episode have to be put back on it once it is ready.
+        // Applied from here they would arrive before the item and be cleared by it: setVideo only
+        // launches its coroutine, which is why a quality switch dropped what an engine switch kept.
+        itemLoadToken++
         activity.setVideo(playable)
-        // The subtitle files that belong to this episode go back on the item that was just set: a
-        // quality or server switch rebuilds it and the engine keeps nothing across that. The list is
-        // cleared when the episode changes, so nothing of the last one is here.
-        reapplyAddedSubtitles()
         // Recorded here, at the line that hands the video to the player, and nowhere earlier: a
         // video that was resolved and then failed never reaches this line, so the download row can
         // never learn a quality that did not play. Names rather than indices, because the indices
