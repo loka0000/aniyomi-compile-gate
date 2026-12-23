@@ -568,8 +568,14 @@ private const val GAIN_MIN = 10
 /** One step of the TV's own volume: one of the hundred steps a DLNA set takes. */
 private const val VOLUME_STEP = 0.01f
 
-/** The furthest one press may ask for, for a set whose own steps are coarser than one. */
-private const val VOLUME_MAX_STEP = 0.05f
+/**
+ * The furthest one press may ask for, for a set whose own steps are coarser than one.
+ *
+ * The same ceiling the notification shade's buttons use (CastNotificationService's
+ * MAX_VOLUME_STEP). At a lower number here the bar gave up on a set the shade could still move, so
+ * one press said «this TV cannot be turned down» while the shade turned it down.
+ */
+private const val VOLUME_MAX_STEP = 0.25f
 
 /** How often the bar reads the TV's own volume back while it is open. */
 private const val VOLUME_REFRESH_MS = 1_500L
