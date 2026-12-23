@@ -1548,7 +1548,8 @@ class AnimeDownloader(
         if (queueState.value == downloads) return
 
         if (downloads.isEmpty()) {
-            clearQueue()
+            // Not «the queue is empty»: a reorder can build an empty list from a store that still has
+            // rows. Clearing the whole file belongs to the Clear control and nowhere else.
             stop()
             return
         }
