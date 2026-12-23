@@ -1,0 +1,40 @@
+name: screenshots
+
+# The pictures of the tracker «اربط الكل» flow, rendered from the real composables.
+#
+# Its own file, its own trigger: it runs nothing but the screenshot test, it never runs on a push or
+# a release, and it cannot affect the build workflow or a release artifact.
+on:
+  workflow_dispatch:
+
+jobs:
+  tracker-link-all-screens:
+    name: Render the tracker link-all screens
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the tree
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Render the six states
+        run: >
+          ./gradlew :app:testDebugUnitTest
+          --tests "eu.kanade.presentation.track.anime.AnimeLinkAllScreenshotTest"
+          -Proborazzi.test.record=true
+
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tracker-link-all-screens
+          path: app/build/outputs/roborazzi/*.png
+          if-no-files-found: error
