@@ -36,21 +36,9 @@ class MangaDownloadStore(
     private val preferences = context.getSharedPreferences("active_downloads_manga", Context.MODE_PRIVATE)
 
     /**
-     * The file both stores used to share. Read once, for the queue that is already on his phone when
-     * he upgrades: entries written by this store carry a chapterId and are taken, entries written by
-     * the anime store carry an episodeId and do not decode here.
-     */
-    private val legacyPreferences = context.getSharedPreferences("active_downloads", Context.MODE_PRIVATE)
-
-    /**
      * Counter used to keep the queue order.
      */
     private var counter = 0
-
-    /** Set once the queue in the old shared file has been read. Never read twice. */
-    private companion object {
-        const val MIGRATED_KEY = "legacy_migrated"
-    }
 
     /**
      * Adds a list of downloads to the store.
@@ -127,26 +115,15 @@ class MangaDownloadStore(
      * Returns the list of downloads to restore. It should be called in a background thread.
      */
     fun restore(): List<MangaDownload> {
-        val stored = preferences.all
+        // Its own rows, and nothing else. The queue the old shared file held is not migrated: a
+        // migration that resurrected a finished queue and then, once gated, dropped every queue on
+        // every restart is not worth the one upgrade's pending chapters it carried across. On the
+        // first launch after the update the queue starts empty and the chapters already downloaded
+        // are untouched, which is the whole of what is lost.
+        val objs = preferences.all
             .mapNotNull { it.value as? String }
             .mapNotNull { deserialize(it) }
-        // The shared file is read exactly once, and only while this store has never migrated.
-        // Falling back on emptiness alone resurrected a queue he had finished or cleared on every
-        // launch: nothing ever removed the old rows, so the first launch copied them, the queue
-        // emptied, and the next launch copied them again.
-        val objs = if (!preferences.getBoolean(MIGRATED_KEY, false)) {
-            val legacy = legacyPreferences.all
-                .mapNotNull { it.value as? String }
-                .mapNotNull { deserialize(it) }
-            // Taken out of the shared file as they are copied: what has been migrated is not left
-            // behind to be migrated again. Only this store's keys go - the anime store's rows in the
-            // same file do not decode here and are left where they are.
-            legacyPreferences.edit { legacy.forEach { remove(it.chapterId.toString()) } }
-            preferences.edit { putBoolean(MIGRATED_KEY, true) }
-            legacy.sortedBy { it.order }
-        } else {
-            stored.sortedBy { it.order }
-        }
+            .sortedBy { it.order }
 
         val downloads = mutableListOf<MangaDownload>()
         if (objs.isNotEmpty()) {

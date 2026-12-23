@@ -93,12 +93,8 @@ class AnimeDownloadStore(
      * Removes all the downloads from the store.
      */
     fun clear() {
-        // Only its own rows. The manga store still reads this file once, for the queue that is on his
-        // phone when he upgrades, so clearing the whole thing dropped a queue nobody had looked at.
         preferences.edit {
-            preferences.all.forEach { (key, value) ->
-                if ((value as? String)?.let { deserialize(it) } != null) remove(key)
-            }
+            clear()
         }
     }
 
@@ -146,11 +142,9 @@ class AnimeDownloadStore(
             }
         }
 
-        // Only the rows this restore took are removed. The file used to be cleared whole, and the
-        // manga store wrote its queue into the same name - so opening the downloads page, which
-        // builds both managers, deleted a queue nobody had looked at. The manga store has its own
-        // file now; this keeps an upgrade from losing the rows it has not migrated yet.
-        preferences.edit { objs.forEach { remove(it.episodeId.toString()) } }
+        // Nothing else reads this file any more - the manga store has its own - so it is cleared
+        // whole, including any row an older version of that store left in it.
+        clear()
         return downloads
     }
 
