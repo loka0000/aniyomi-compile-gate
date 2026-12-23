@@ -692,8 +692,13 @@ class AnimeLibraryScreenModel(
         if (state.value.categories.isEmpty()) return null
 
         return withIOContext {
+            // Read, not indexed: a category can be removed while this screen is open, and the index
+            // he is on can then point past the list. Nothing in the tree guarantees it is valid, and
+            // the guard below only covers an empty list.
+            val category = state.value.categories.getOrNull(activeCategoryIndex)
+                ?: return@withIOContext null
             state.value
-                .getAnimelibItemsByCategoryId(state.value.categories[activeCategoryIndex].id)
+                .getAnimelibItemsByCategoryId(category.id)
                 ?.randomOrNull()
         }
     }
