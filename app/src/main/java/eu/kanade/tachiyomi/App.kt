@@ -176,6 +176,21 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             Injekt.get<EnsureAnimeVideosLibrary>().await()
         }
 
+        // The documented way back from «removed» is turning the folder off and on again, so turning
+        // it off is where the removal is forgotten - the flag was written in one place and never
+        // cleared, so the entry could never come back and every video downloaded afterwards stayed
+        // invisible as a series. Turning it on puts the entry back without waiting for a restart.
+        ProcessLifecycleOwner.get().lifecycleScope.launch(Dispatchers.IO) {
+            val features = Injekt.get<FeaturePreferences>()
+            features.animeVideosFolder().changes().collect { enabled ->
+                if (!enabled) {
+                    features.animeVideosLibraryRemoved().set(false)
+                } else {
+                    Injekt.get<EnsureAnimeVideosLibrary>().await()
+                }
+            }
+        }
+
         // One cast session for the whole app, so the bar and the TV progress outlive the player.
         CastController.init(this)
     }
