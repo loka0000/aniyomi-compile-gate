@@ -874,17 +874,29 @@ class PlayerViewModel @JvmOverloads constructor(
         // later change: a subtitle added after the item is loaded changes the list, and picking again
         // would take the sheet off the track he is reading.
         val freshItem = restoreTracksPending || appliedTrackToken != itemLoadToken || appliedTrackUrl != itemUrl
+        // A new item owes both picks again. The restore below settles them itself when it has
+        // something of his own to put back.
+        if (pickToken != itemLoadToken || pickUrl != itemUrl) {
+            pickToken = itemLoadToken
+            pickUrl = itemUrl
+            subtitlePickPending = true
+            audioPickPending = true
+        }
         val preferredSubtitle = trackSelect.getPreferredTrackIndex(subtitleTracks.value)
         // Never the «Off» row as the default: it is the first entry of the list, and taking it here
         // would turn every episode's subtitles off on load.
-        if (!freshItem) {
-            // A later list for the item already loaded changes nothing here: what is playing is what
-            // he picked, and asking the engine again on every change is a selection loop.
+        // A list that holds only «Off» has nothing to choose from, so the pick stays owed and runs
+        // when the engine's own tracks arrive.
+        val subtitleChoice = subtitleTracks.value.any { it.id != -1 }
+        if (!subtitlePickPending) {
+            // Already settled for this item: what is playing is what he picked, and asking the
+            // engine again on every change is a selection loop.
         } else if (subtitlesOffByUser) {
             // Off stays off: a reload does not choose for him again. On libmpv that means saying it
             // again, the way the audio branch says aid = no: the file is reloaded, mpv picks a
             // subtitle of its own, and its sid observer writes that choice back.
             _selectedSubtitles.update { _ -> Pair(-1, -1) }
+            subtitlePickPending = false
             if (engine != null) {
                 engine.selectSubtitleTrack(null)
             } else {
@@ -914,15 +926,18 @@ class PlayerViewModel @JvmOverloads constructor(
                         }
                 }
             }
+            if (subtitleChoice) subtitlePickPending = false
         }
 
         val preferredAudio = trackSelect.getPreferredTrackIndex(audioTracks.value, subtitle = false)
-        if (!freshItem) {
-            // Same as the subtitle: nothing to re-assert for a list of the item already loaded.
+        val audioChoice = audioTracks.value.any { it.id != -1 }
+        if (!audioPickPending) {
+            // Same as the subtitle: nothing to re-assert once this item's pick has settled.
         } else if (audioOffByUser) {
             // Off stays off, the way the subtitle does: a reload of the list does not turn the
             // sound back on by itself.
             _selectedAudio.update { _ -> -1 }
+            audioPickPending = false
             if (engine != null) {
                 engine.selectAudioTrack(null)
             } else {
@@ -938,6 +953,7 @@ class PlayerViewModel @JvmOverloads constructor(
                     activity.player.aid = it.id
                 }
             }
+            if (audioChoice) audioPickPending = false
         }
 
         // After the engine's own choice, so the files he picked and the track he had selected win.
@@ -1063,6 +1079,19 @@ class PlayerViewModel @JvmOverloads constructor(
 
     /** The address the files were last put back for: a stale callback cannot claim the new item. */
     private var appliedTrackUrl: String? = null
+
+    /**
+     * Whether the preferred-language pick still has to run for this item.
+     *
+     * Kept apart from the flags above, and settled only when there was a track to choose from: the
+     * first list a new item gets on Media3 holds nothing but «Off», and counting that as «the pick
+     * ran» is what stopped the preferred subtitle and audio languages being applied from the second
+     * item of a session onward.
+     */
+    private var subtitlePickPending = true
+    private var audioPickPending = true
+    private var pickToken = -1
+    private var pickUrl: String? = null
     private var restoreSubtitleLabel: String? = null
     private var restoreAudioLabel: String? = null
 
@@ -1227,6 +1256,12 @@ class PlayerViewModel @JvmOverloads constructor(
      * left to the engine's own choice rather than guessed at.
      */
     private fun restoreAddedTracks() {
+        // What he had chosen goes back on, so the preferred language must not pick over it when the
+        // engine's list arrives a moment later: the restore is the answer for this item.
+        if (addedTracks.isNotEmpty() || restoreSubtitleLabel != null || restoreAudioLabel != null) {
+            subtitlePickPending = false
+            audioPickPending = false
+        }
         addedTracks.forEach { track ->
             val uri = Uri.parse(track.uri)
             if (track.isAudio) {
