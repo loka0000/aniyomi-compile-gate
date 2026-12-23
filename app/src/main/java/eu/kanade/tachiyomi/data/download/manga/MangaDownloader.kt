@@ -849,7 +849,11 @@ class MangaDownloader(
 
     private fun addAllToQueue(downloads: List<MangaDownload>) {
         _queueState.update {
-            downloads.forEach { download ->
+            // Deduped before anything is written: the write used to come first, so memory kept the old
+            // row and the file got the new one, and a restart could turn an ERROR row back into QUEUE.
+            val known = it.mapTo(mutableSetOf()) { download -> download.chapter.id }
+            val added = downloads.filterNot { download -> download.chapter.id in known }
+            added.forEach { download ->
                 // A download restored as paused stays paused, and one the downloader gave up on
                 // stays given up on: this line runs on restore and on every reorder, and setting an
                 // ERROR row back to QUEUE rewrote failed=false and retried it on the next start -
@@ -863,12 +867,8 @@ class MangaDownloader(
                     download.status = MangaDownload.State.QUEUE
                 }
             }
-            store.addAll(downloads)
-            // A chapter tapped while the restore was running was added by queueChapters against a queue
-            // that did not hold the restored rows yet, and then arrived again with them - twice in the
-            // queue, fetched twice.
-            val known = it.mapTo(mutableSetOf()) { download -> download.chapter.id }
-            it + downloads.filterNot { download -> download.chapter.id in known }
+            store.addAll(added)
+            it + added
         }
     }
 
