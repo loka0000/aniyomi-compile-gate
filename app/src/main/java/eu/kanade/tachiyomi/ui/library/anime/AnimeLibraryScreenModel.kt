@@ -524,8 +524,13 @@ class AnimeLibraryScreenModel(
         ) {
             screenModelScope.launchIO {
                 val count = animes.sumOf { selected ->
+                    // Marking seen writes seen = true, and the deletion is handed that state
+                    // (SetSeenStatus copies it): the count has to be handed the same, or an
+                    // excluded category counts files the deletion then keeps and the dialog
+                    // promises a deletion that cannot happen.
                     val episodes = getEpisodesByAnimeId.await(selected.anime.id)
                         .filterNot { it.seen }
+                        .map { it.copy(seen = true) }
                     if (episodes.isEmpty()) {
                         0
                     } else {

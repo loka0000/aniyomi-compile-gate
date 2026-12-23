@@ -352,8 +352,12 @@ class AnimeUpdatesScreenModel(
                 downloadPreferences.confirmBeforeDeleteDownloads().get() &&
                 downloadPreferences.removeAfterMarkedAsRead().get()
             ) {
+                // The count is handed the state the write is about to produce, the same way the
+                // deletion is: with pre-write objects an excluded category counted files the
+                // deletion keeps and the dialog promised a deletion that cannot happen.
                 val willDelete = episodes
                     .filterNot { it.seen }
+                    .map { it.copy(seen = true) }
                     .groupBy { it.animeId }
                     .flatMap { (animeId, ofAnime) ->
                         val anime = getAnime.await(animeId) ?: return@flatMap emptyList()
