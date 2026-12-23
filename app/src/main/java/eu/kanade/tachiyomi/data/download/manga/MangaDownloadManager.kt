@@ -293,18 +293,23 @@ class MangaDownloadManager(
 
         val (mangaDir, chapterDirs) = provider.findChapterDirs(filteredChapters, manga, source)
         chapterDirs.forEach { it.delete() }
-        cache.removeChapters(filteredChapters, manga)
+
+        // What is really gone, asked of the disk. The cache cannot answer this: it is what says a
+        // file is downloaded, and it was being cleared for every chapter before anything was asked,
+        // so the answer was always «gone» - a folder that would not delete lost its pending record
+        // for ever, and every screen said «not downloaded» about a file that was still on the phone
+        // and that the downloader then refused to fetch again.
+        val removed = filteredChapters.filterNot {
+            isChapterDownloaded(it.name, it.scanlator, manga.title, manga.source, skipCache = true)
+        }
+        if (removed.isNotEmpty()) cache.removeChapters(removed, manga)
 
         // Delete manga directory if empty
         if (mangaDir?.listFiles()?.isEmpty() == true) {
             deleteManga(manga, source, removeQueued = false)
         }
 
-        // What is no longer on disk, asked after the cache has been told: the pending store keeps
-        // everything that is not in this answer for the next try.
-        return filteredChapters.filterNot {
-            isChapterDownloaded(it.name, it.scanlator, manga.title, manga.source)
-        }
+        return removed
     }
 
     /**
