@@ -1,0 +1,66 @@
+name: shots-release
+
+on:
+  workflow_dispatch:
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the tree
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure the wrapper is executable
+        run: chmod +x gradlew
+
+      - name: Build FlexibleAdapter from source
+        run: bash .github/scripts/build-flexible-adapter.sh
+
+      - name: Forward the record flag to the test JVM
+        run: |
+          cat > /tmp/roborazzi.init.gradle <<'GRADLE'
+          allprojects {
+              tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+                  systemProperty("roborazzi.test.record", "true")
+              }
+          }
+          GRADLE
+          cat /tmp/roborazzi.init.gradle
+
+      - name: Render the six states on the release variant
+        run: |
+          set -o pipefail
+          ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts -I /tmp/roborazzi.init.gradle \
+            :app:testReleaseUnitTest --tests "*AnimeLinkAllScreenshotTest" --info 2>&1 | tail -120
+
+      - name: Find every png the run produced
+        if: always()
+        run: |
+          echo "=== app/build/outputs ==="
+          find app/build/outputs -name '*.png' 2>/dev/null | head -20 || true
+          echo "=== anything roborazzi ==="
+          find app/build -path '*roborazzi*' 2>/dev/null | head -20 || true
+          echo "=== by name ==="
+          find app/build -name '*tracker-link-all*' 2>/dev/null | head -20 || true
+          echo "=== any png at all under app/build ==="
+          find app/build -name '*.png' 2>/dev/null | head -30 || true
+
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tracker-link-all-screens
+          path: |
+            app/build/outputs/roborazzi
+            app/build/outputs/roborazzi/**
+          if-no-files-found: warn
