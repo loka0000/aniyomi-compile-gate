@@ -83,28 +83,11 @@ class TrackEpisode(
                 }
             }
             if (context.isOnline()) {
-                val primaryTotals = tracks.associate { it.trackerId to it.totalEpisodes }
-                val due = mutableListOf<Pair<ExtraTrackLink.Entry, Double>>()
-                extraEntries.groupBy { it.trackerId }.forEach { (trackerId, entries) ->
-                    // Where the service's own row ends. A row that states no total cannot place the
-                    // entries after it, and a number guessed from it would be sent to the service as
-                    // if it were right, so those entries wait rather than move on a wrong number.
-                    val rowTotal = primaryTotals[trackerId]
-                    if (rowTotal != null && rowTotal <= 0L) return@forEach
-                    var offset = rowTotal ?: 0L
-                    entries.forEach { entry ->
-                        // The episode number keeps its fraction: 12.5 counted from an offset of 12
-                        // used to be sent as 0, and the entry never moved past its first episode.
-                        val number = episodeNumber - offset
-                        // Never past the entry's own last episode: the service would reject it, and
-                        // an entry that states no total takes what the series gives it.
-                        val insideEntry = entry.totalEpisodes <= 0L || number <= entry.totalEpisodes
-                        if (number >= 1 && insideEntry && episodeNumber > entry.lastEpisodeSeen) {
-                            due += entry to number
-                        }
-                        offset += entry.totalEpisodes
-                    }
-                }
+                val due = ExtraTrackLink.due(
+                    extraEntries,
+                    tracks.associate { it.trackerId to it.totalEpisodes },
+                    episodeNumber,
+                )
 
                 due.mapNotNull { (entry, number) ->
                     val service = trackerManager.get(entry.trackerId)

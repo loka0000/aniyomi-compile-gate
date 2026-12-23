@@ -56,6 +56,43 @@ object ExtraTrackLink {
     fun get(animeId: Long, trackerId: Long): List<Entry> = get(animeId).filter { it.trackerId == trackerId }
 
     /**
+     * The entries that still have [episodeNumber] to take, each with the number it would carry.
+     *
+     * An entry counts from where the entry before it ends: the service's own row first, then the
+     * entries in the order he linked them. An entry takes the number only when it lands inside its
+     * own total and only when this episode is further than the one it already holds. The sheet asks
+     * the same question before it offers an update, so it never offers one the update would refuse.
+     */
+    fun due(
+        entries: List<Entry>,
+        rowTotals: Map<Long, Long>,
+        episodeNumber: Double,
+    ): List<Pair<Entry, Double>> {
+        val due = mutableListOf<Pair<Entry, Double>>()
+        entries.groupBy { it.trackerId }.forEach { (trackerId, ofService) ->
+            // Where the service's own row ends. A row that states no total cannot place the entries
+            // after it, and a number guessed from it would be sent to the service as if it were
+            // right, so those entries wait rather than move on a wrong number.
+            val rowTotal = rowTotals[trackerId]
+            if (rowTotal != null && rowTotal <= 0L) return@forEach
+            var offset = rowTotal ?: 0L
+            ofService.forEach { entry ->
+                // The episode number keeps its fraction: 12.5 counted from an offset of 12 used to
+                // be sent as 0, and the entry never moved past its first episode.
+                val number = episodeNumber - offset
+                // Never past the entry's own last episode: the service would reject it, and an
+                // entry that states no total takes what the series gives it.
+                val insideEntry = entry.totalEpisodes <= 0L || number <= entry.totalEpisodes
+                if (number >= 1 && insideEntry && episodeNumber > entry.lastEpisodeSeen) {
+                    due += entry to number
+                }
+                offset += entry.totalEpisodes
+            }
+        }
+        return due
+    }
+
+    /**
      * Adds one entry, or replaces the one already held for the same entry on the same service. The
      * other entries of that service stay exactly as they are.
      */

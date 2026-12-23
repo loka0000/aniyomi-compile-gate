@@ -1202,7 +1202,17 @@ class AnimeScreenModel(
         refreshTrackers(trackedId)
 
         val tracks = getTracks.await(trackedId)
-        val shouldPromptTrackingUpdate = tracks.any { track -> maxEpisodeNumber > track.lastEpisodeSeen }
+        // The rows are not the whole answer: a season linked as its own entry on a service holds no
+        // row in the table, so reading the rows alone meant a series whose only link is an entry was
+        // never offered an update and the entry never moved. The entries are asked the same question
+        // the update itself asks, so an entry that cannot take this number does not raise a prompt.
+        val extrasDue = ExtraTrackLink.due(
+            ExtraTrackLink.get(trackedId),
+            tracks.associate { it.trackerId to it.totalEpisodes },
+            maxEpisodeNumber,
+        )
+        val shouldPromptTrackingUpdate =
+            tracks.any { track -> maxEpisodeNumber > track.lastEpisodeSeen } || extrasDue.isNotEmpty()
 
         if (!shouldPromptTrackingUpdate) return
 
