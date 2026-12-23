@@ -901,6 +901,7 @@ class PlayerViewModel @JvmOverloads constructor(
         // A list that holds only «Off» has nothing to choose from, so the pick stays owed and runs
         // when the engine's own tracks arrive.
         val subtitleChoice = subtitleTracks.value.any { it.id != -1 }
+        var subtitlePickedNow = false
         if (!subtitlePickPending) {
             // Already settled for this item: what is playing is what he picked, and asking the
             // engine again on every change is a selection loop.
@@ -910,6 +911,7 @@ class PlayerViewModel @JvmOverloads constructor(
             // subtitle of its own, and its sid observer writes that choice back.
             _selectedSubtitles.update { _ -> Pair(-1, -1) }
             subtitlePickPending = false
+            subtitlePickedNow = true
             if (engine != null) {
                 engine.selectSubtitleTrack(null)
             } else {
@@ -939,8 +941,17 @@ class PlayerViewModel @JvmOverloads constructor(
                         }
                 }
             }
-            if (subtitleChoice) subtitlePickPending = false
+            if (subtitleChoice) {
+                subtitlePickPending = false
+                subtitlePickedNow = true
+            }
         }
+
+        // The record the cast reads is published here as well as after the restore: on Media3 the
+        // first list of an item holds only «Off», so the pick settles on a later one, where the
+        // restore block no longer runs - and a cast then started with no subtitle at all while the
+        // phone showed the embedded one.
+        if (subtitlePickedNow) publishCastSubtitle()
 
         val preferredAudio = trackSelect.getPreferredTrackIndex(audioTracks.value, subtitle = false)
         val audioChoice = audioTracks.value.any { it.id != -1 }
