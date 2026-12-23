@@ -962,8 +962,14 @@ class PlayerViewModel @JvmOverloads constructor(
                 activity.player.sid = -1
             }
         } else if (recordedSubtitleStillThere) {
-            // Nothing to choose: what he picked is what plays.
+            // Nothing to choose: what he picked is what plays. On libmpv it has to be said again:
+            // the file is reopened on every quality and server switch and mpv picks for itself - no
+            // slang is set, so the container's default - and his track was lost with no sign.
+            // Media3 keeps the selection across a reload, so it is not told anything here.
             subtitlePickPending = false
+            if (engine == null) {
+                activity.player.sid = _selectedSubtitles.value.first
+            }
         } else {
             (preferredSubtitle ?: subtitleTracks.value.firstOrNull { it.id != -1 })?.let {
                 if (engine != null) {
@@ -1022,7 +1028,12 @@ class PlayerViewModel @JvmOverloads constructor(
                 MPVLib.setPropertyString("aid", "no")
             }
         } else if (recordedAudioStillThere) {
+            // The same on the sound side: alang sends mpv back to the preferred language on every
+            // reload, so the track he picked is said again here.
             audioPickPending = false
+            if (engine == null) {
+                activity.player.aid = _selectedAudio.value
+            }
         } else {
             (preferredAudio ?: audioTracks.value.getOrNull(1))?.let {
                 // What the engine ends up playing is what the sheet ticks, from the first load on.
@@ -3210,6 +3221,13 @@ class PlayerViewModel @JvmOverloads constructor(
         // is still the one playing when it answers.
         itemLoadToken++
         val loadToken = itemLoadToken
+        // The pick is owed again from this moment, not from the track list: mpv's aid and sid
+        // observers fire while the file is loading, and what they report is the engine's own pick,
+        // not his. Ungated, a quality or server switch wrote mpv's re-pick into the record as his
+        // choice - and the branch that should have put his track back then saw the engine's pick
+        // «still there» and re-asserted nothing.
+        subtitlePickPending = true
+        audioPickPending = true
         // Asked for before the player is handed the video, not after: a subtitle already on disk is
         // then waiting when the item opens and is attached with it, instead of being added to a
         // playing player and rebuilding it for a re-buffer a second into the episode. It is told
