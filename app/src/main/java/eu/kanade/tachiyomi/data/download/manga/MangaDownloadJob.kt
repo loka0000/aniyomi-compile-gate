@@ -64,6 +64,14 @@ class MangaDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
         // a new chapter, the library update, a retry, a reorder - enqueues the worker and nothing more,
         // so the gate and the network are asked here and nowhere else.
         while (!isStopped) {
+            // The first thing in the loop, before the gate or the network is read at all: both can stop
+            // the downloader (scheduleMet's callback and checkNetworkState), and a worker that REPLACE
+            // has just cancelled must not stop the one the replacement started - that leaves the rows
+            // paused with no worker, the same hole reached through the stop path instead of the start.
+            // A worker that is stopped or cancelled does nothing here: it neither starts nor stops.
+            if (isStopped || !coroutineContext.isActive) {
+                return Result.success()
+            }
             // The charger and the night window are asked of both queues: a download scheduled for either
             // waits here instead of giving up, and starts by itself when the condition comes.
             if (!scheduleMet()) {
@@ -80,16 +88,6 @@ class MangaDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
                 applicationContext.activeNetworkState(),
                 downloadPreferences.downloadOnlyOverWifi().get(),
             )
-            // A worker that has been stopped, or whose coroutine is already cancelled, must not start
-            // the downloader. REPLACE cancels the outgoing worker and installs the incoming one; if the
-            // outgoing one starts the transfer on its way out, the incoming one finds isRunning true,
-            // gets false on the line below, asks for a retry and exits - and the transfer then runs with
-            // no worker, no foreground service and no gate or network watch until a retry lands. This
-            // loop can reach here after a pause() from refreshQueue or removeFromDownloadQueue, so the
-            // guard has to be at the start itself.
-            if (isStopped || !coroutineContext.isActive) {
-                return Result.success()
-            }
             var active = networkCheck && downloadManager.downloaderStart()
 
             if (!active) {

@@ -359,9 +359,9 @@ class AnimeDownloadManager(
         // leaves exactly one, and the new worker asks the gate and starts the transfer itself. Starting
         // the downloader here instead left the old worker to see isRunning go false and true inside one
         // of its polls and return success - the queue then ran with no foreground service and no gate.
-        // The outgoing worker cannot start the transfer on its way out either: both jobs return before
-        // downloaderStart() when they are stopped or their coroutine is cancelled, which is what makes
-        // the REPLACE above leave the start to the incoming worker alone.
+        // The outgoing worker does nothing at all once it is stopped or cancelled: both jobs check that
+        // as the first statement in their loop, before the gate or the network is read, so it can neither
+        // start nor stop the downloader the replacement owns.
         downloader.pause()
         startDownloads()
     }
