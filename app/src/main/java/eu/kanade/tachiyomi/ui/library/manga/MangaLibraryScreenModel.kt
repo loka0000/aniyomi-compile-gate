@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.library.manga
 
+import android.app.Application
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -17,6 +18,9 @@ import eu.kanade.core.util.fastPartition
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.entries.manga.interactor.UpdateManga
 import eu.kanade.domain.items.chapter.interactor.SetReadStatus
+import eu.kanade.domain.track.manga.interactor.TrackChapter
+import eu.kanade.domain.track.model.AutoTrackState
+import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.presentation.components.SEARCH_DEBOUNCE_MILLIS
 import eu.kanade.presentation.entries.DownloadAction
 import eu.kanade.presentation.library.components.LibraryToolbarTitle
@@ -87,6 +91,8 @@ class MangaLibraryScreenModel(
     private val getTracksPerManga: GetTracksPerManga = Injekt.get(),
     private val getNextChapters: GetNextChapters = Injekt.get(),
     private val getChaptersByMangaId: GetChaptersByMangaId = Injekt.get(),
+    private val trackChapter: TrackChapter = Injekt.get(),
+    private val trackPreferences: TrackPreferences = Injekt.get(),
     private val setReadStatus: SetReadStatus = Injekt.get(),
     private val updateManga: UpdateManga = Injekt.get(),
     private val setMangaCategories: SetMangaCategories = Injekt.get(),
@@ -538,12 +544,25 @@ class MangaLibraryScreenModel(
         clearSelection()
     }
 
-    private suspend fun markReadNow(mangas: List<Manga>, read: Boolean) {
+    private suspend fun markReadNow(mangas: List<Manga>, read: Boolean, deleteDownloads: Boolean = true) {
         mangas.forEach { manga ->
             setReadStatus.await(
                 manga = manga,
                 read = read,
+                deleteDownloads = deleteDownloads,
             )
+        }
+        // Marking a series read from here used to touch no tracker at all: the series page moved MAL
+        // or AniList and this screen said nothing, so his list stood still. On ALWAYS it runs the
+        // same update the series page runs; the ASK case is not offered on a screen with no prompt
+        // of its own.
+        if (read && trackPreferences.autoUpdateTrackOnMarkRead().get() == AutoTrackState.ALWAYS) {
+            val context = Injekt.get<Application>()
+            mangas.forEach { manga ->
+                val last = getChaptersByMangaId.await(manga.id).maxOfOrNull { it.chapterNumber }
+                    ?: return@forEach
+                trackChapter.await(context, manga.id, last)
+            }
         }
     }
 
@@ -552,6 +571,15 @@ class MangaLibraryScreenModel(
         mutableState.update { it.copy(dialog = null) }
         clearSelection()
         screenModelScope.launchNonCancellable { markReadNow(dialog.manga, read = true) }
+    }
+
+    /** The other half of the confirmation: read, with the files left where they are. */
+    fun keepDownloadsAndMarkRead(dialog: Dialog.ConfirmMarkRead) {
+        mutableState.update { it.copy(dialog = null) }
+        clearSelection()
+        screenModelScope.launchNonCancellable {
+            markReadNow(dialog.manga, read = true, deleteDownloads = false)
+        }
     }
 
     /**
