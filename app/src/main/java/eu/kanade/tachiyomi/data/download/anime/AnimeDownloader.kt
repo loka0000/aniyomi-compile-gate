@@ -1563,7 +1563,9 @@ class AnimeDownloader(
         addAllToQueue(downloads)
 
         if (wasRunning) {
-            start()
+            // The worker starts the downloader, so a reorder while the queue runs asks for a run
+            // rather than starting the downloader from here with no worker and no gate.
+            AnimeDownloadJob.start(context)
         }
     }
 
