@@ -21,6 +21,7 @@ import eu.kanade.tachiyomi.animesource.model.HttpServer
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import eu.kanade.tachiyomi.data.download.DownloadSchedule
 import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
 import eu.kanade.tachiyomi.data.library.anime.AnimeLibraryUpdateNotifier
 import eu.kanade.tachiyomi.data.notification.NotificationHandler
@@ -177,6 +178,14 @@ class AnimeDownloader(
             return false
         }
 
+        // The charger and night gate is enforced in the worker, but the worker is not the only way in:
+        // retryDownloads and startDownloadNow reach this directly while the worker sits in its gate.
+        // A closed gate here says no without stopping anything - the worker stays where it is and does
+        // its own recheck, which is what carries the queue on when the condition comes back.
+        if (!DownloadSchedule.met(context, downloadPreferences) { _ -> }) {
+            return false
+        }
+
         // A row the downloader gave up on is an error, not a pause, and starting everything again is
         // not the way back for it: it would fail the same way. That is what the failed flag on stop()
         // is for. A row paused by hand is not this call's either: a drag, a cancel or a start-now
@@ -228,7 +237,7 @@ class AnimeDownloader(
     /**
      * Stops the downloader.
      */
-    fun stop(reason: String? = null, failed: Boolean = false) {
+    fun stop(reason: String? = null, failed: Boolean = false, failedDownload: AnimeDownload? = null) {
         cancelDownloaderJob()
         // Who asked decides how the row reads. The network going, his own stop and the schedule's
         // gate leave the bytes good, so those are pauses; losing the network used to turn every row
@@ -240,12 +249,13 @@ class AnimeDownloader(
         // still waiting keep waiting. The reason == null branch was widened for the pause button and
         // took this path with it, so a card taken out or a revoked folder grant reddened every row.
         val toStop = when {
+            failed && failedDownload != null -> listOf(AnimeDownload.State.DOWNLOADING)
             failed -> listOf(AnimeDownload.State.DOWNLOADING)
             reason == null -> listOf(AnimeDownload.State.DOWNLOADING, AnimeDownload.State.QUEUE)
             else -> listOf(AnimeDownload.State.DOWNLOADING)
         }
         val changed = queueState.value
-            .filter { it.status in toStop }
+            .filter { if (failed && failedDownload != null) it === failedDownload else it.status in toStop }
             .onEach { it.status = if (failed) AnimeDownload.State.ERROR else AnimeDownload.State.PAUSED }
             // A failed row is written down too. Filtering to PAUSED kept the red row in memory
             // only, so an episode that failed mid-transfer came back QUEUE after a restart and was
@@ -340,9 +350,12 @@ class AnimeDownloader(
      */
     fun pause() {
         cancelDownloaderJob()
-        queueState.value
+        val requeued = queueState.value
             .filter { it.status == AnimeDownload.State.DOWNLOADING }
-            .forEach { it.status = AnimeDownload.State.QUEUE }
+            .onEach { it.status = AnimeDownload.State.QUEUE }
+        // Written down like the manga side does: a pause that only lived in memory came back as the
+        // old state after a restart.
+        if (requeued.isNotEmpty()) store.update(requeued)
     }
 
     /**
@@ -353,6 +366,8 @@ class AnimeDownloader(
 
         partials.clearAll()
         internalClearQueue()
+        // «Clear queue» is the one that really means everything goes.
+        store.clear()
         notifier.dismissProgress()
     }
 
@@ -443,7 +458,8 @@ class AnimeDownloader(
             notifier.onError(e.message)
             // The downloader gave up on this one: the link refreshes are spent, the attempts are
             // spent, or the disk is full. Every other stop in this file is a pause.
-            stop(failed = true)
+            // The row is named, so the other rows that were transferring are not marked failed with it.
+            stop(failed = true, failedDownload = download)
         }
     }
 
@@ -1434,7 +1450,10 @@ class AnimeDownloader(
                 // stays given up on: this line runs on restore and on every reorder, and setting an
                 // ERROR row back to QUEUE rewrote failed=false and retried it on the next start.
                 if (download.status != AnimeDownload.State.PAUSED &&
-                    download.status != AnimeDownload.State.ERROR
+                    download.status != AnimeDownload.State.ERROR &&
+                    // A finished row is not work: a reorder racing removeFromQueue used to bring a
+                    // downloaded episode back as queued and download it again.
+                    download.status != AnimeDownload.State.DOWNLOADED
                 ) {
                     download.status = AnimeDownload.State.QUEUE
                 }
@@ -1500,7 +1519,9 @@ class AnimeDownloader(
                     download.status = AnimeDownload.State.NOT_DOWNLOADED
                 }
             }
-            store.clear()
+            // Only the rows that are leaving: clearing the whole file destroyed rows the adapter never
+            // held, and the caller then rewrites only the list it was handed.
+            store.removeAll(it)
             emptyList()
         }
     }
