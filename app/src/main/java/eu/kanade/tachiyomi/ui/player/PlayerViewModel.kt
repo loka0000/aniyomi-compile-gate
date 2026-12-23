@@ -826,6 +826,19 @@ class PlayerViewModel @JvmOverloads constructor(
                     }
                     _subtitleTracks.update { subTracks }
                     _audioTracks.update { audioTracks }
+                    // What the engine is really playing is what the sheet ticks, on every list and
+                    // not only on the first: a subtitle that arrives after the item - a file he
+                    // added, one the extension brought - played while the sheet ticked «Off», and an
+                    // earlier tick pointed at whatever row now sat at the old index. The preference
+                    // pick below is not re-run by this; it only reads the engine's own selection.
+                    val selectedSubtitle = engineState.subtitleTracks.indexOfFirst { it.isSelected }
+                    if (selectedSubtitle >= 0) {
+                        _selectedSubtitles.update { _ -> Pair(selectedSubtitle, -1) }
+                    }
+                    val selectedAudio = engineState.audioTracks.indexOfFirst { it.isSelected }
+                    if (selectedAudio >= 0) {
+                        _selectedAudio.update { _ -> selectedAudio }
+                    }
                     if (!isLoadingTracks.value) {
                         onFinishLoadingTracks()
                     }
