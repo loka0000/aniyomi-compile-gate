@@ -144,7 +144,10 @@ object SubtitleBurn {
      * @param headers what the player sends this source, when the source asks for it: a link that
      * only answers with its Referer or its cookie is not read by ffmpeg without them, and the burn
      * used to fail there without saying so.
-     * @param onProgress how far the encode has got, from 0 to 1, when ffmpeg reports it.
+     * @param onProgress how far the encode has got, from 0 to 1 when it can be measured, and -1
+     * when it cannot: a streamed or content:// video has no length to measure against and no size to
+     * read, and reporting nothing at all left a caller's bar sitting at zero for the whole burn
+     * instead of showing that the work is running without a figure.
      */
     suspend fun await(
         context: Context,
@@ -233,14 +236,21 @@ object SubtitleBurn {
             while (holding(burnId) && waited < BURN_TIMEOUT_MS) {
                 kotlinx.coroutines.delay(1_000)
                 waited += 1_000
+                val measurable = totalMs > 0L || expectedBytes(subtitle) > 1f
                 val done = if (totalMs > 0L) {
                     doneMs.get().toFloat() / totalMs
-                } else if (partial.exists()) {
+                } else if (partial.exists() && measurable) {
                     partial.length().toFloat() / expectedBytes(subtitle)
                 } else {
                     -1f
                 }
-                if (done in 0f..1f) onProgress(done.coerceIn(0f, 0.99f))
+                if (done in 0f..1f) {
+                    onProgress(done.coerceIn(0f, 0.99f))
+                } else if (!measurable) {
+                    // Nothing to measure against: said out loud rather than as silence, so the caller
+                    // can draw a bar that is moving without a figure.
+                    onProgress(-1f)
+                }
             }
             if (holding(burnId)) {
                 FFmpegKit.cancel(session.sessionId)
