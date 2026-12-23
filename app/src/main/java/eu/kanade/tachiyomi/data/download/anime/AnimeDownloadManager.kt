@@ -509,8 +509,11 @@ class AnimeDownloadManager(
      * @param anime the anime of the episodes.
      */
     suspend fun enqueueEpisodesToDelete(episodes: List<Episode>, anime: Anime) {
-        // Queued for an explicit delete, so the read rule does not apply to it.
-        pendingDeleter.addEpisodes(getEpisodesToDelete(episodes, anime, onRead = false), anime)
+        // A read path: every caller queues an episode because it has just been watched - the
+        // player when it closes, the notification's mark-as-seen. The comment here used to call it
+        // an explicit delete, which is what let «exclude category from delete on read» be ignored
+        // and the file taken while every screen kept it.
+        pendingDeleter.addEpisodes(getEpisodesToDelete(episodes, anime, onRead = true), anime)
     }
 
     /**
@@ -527,7 +530,10 @@ class AnimeDownloadManager(
                 // Only what has actually gone is forgotten: the record used to be dropped the
                 // moment the deletion was started, and a deletion that failed took the only note of
                 // the file with it.
-                if (deleteEpisodesNow(episodes, anime, source, onRead = false)) {
+                // The same flag that filled the queue, so its own filter agrees with it. Applying
+                // the read rule to an already-filtered list changes nothing, and it stops the next
+                // caller from being the one that gets it wrong.
+                if (deleteEpisodesNow(episodes, anime, source, onRead = true)) {
                     pendingDeleter.removeDeleted(anime.id, episodes.map { it.id })
                 }
             }
