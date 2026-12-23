@@ -1173,7 +1173,7 @@ class AnimeScreenModel(
         // offered to set the parent's progress to a number that is not its own.
         val seriesId = episodes.firstOrNull()?.animeId ?: animeId
 
-        refreshTrackers()
+        refreshTrackers(seriesId)
 
         val tracks = getTracks.await(seriesId)
         val maxEpisodeNumber = episodes.maxOf { it.episodeNumber }
@@ -1204,13 +1204,17 @@ class AnimeScreenModel(
     }
 
     private suspend fun refreshTrackers(
+        seriesId: Long = animeId,
         refreshTracks: RefreshAnimeTracks = Injekt.get(),
     ) {
-        refreshTracks.await(animeId)
+        // The series the step is about: a season card reads and writes the season's tracks, so
+        // refreshing the page's left the season's rows stale and could ask to set a number it
+        // already had.
+        refreshTracks.await(seriesId)
             .filter { it.first != null }
             .forEach { (track, e) ->
                 logcat(LogPriority.ERROR, e) {
-                    "Failed to refresh track data animeId=$animeId for service ${track!!.id}"
+                    "Failed to refresh track data animeId=$seriesId for service ${track!!.id}"
                 }
                 withUIContext {
                     context.toast(
