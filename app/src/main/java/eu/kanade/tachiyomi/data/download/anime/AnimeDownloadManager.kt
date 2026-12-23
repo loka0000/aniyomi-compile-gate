@@ -649,7 +649,9 @@ class AnimeDownloadManager(
         // the library, the updates screen - skipped the confirmation while the files went anyway.
         // The rule lives here so all three agree.
         if (anime.isVideosFolder()) return filtered
-        return filtered.filter { isEpisodeDownloaded(it.name, it.scanlator, anime.title, anime.source) }
+        return filtered.filter {
+            isEpisodeDownloaded(it.name, it.scanlator, anime.title, anime.source, skipCache = true)
+        }
     }
 
     private suspend fun getEpisodesToDelete(
