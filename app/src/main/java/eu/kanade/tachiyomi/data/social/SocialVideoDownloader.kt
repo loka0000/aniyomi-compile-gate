@@ -208,7 +208,13 @@ object SocialVideoDownloader {
 
             val title = info?.title?.takeIf { it.isNotBlank() }
                 ?: cleanVideoTitle(downloaded.nameWithoutExtension)
-            val name = fileNameFor(title, downloaded.extension)
+            // A file with this name may belong to a different video whose title sanitises to the
+            // same string: the old one was deleted and the new one took its place, so one of the two
+            // videos disappeared with nothing said. The name is kept when the file there is this same
+            // video - its sidecar says which title it was saved under - and a short suffix taken from
+            // the title is added when it is not. The suffix is deterministic, so a re-download of the
+            // same video finds its own file again, and no file already on disk is renamed.
+            val name = targetNameFor(folder, fileNameFor(title, downloaded.extension), title)
             val base = name.substringBeforeLast('.')
 
             // The old file goes only once the new one exists: deleting first left him with neither
@@ -311,6 +317,32 @@ object SocialVideoDownloader {
             }
         }.onFailure { logcat(LogPriority.WARN, it) { "Could not keep the poster of the video" } }
     }
+
+    /**
+     * The name this download may take: its own when the folder has nothing under it, or when what it
+     * has is this same video, and the first free suffix otherwise.
+     */
+    private fun targetNameFor(folder: UniFile, name: String, title: String): String {
+        val base = name.substringBeforeLast('.')
+        val extension = name.substringAfterLast('.', "")
+        val existing = folder.findFile(name)
+        if (existing == null || sidecarTitle(folder, base) == title) return name
+        val stem = "$base-${title.hashCode().toUInt().toString(16).take(6)}"
+        var candidate = "$stem.$extension"
+        var counter = 2
+        while (folder.findFile(candidate) != null) {
+            candidate = "$stem-$counter.$extension"
+            counter++
+        }
+        return candidate
+    }
+
+    /** The title the sidecar beside a file records, or null when there is none to read. */
+    private fun sidecarTitle(folder: UniFile, base: String): String? = runCatching {
+        val file = folder.findFile("$base${SocialVideoInfo.SIDECAR_SUFFIX}") ?: return null
+        val text = file.openInputStream()?.bufferedReader()?.use { it.readText() } ?: return null
+        SocialVideoInfo.decode(text)?.title
+    }.getOrNull()
 
     /** The video's title as a file name the folder can hold. */
     private fun fileNameFor(title: String?, extension: String): String {
