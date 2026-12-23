@@ -1388,7 +1388,12 @@ class PlayerViewModel @JvmOverloads constructor(
         val recordedSubtitleName = _selectedSubtitles.value.first.takeIf { it >= 0 }
             ?.let { id -> subtitleTracks.value.firstOrNull { it.id == id }?.name }
         val subtitleLabel = restoreSubtitleLabel ?: recordedSubtitleName
-        val audioLabel = restoreAudioLabel
+        // The same rule on the sound side. restoreAudioLabel is set only by an engine switch, so a
+        // quality or server switch restored the subtitle and left a hand-added dub unselected on
+        // libmpv: the file was handed back but nothing asked for it.
+        val recordedAudioName = _selectedAudio.value.takeIf { it >= 0 }
+            ?.let { id -> audioTracks.value.firstOrNull { it.id == id }?.name }
+        val audioLabel = restoreAudioLabel ?: recordedAudioName
         restoreSubtitleLabel = null
         restoreAudioLabel = null
         if (subtitleLabel == null && audioLabel == null) return
