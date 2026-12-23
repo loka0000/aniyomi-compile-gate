@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.data.download.manga.model.MangaDownload
 import eu.kanade.tachiyomi.source.MangaSource
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.util.size
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.drop
@@ -283,12 +284,30 @@ class MangaDownloadManager(
         manga: Manga,
         source: MangaSource,
         onRead: Boolean,
-    ): List<Chapter> {
+    ): DeleteResult {
         val filteredChapters = getChaptersToDelete(chapters, manga, onRead)
+        val skipped = chapters.filterNot { chapter -> filteredChapters.any { it.id == chapter.id } }
         if (filteredChapters.isEmpty()) {
-            return emptyList()
+            return DeleteResult(emptyList(), skipped)
         }
 
+        // A throw from the provider used to escape into the coroutine and leave the pending record
+        // half-updated; the anime twin catches it for the same reason.
+        return try {
+            deleteChapterDirs(filteredChapters, manga, source)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            logcat(LogPriority.ERROR, e) { "Could not delete the downloaded chapters" }
+            DeleteResult(emptyList(), skipped)
+        }.let { DeleteResult(it.removed, skipped) }
+    }
+
+    /** The folders of [filteredChapters], and what is really gone afterwards. */
+    private suspend fun deleteChapterDirs(
+        filteredChapters: List<Chapter>,
+        manga: Manga,
+        source: MangaSource,
+    ): DeleteResult {
         removeFromDownloadQueue(filteredChapters)
 
         val (mangaDir, chapterDirs) = provider.findChapterDirs(filteredChapters, manga, source)
@@ -309,8 +328,14 @@ class MangaDownloadManager(
             deleteManga(manga, source, removeQueued = false)
         }
 
-        return removed
+        return DeleteResult(removed, emptyList())
     }
+
+    /** What a deletion did: the chapters whose files are gone, and the ones the rules kept. */
+    data class DeleteResult(
+        val removed: List<Chapter>,
+        val skipped: List<Chapter>,
+    )
 
     /**
      * Deletes the directory of a downloaded manga.
@@ -380,8 +405,10 @@ class MangaDownloadManager(
                 // Only what has actually gone is forgotten: the record used to be dropped the moment
                 // the deletion was started, and a deletion that failed took the only note of the
                 // file with it.
-                val settled = deleteChaptersNow(chapters, manga, source, onRead = true)
-                pendingDeleter.removeDeleted(manga.id, settled.map { it.id })
+                val result = deleteChaptersNow(chapters, manga, source, onRead = true)
+                // The ones the rules kept are settled too: retrying them would never take the file,
+                // and a pending record that is never cleared is one that is retried on every close.
+                pendingDeleter.removeDeleted(manga.id, (result.removed + result.skipped).map { it.id })
             }
         }
     }
