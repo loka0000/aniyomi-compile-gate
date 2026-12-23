@@ -125,11 +125,14 @@ class AnimeDownloader(
     val restoring: StateFlow<Boolean> = _restoring.asStateFlow()
 
     /**
-     * Set by [clearQueue] as its first statement, and read once by the init coroutine after [store.restore]
-     * returns. A clear that begins before that read wins whatever the restore saw in the store - the flag
-     * only ever moves in one direction during the window - and the restored rows are then dropped instead
-     * of being put back into the queue and onto disk. It is reset when it is consumed, so it cannot affect
-     * a later clear, and a clear that begins after the read is an ordinary clear.
+     * Set by [clearQueue] as its first statement, before it cancels anything or touches the queue.
+     *
+     * The init coroutine reads it twice: once after [store.restore] returns, where it decides whether the
+     * restored rows are added at all, and once after they are added, where a clear that landed between the
+     * two reads is honoured by taking just those rows back out. A clear that begins before the first read
+     * wins whatever the restore saw in the store, because the flag only moves in one direction during that
+     * window; a clear that begins after the second read is an ordinary clear and needs nothing from here.
+     * It is reset when it is consumed, so it cannot affect a later clear.
      */
     @Volatile
     private var clearedDuringRestore = false
@@ -201,13 +204,17 @@ class AnimeDownloader(
             } else {
                 addAllToQueue(restored)
                 // Read again after the add: a clear that landed between the read above and this add is
-                // honoured here, by taking the rows straight back out - the queue in memory and the file,
-                // the same way clearQueue empties them. A clear that begins after this read is an ordinary
-                // clear and works as it always does.
+                // honoured here, by taking those rows back out of the queue in memory and of the file. A
+                // clear that begins after this read is an ordinary clear and works as it always does.
                 if (clearedDuringRestore) {
                     clearedDuringRestore = false
-                    internalClearQueue(emptyList())
-                    store.clear()
+                    // Only the rows this restore produced. «Clear» has already cancelled the jobs, cleared
+                    // the partials and dismissed the progress card by the time it reached the store, and it
+                    // finishes its own work; emptying the whole queue here would also delete rows another
+                    // path added in the same window - a library update's new episodes, for one.
+                    val restoredIds = restored.mapTo(mutableSetOf()) { it.episode.id }
+                    store.removeAll(restored)
+                    _queueState.update { queue -> queue.filterNot { it.episode.id in restoredIds } }
                 }
             }
             _restoring.value = false
