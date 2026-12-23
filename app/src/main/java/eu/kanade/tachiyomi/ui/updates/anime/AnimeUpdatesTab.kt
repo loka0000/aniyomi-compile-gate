@@ -105,8 +105,8 @@ fun Screen.animeUpdatesTab(
                         onKeepFiles = { screenModel.keepDownloadsAndMarkSeen(dialog) },
                         message = pluralStringResource(
                             AYMR.plurals.confirm_delete_downloads_mark_seen,
-                            dialog.episodes.size,
-                            dialog.episodes.size,
+                            dialog.episodes.count { !it.seen },
+                            dialog.episodes.count { !it.seen },
                             dialog.count,
                         ),
                     )

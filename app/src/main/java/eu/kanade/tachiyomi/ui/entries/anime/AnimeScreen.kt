@@ -387,8 +387,8 @@ class AnimeScreen(
                     dialog.markSeen.isNotEmpty() ->
                         pluralStringResource(
                             AYMR.plurals.confirm_delete_downloads_mark_seen,
-                            dialog.markSeen.size,
-                            dialog.markSeen.size,
+                            dialog.markSeen.count { !it.seen },
+                            dialog.markSeen.count { !it.seen },
                             count,
                         )
                     else -> pluralStringResource(AYMR.plurals.confirm_delete_downloads, count, count)
