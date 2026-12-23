@@ -300,7 +300,7 @@ class AnimeLibraryUpdateNotifier(
                         context,
                         anime,
                         episodes,
-                        Notifications.ID_NEW_CHAPTERS,
+                        Notifications.ID_NEW_EPISODES,
                     ),
                 )
             }
