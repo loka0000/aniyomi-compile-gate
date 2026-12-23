@@ -1205,13 +1205,30 @@ class AnimeScreenModel(
         // an offset that is fully known - a guessed number written into a tracker is one he cannot
         // undo. Either way the number is in the confirmation below before anything is written.
         val seasonHasOwnTrack = seriesId != animeId && getTracks.await(seriesId).isNotEmpty()
+        // A season page IS the season's own series, so it always took the «this page's own rows»
+        // branch - even when he tracked the season on the parent and this series has no link at all,
+        // and then the mark went nowhere with nothing said. The parent's seasons are fetched only
+        // when that mapping is what this action needs.
+        val parentId = successState?.anime?.parentId?.takeIf { it > 0 }
+        val seasonPageNeedsParent = seriesId == animeId &&
+            parentId != null &&
+            getTracks.await(seriesId).isEmpty() &&
+            ExtraTrackLink.get(seriesId).isEmpty()
         val trackedId: Long
         val maxEpisodeNumber: Double
-        if (seriesId == animeId || seasonHasOwnTrack) {
+        if ((seriesId == animeId && !seasonPageNeedsParent) || seasonHasOwnTrack) {
             trackedId = seriesId
             maxEpisodeNumber = localMax
         } else {
-            val mapped = parentEpisodeNumber(seriesId, localMax)
+            val mapped = if (seasonPageNeedsParent) {
+                parentEpisodeNumberIn(
+                    Injekt.get<GetAnimeSeasonsByParentId>().await(parentId!!),
+                    seriesId,
+                    localMax,
+                )
+            } else {
+                parentEpisodeNumber(seriesId, localMax)
+            }
             if (mapped == null) {
                 // Said out loud: doing nothing silently reads as «it worked».
                 withUIContext {
@@ -1219,7 +1236,7 @@ class AnimeScreenModel(
                 }
                 return
             }
-            trackedId = animeId
+            trackedId = if (seasonPageNeedsParent) parentId!! else animeId
             maxEpisodeNumber = mapped
         }
 
@@ -1270,23 +1287,30 @@ class AnimeScreenModel(
      * number written into his tracker, and a guess there is not something he can undo. An honest
      * «not tracked» is better than a number nobody can support.
      */
-    private fun parentEpisodeNumber(seasonId: Long, episodeNumber: Double): Double? {
-        val seasons = successState?.seasons ?: return null
+    private fun parentEpisodeNumber(seasonId: Long, episodeNumber: Double): Double? =
+        parentEpisodeNumberIn(successState?.seasons.orEmpty().map { it.seasonAnime }, seasonId, episodeNumber)
+
+    /** The same answer, for a season list that did not come from this page. */
+    private fun parentEpisodeNumberIn(
+        seasons: List<SeasonAnime>,
+        seasonId: Long,
+        episodeNumber: Double,
+    ): Double? {
         // Ordered here, by the season's own number: this list is whatever the screen is sorted by -
         // unseen count, last seen, fetched, alphabet - and the query behind it has no ORDER BY, so
         // "the seasons before it" taken from it were a different set and the sum was a number
         // nobody could support written into his tracker. A season with no number is a special and
         // sits outside the parent's numbering, so it can never be placed.
         val ordered = seasons
-            .filter { it.seasonAnime.anime.seasonNumber > 0 }
-            .sortedBy { it.seasonAnime.anime.seasonNumber }
-        val index = ordered.indexOfFirst { it.seasonAnime.anime.id == seasonId }
+            .filter { it.anime.seasonNumber > 0 }
+            .sortedBy { it.anime.seasonNumber }
+        val index = ordered.indexOfFirst { it.anime.id == seasonId }
         // Only a season that is not on this page has no number. The first season is index 0, and it
         // used to be refused with the rest: its episodes carry their own numbers in the parent's
         // list, `before` is empty and the sum below is zero, which is the answer - refusing it told
         // him the season was not linked while the parent was, and moved nothing.
         if (index < 0) return null
-        val before = ordered.take(index).map { it.seasonAnime }
+        val before = ordered.take(index)
         val complete = before.all { season ->
             season.totalCount > 0L && season.anime.status == SAnime.COMPLETED.toLong()
         }
