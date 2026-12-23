@@ -498,8 +498,13 @@ class MangaDownloadManager(
         manga: Manga,
         onRead: Boolean = false,
     ): List<Chapter> {
+        // Asked of the disk, the same way the deletion asks: the in-memory cache is what the
+        // confirmation and the deletion disagreed through - a cold or stale cache meant a silent
+        // deletion with no confirmation, or a dialog promising a deletion that removes nothing.
         return getChaptersToDelete(chapters, manga, onRead)
-            .filter { isChapterDownloaded(it.name, it.scanlator, manga.title, manga.source) }
+            .filter {
+                isChapterDownloaded(it.name, it.scanlator, manga.title, manga.source, skipCache = true)
+            }
     }
 
     private suspend fun getChaptersToDelete(
