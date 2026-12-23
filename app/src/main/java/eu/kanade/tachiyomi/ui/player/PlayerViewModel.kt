@@ -915,10 +915,18 @@ class PlayerViewModel @JvmOverloads constructor(
         // A list that holds only «Off» has nothing to choose from, so the pick stays owed and runs
         // when the engine's own tracks arrive.
         val subtitleChoice = subtitleTracks.value.any { it.id != -1 }
+        // The track he picked by hand wins over the preferred language on every path: while it is
+        // still in the list the pick must not run and overwrite it. Only when it is gone from the
+        // list does the preference decide again.
+        val recordedSubtitleStillThere = _selectedSubtitles.value.first >= 0 &&
+            subtitleTracks.value.any { it.id == _selectedSubtitles.value.first }
         var subtitlePickedNow = false
         if (!subtitlePickPending) {
             // Already settled for this item: what is playing is what he picked, and asking the
             // engine again on every change is a selection loop.
+        } else if (recordedSubtitleStillThere) {
+            // Nothing to choose: what he picked is what plays.
+            subtitlePickPending = false
         } else if (subtitlesOffByUser) {
             // Off stays off: a reload does not choose for him again. On libmpv that means saying it
             // again, the way the audio branch says aid = no: the file is reloaded, mpv picks a
@@ -1223,7 +1231,22 @@ class PlayerViewModel @JvmOverloads constructor(
                 isAudio = false,
             ),
         )
+        // Where it came from: the sheet used to call a file he picked «Embedded».
+        SubtitleSources.note(label, SubtitleSources.DEVICE_FILE)
         applySubtitle(uri, label, SubtitleMime.of(name), path)
+        // The file he just added is the one that must be drawn: it becomes the recorded track, so
+        // the re-assert in loadTracks keeps it instead of putting the previous one back.
+        selectAddedSubtitle(label)
+    }
+
+    /** Records a subtitle file that was just added as the one to draw, once the engine lists it. */
+    private fun selectAddedSubtitle(label: String) {
+        viewModelScope.launch {
+            val tracks = withTimeoutOrNull(TRACK_RESTORE_WAIT_MS) {
+                subtitleTracks.first { list -> list.any { it.name == label } }
+            } ?: return@launch
+            tracks.filter { it.name == label }.singleOrNull()?.let { restoreSubtitleSelection(it.id) }
+        }
     }
 
     /**
@@ -2922,6 +2945,8 @@ class PlayerViewModel @JvmOverloads constructor(
         // server switch added it again - and a duplicated name made the restore-by-name give up, so
         // the subtitle he had selected was not put back after an engine switch.
         applySubtitle(Uri.fromFile(file), label, SubtitleMime.of(file.name), file.absolutePath)
+        // The same rule as a picked file: what arrived is what is drawn.
+        selectAddedSubtitle(label)
         CastSubtitleSource.current = CastSubtitle(
             videoUrl = currentVideo.value?.videoUrl.orEmpty(),
             filePath = file.absolutePath,
