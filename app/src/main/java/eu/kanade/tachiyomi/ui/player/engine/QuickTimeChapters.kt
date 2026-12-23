@@ -27,7 +27,6 @@ object QuickTimeChapters {
     fun read(
         moov: ByteArray,
         readRange: (position: Long, length: Int) -> ByteArray?,
-        moovFileOffset: Long,
     ): List<ContainerChapter> {
         val boxes = parseBoxes(moov, 0, moov.size)
         val traks = boxes.filter { it.type == "trak" }
@@ -76,7 +75,10 @@ object QuickTimeChapters {
         val first = offsets.first()
         val last = offsets.indices.maxOf { offsets[it] + (sizes[it.toLong()] ?: 0) }
         if (last - first <= 0 || last - first > MAX_SAMPLE_READ) return emptyList()
-        val data = readRange(moovFileOffset + first, (last - first).toInt()) ?: return emptyList()
+        // The chunk offsets in `stco` are positions in the file already, so this read is absolute
+        // too. Adding where `moov` sits counted that distance twice, which is why a file whose
+        // chapters live in a chapter track came back with garbage names or none at all.
+        val data = readRange(first, (last - first).toInt()) ?: return emptyList()
 
         return offsets.mapIndexedNotNull { index, offset ->
             val relative = (offset - first).toInt()

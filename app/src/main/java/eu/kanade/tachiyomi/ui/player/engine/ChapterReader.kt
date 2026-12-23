@@ -45,14 +45,14 @@ object ChapterReader {
         }
 
         val factory = DefaultDataSource.Factory(context)
-        val (moov, moovOffset) = readMoov(context, factory, uri, headers) ?: return emptyList()
+        val moov = readMoov(context, factory, uri, headers)?.first ?: return emptyList()
         val nero = parseChpl(moov)
         if (nero.isNotEmpty()) return nero
         // The other way an MP4 carries chapters: a chapter track of its own, which the `chpl` box
         // above knows nothing about. Files usually carry one or the other.
-        return QuickTimeChapters.read(moov, { position, length ->
+        return QuickTimeChapters.read(moov) { position, length ->
             readAt(factory, uri, headers, position, length)
-        }, moovOffset)
+        }
     }
 
     /** Walks the top-level boxes and returns the payload of `moov`, if there is one. */
