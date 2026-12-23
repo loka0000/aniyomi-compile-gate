@@ -80,7 +80,7 @@ class MangaDownloadManager(
         }
 
     fun downloaderStart() = downloader.start()
-    fun downloaderStop(reason: String? = null) = downloader.stop(reason)
+    fun downloaderStop(reason: String? = null, failed: Boolean = false) = downloader.stop(reason, failed)
 
     val isDownloaderRunning
         get() = MangaDownloadJob.isRunningFlow(context)

@@ -321,14 +321,19 @@ class MangaDownloader(
             if (download.status == MangaDownload.State.DOWNLOADED) {
                 removeFromQueue(download)
             }
+            // A queue that drains after a row failed is not a queue that was paused: the error is
+            // the last word, and a «paused» card with a Resume that retries the same dead link says
+            // the opposite of it.
             if (areAllDownloadsFinished()) {
-                stop()
+                stop(failed = queueState.value.any { it.status == MangaDownload.State.ERROR })
             }
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             logcat(LogPriority.ERROR, e)
             notifier.onError(e.message)
-            stop()
+            // The downloader gave up on this row, which is what the failed flag is for: it marks the
+            // row ERROR and leaves the «paused» card alone.
+            stop(failed = true)
         }
     }
 
