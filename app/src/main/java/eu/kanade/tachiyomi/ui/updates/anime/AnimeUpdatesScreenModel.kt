@@ -361,7 +361,7 @@ class AnimeUpdatesScreenModel(
                     .groupBy { it.animeId }
                     .flatMap { (animeId, ofAnime) ->
                         val anime = getAnime.await(animeId) ?: return@flatMap emptyList()
-                        downloadManager.episodesThatWouldBeDeleted(ofAnime, anime)
+                        downloadManager.episodesThatWouldBeDeleted(ofAnime, anime, onRead = true)
                     }
                 if (willDelete.isNotEmpty()) {
                     // The selection stays while the confirmation is up: it is what the dialog is

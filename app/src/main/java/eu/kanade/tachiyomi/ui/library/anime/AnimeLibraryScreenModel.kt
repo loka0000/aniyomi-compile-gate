@@ -534,7 +534,7 @@ class AnimeLibraryScreenModel(
                     if (episodes.isEmpty()) {
                         0
                     } else {
-                        downloadManager.episodesThatWouldBeDeleted(episodes, selected.anime).size
+                        downloadManager.episodesThatWouldBeDeleted(episodes, selected.anime, onRead = true).size
                     }
                 }
                 if (count > 0) {

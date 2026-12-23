@@ -1091,7 +1091,9 @@ class AnimeScreenModel(
         // (SetSeenStatus copies it). The count has to be handed the same, or an excluded category
         // counts files the deletion then keeps and the dialog promises a deletion that cannot happen.
         val filtered = if (thenMarkSeen) candidates.map { it.copy(seen = true) } else candidates
-        return downloadManager.episodesThatWouldBeDeleted(filtered, series)
+        // The same flag the deletion is given: a read deletion is the one the excluded-category
+        // rule filters, and the count has to be filtered by it too.
+        return downloadManager.episodesThatWouldBeDeleted(filtered, series, onRead = thenMarkSeen)
     }
 
     /** Runs the deletion the confirmation was asked for. */
