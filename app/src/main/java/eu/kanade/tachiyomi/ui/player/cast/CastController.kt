@@ -1839,6 +1839,11 @@ object CastController : SessionManagerListener<CastSession> {
                 } else {
                     null
                 }
+                // The poll is cancelled by the end of the cast, but a cancellation thrown inside one
+                // of the runCatching calls above is caught as an ordinary failure and the iteration
+                // carries on - so the bar was written again for a cast that had just ended, naming an
+                // episode that was not on the set, and it stayed until he pressed X again.
+                if (!isActive || dlnaSession !== session) break
                 publishDlnaStatus(
                     session = session,
                     current = current,
