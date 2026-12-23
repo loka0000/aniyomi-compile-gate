@@ -1,0 +1,276 @@
+package eu.kanade.tachiyomi.ui.player.controls.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import dev.icerock.moko.resources.StringResource
+import eu.kanade.tachiyomi.ui.player.PlayerChangeScope
+import tachiyomi.i18n.MR
+import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.components.material.padding
+import tachiyomi.presentation.core.i18n.stringResource
+import kotlin.math.roundToInt
+
+/**
+ * An opaque black bar over the video, for subtitles that are burned into the picture and cannot be
+ * turned off. Its size and where it sits are the user's, kept in the player preferences.
+ *
+ * The bar is placed by its centre, never by an edge: raising its height grows it both ways from the
+ * middle instead of pushing it up off the bottom, and a long press on it moves that centre.
+ */
+@Composable
+fun SubtitleCoverBar(
+    widthFraction: Float,
+    heightFraction: Float,
+    centerX: Float,
+    centerY: Float,
+    movable: Boolean,
+    onCenterChange: (Float, Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val screenWidth = with(density) { maxWidth.toPx() }
+        val screenHeight = with(density) { maxHeight.toPx() }
+        val barWidth = maxWidth * widthFraction.coerceIn(0.1f, 1f)
+        val barHeight = maxHeight * heightFraction.coerceIn(0.02f, 1f)
+        val barWidthPx = with(density) { barWidth.toPx() }
+        val barHeightPx = with(density) { barHeight.toPx() }
+
+        // Where the bar is while a finger is on it, added to the stored centre. The stored value
+        // changes once, when the finger leaves.
+        var dragX by remember { mutableFloatStateOf(0f) }
+        var dragY by remember { mutableFloatStateOf(0f) }
+        val latestCenterX by rememberUpdatedState(centerX)
+        val latestCenterY by rememberUpdatedState(centerY)
+        val latestOnCenterChange by rememberUpdatedState(onCenterChange)
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset {
+                    IntOffset(
+                        ((centerX - 0.5f) * screenWidth + dragX).roundToInt(),
+                        ((centerY - 0.5f) * screenHeight + dragY).roundToInt(),
+                    )
+                }
+                .size(barWidth, barHeight)
+                .background(Color.Black)
+                // The pointer handler is only installed when the bar can be moved. Installed always,
+                // the bar was a hit target over the middle of the video even when it was locked, and
+                // a single tap, a double tap to seek or a long press in that band went to the bar
+                // instead of the controls behind it.
+                .then(
+                    if (!movable) {
+                        Modifier
+                    } else {
+                        Modifier.pointerInput(screenWidth, screenHeight, barWidthPx, barHeightPx) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    dragX = 0f
+                                    dragY = 0f
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    dragX += amount.x
+                                    dragY += amount.y
+                                },
+                                onDragCancel = {
+                                    dragX = 0f
+                                    dragY = 0f
+                                },
+                                onDragEnd = {
+                                    // The bar keeps its size, so its centre is held far enough from
+                                    // the edges that no part of it can leave the screen.
+                                    val halfWidth = barWidthPx / 2f / screenWidth
+                                    val halfHeight = barHeightPx / 2f / screenHeight
+                                    latestOnCenterChange(
+                                        (latestCenterX + dragX / screenWidth)
+                                            .coerceIn(halfWidth, 1f - halfWidth),
+                                        (latestCenterY + dragY / screenHeight)
+                                            .coerceIn(halfHeight, 1f - halfHeight),
+                                    )
+                                    dragX = 0f
+                                    dragY = 0f
+                                },
+                            )
+                        }
+                    },
+                ),
+        )
+    }
+}
+
+/**
+ * Asks where the change being made from the resize or rotate button should be kept: this episode
+ * only, or every episode of the series being watched. Nothing is marked as chosen, because nothing
+ * is stored until an answer is given, and the app-wide setting is never touched by this dialog.
+ */
+@Composable
+fun ChangeScopeDialog(
+    onSelect: (PlayerChangeScope) -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        title = { Text(stringResource(AYMR.strings.player_change_scope_title)) },
+        text = {
+            Column {
+                PlayerChangeScope.entries.forEach { scope ->
+                    TextButton(onClick = { onSelect(scope) }) {
+                        Text(stringResource(scope.titleRes))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismissRequest) {
+                Text(stringResource(MR.strings.action_cancel))
+            }
+        },
+    )
+}
+
+/**
+ * Asks which value to use, then where the answer is kept: this episode only, or every episode of the
+ * series being watched. Nothing is stored until both answers are given, and the app-wide setting is
+ * never touched by this dialog - that is the single tap on the button, not the long press.
+ */
+@Composable
+fun <T> ChoiceScopeDialog(
+    titleRes: StringResource,
+    choices: List<Pair<T, StringResource>>,
+    onSelect: (T, PlayerChangeScope) -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    val chosen = remember { mutableStateOf<T?>(null) }
+    val picked = chosen.value
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        title = {
+            Text(
+                stringResource(
+                    if (picked == null) titleRes else AYMR.strings.player_change_scope_title,
+                ),
+            )
+        },
+        text = {
+            Column {
+                if (picked == null) {
+                    choices.forEach { (value, label) ->
+                        TextButton(onClick = { chosen.value = value }) {
+                            Text(stringResource(label))
+                        }
+                    }
+                } else {
+                    PlayerChangeScope.entries.forEach { scope ->
+                        TextButton(onClick = { onSelect(picked, scope) }) {
+                            Text(stringResource(scope.titleRes))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismissRequest) {
+                Text(stringResource(MR.strings.action_cancel))
+            }
+        },
+    )
+}
+
+/**
+ * Everything the black bar itself owns: its width, its height, and whether it can be dragged. The
+ * moving toggle lives here rather than on the settings page, so the bar stays one feature with one row.
+ */
+@Composable
+fun SubtitleCoverBarDialog(
+    width: Float,
+    height: Float,
+    movable: Boolean,
+    locked: Boolean,
+    onWidthChange: (Float) -> Unit,
+    onHeightChange: (Float) -> Unit,
+    onMovableChange: (Boolean) -> Unit,
+    onLockedChange: (Boolean) -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        title = { Text(stringResource(AYMR.strings.player_cover_bar_title)) },
+        text = {
+            Column(modifier = Modifier.padding(horizontal = MaterialTheme.padding.small)) {
+                Text(stringResource(AYMR.strings.player_cover_bar_width))
+                Slider(
+                    value = width,
+                    onValueChange = onWidthChange,
+                    valueRange = 0.1f..1f,
+                )
+                Text(stringResource(AYMR.strings.player_cover_bar_height))
+                Slider(
+                    value = height,
+                    onValueChange = onHeightChange,
+                    valueRange = 0.02f..0.6f,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(AYMR.strings.pref_features_cover_bar_move_title),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(checked = movable, onCheckedChange = onMovableChange)
+                }
+                // The lock is here, and this window opens whether the bar is locked or not: the
+                // switch that freezes the bar cannot be the one that keeps him out of the way to
+                // unfreeze it.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = stringResource(AYMR.strings.player_cover_bar_locked))
+                        Text(
+                            text = stringResource(AYMR.strings.player_cover_bar_locked_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Switch(checked = locked, onCheckedChange = onLockedChange)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismissRequest) {
+                Text(stringResource(MR.strings.action_ok))
+            }
+        },
+    )
+}

@@ -1,0 +1,857 @@
+/*
+ * Copyright 2024 Abdallah Mehiz
+ * https://github.com/abdallahmehiz/mpvKt
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package eu.kanade.tachiyomi.ui.player.controls
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.constraintlayout.compose.ConstraintLayout
+import androidx.constraintlayout.compose.Dimension
+import eu.kanade.presentation.more.settings.screen.player.custombutton.getButtons
+import eu.kanade.presentation.theme.playerRippleConfiguration
+import eu.kanade.tachiyomi.data.download.anime.VideoSizeResolver
+import eu.kanade.tachiyomi.data.tmdb.TmdbClient
+import eu.kanade.tachiyomi.ui.player.Dialogs
+import eu.kanade.tachiyomi.ui.player.Panels
+import eu.kanade.tachiyomi.ui.player.PlayerActivity
+import eu.kanade.tachiyomi.ui.player.PlayerOrientation
+import eu.kanade.tachiyomi.ui.player.PlayerUpdates
+import eu.kanade.tachiyomi.ui.player.PlayerViewModel
+import eu.kanade.tachiyomi.ui.player.Sheets
+import eu.kanade.tachiyomi.ui.player.VideoAspect
+import eu.kanade.tachiyomi.ui.player.controls.components.BrightnessOverlay
+import eu.kanade.tachiyomi.ui.player.controls.components.BrightnessSlider
+import eu.kanade.tachiyomi.ui.player.controls.components.ChoiceScopeDialog
+import eu.kanade.tachiyomi.ui.player.controls.components.ControlsButton
+import eu.kanade.tachiyomi.ui.player.controls.components.SeekbarWithTimers
+import eu.kanade.tachiyomi.ui.player.controls.components.SubtitleCoverBar
+import eu.kanade.tachiyomi.ui.player.controls.components.SubtitleCoverBarDialog
+import eu.kanade.tachiyomi.ui.player.controls.components.TextPlayerUpdate
+import eu.kanade.tachiyomi.ui.player.controls.components.ThumbnailPreview
+import eu.kanade.tachiyomi.ui.player.controls.components.VolumeSlider
+import eu.kanade.tachiyomi.ui.player.controls.components.sheets.HosterState
+import eu.kanade.tachiyomi.ui.player.settings.AudioPreferences
+import eu.kanade.tachiyomi.ui.player.settings.GesturePreferences
+import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
+import eu.kanade.tachiyomi.ui.player.settings.SubtitlePreferences
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
+import tachiyomi.domain.custombuttons.model.CustomButton
+import tachiyomi.domain.feature.service.FeaturePreferences
+import tachiyomi.domain.tmdb.service.TmdbPreferences
+import tachiyomi.i18n.MR
+import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.components.material.padding
+import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.util.collectAsState
+import tachiyomi.source.local.entries.anime.LocalAnimeSource
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
+@Suppress("CompositionLocalAllowlist")
+val LocalPlayerButtonsClickEvent = staticCompositionLocalOf { {} }
+
+@Composable
+fun PlayerControls(
+    viewModel: PlayerViewModel,
+    onBackPress: () -> Unit,
+    modifier: Modifier = Modifier,
+    onSwitchEngine: (() -> Unit)? = null,
+) {
+    val spacing = MaterialTheme.padding
+    val playerPreferences = remember { Injekt.get<PlayerPreferences>() }
+    val features = remember { Injekt.get<FeaturePreferences>() }
+    val gesturePreferences = remember { Injekt.get<GesturePreferences>() }
+    val audioPreferences = remember { Injekt.get<AudioPreferences>() }
+    val subtitlePreferences = remember { Injekt.get<SubtitlePreferences>() }
+    val interactionSource = remember { MutableInteractionSource() }
+
+    val controlsShown by viewModel.controlsShown.collectAsState()
+    val engineType by viewModel.engineType.collectAsState()
+    val areControlsLocked by viewModel.areControlsLocked.collectAsState()
+    val seekBarShown by viewModel.seekBarShown.collectAsState()
+    val isLoading by viewModel.isLoading.collectAsState()
+    val isLoadingEpisode by viewModel.isLoadingEpisode.collectAsState()
+    val duration by viewModel.duration.collectAsState()
+    val position by viewModel.pos.collectAsState()
+    val seekPosition by viewModel.seekPosition.collectAsState()
+    val isSeeking by viewModel.isSeeking.collectAsState()
+    val paused by viewModel.paused.collectAsState()
+    val gestureSeekAmount by viewModel.gestureSeekAmount.collectAsState()
+    val doubleTapSeekAmount by viewModel.doubleTapSeekAmount.collectAsState()
+    val seekText by viewModel.seekText.collectAsState()
+    val currentChapter by viewModel.currentChapter.collectAsState()
+    val indexedChapters by viewModel.chapters.collectAsState()
+    val currentBrightness by viewModel.currentBrightness.collectAsState()
+
+    val playerTimeToDisappear by playerPreferences.playerTimeToDisappear().collectAsState()
+    var resetControls by remember { mutableStateOf(true) }
+
+    val customButtons by viewModel.customButtons.collectAsState()
+    val customButton by viewModel.primaryButton.collectAsState()
+
+    val aspectRatio by playerPreferences.aspectState().collectAsState()
+    val coverBarEnabled by playerPreferences.subtitleCoverBarEnabled().collectAsState()
+    var coverBarWidth by remember { mutableFloatStateOf(playerPreferences.subtitleCoverBarWidth().get()) }
+    var coverBarHeight by remember { mutableFloatStateOf(playerPreferences.subtitleCoverBarHeight().get()) }
+    var coverBarCenterX by remember { mutableFloatStateOf(playerPreferences.subtitleCoverBarCenterX().get()) }
+    var coverBarCenterY by remember { mutableFloatStateOf(playerPreferences.subtitleCoverBarCenterY().get()) }
+    val coverBarMovable by features.subtitleCoverBarMovable().collectAsState()
+    var coverBarLocked by remember { mutableStateOf(playerPreferences.subtitleCoverBarLocked().get()) }
+    fun toggleCoverBarLock() {
+        coverBarLocked = !coverBarLocked
+        playerPreferences.subtitleCoverBarLocked().set(coverBarLocked)
+    }
+    var aspectScopeDialogShown by remember { mutableStateOf(false) }
+    var rotationScopeDialogShown by remember { mutableStateOf(false) }
+    var coverBarDialogShown by remember { mutableStateOf(false) }
+
+    val chapters = remember(indexedChapters) {
+        indexedChapters.map { it.toSegment() }.toImmutableList()
+    }
+
+    LaunchedEffect(
+        controlsShown,
+        paused,
+        isSeeking,
+        resetControls,
+    ) {
+        if (controlsShown && !paused && !isSeeking) {
+            delay(playerTimeToDisappear.toLong())
+            viewModel.hideControls()
+        }
+    }
+
+    val transparentOverlay by animateFloatAsState(
+        if (controlsShown && !areControlsLocked) .8f else 0f,
+        animationSpec = playerControlsExitAnimationSpec(),
+        label = "controls_transparent_overlay",
+    )
+    GestureHandler(
+        viewModel = viewModel,
+        interactionSource = interactionSource,
+    )
+    // Between the video and the controls: over burned-in subtitles, under every button.
+    if (coverBarEnabled) {
+        SubtitleCoverBar(
+            widthFraction = coverBarWidth,
+            heightFraction = coverBarHeight,
+            centerX = coverBarCenterX,
+            centerY = coverBarCenterY,
+            movable = coverBarMovable && !coverBarLocked,
+            onCenterChange = { x, y ->
+                coverBarCenterX = x
+                coverBarCenterY = y
+                playerPreferences.subtitleCoverBarCenterX().set(x)
+                playerPreferences.subtitleCoverBarCenterY().set(y)
+            },
+        )
+    }
+    // The number leaves on its own a moment after the last tap, so nothing stays on the video.
+    LaunchedEffect(doubleTapSeekAmount, seekText) {
+        if (doubleTapSeekAmount != 0 || seekText != null) {
+            delay(700)
+            viewModel.updateSeekAmount(0)
+            viewModel.updateSeekText(null)
+        }
+    }
+    DoubleTapToSeekOvals(doubleTapSeekAmount, seekText)
+    CompositionLocalProvider(
+        LocalRippleConfiguration provides playerRippleConfiguration,
+        LocalPlayerButtonsClickEvent provides { resetControls = !resetControls },
+        LocalContentColor provides Color.White,
+    ) {
+        CompositionLocalProvider(
+            LocalLayoutDirection provides LayoutDirection.Ltr,
+        ) {
+            ConstraintLayout(
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            Pair(0f, Color.Black),
+                            Pair(.2f, Color.Transparent),
+                            Pair(.7f, Color.Transparent),
+                            Pair(1f, Color.Black),
+                        ),
+                        alpha = transparentOverlay,
+                    )
+                    .padding(horizontal = MaterialTheme.padding.medium),
+            ) {
+                val (topLeftControls, topRightControls) = createRefs()
+                val (volumeSlider, brightnessSlider) = createRefs()
+                val unlockControlsButton = createRef()
+                val bottomBarControls = createRef()
+                val centerControls = createRef()
+                val thumbnail = createRef()
+                val seekbar = createRef()
+                val (playerUpdates) = createRefs()
+
+                val hasNextEpisode by viewModel.hasNextEpisode.collectAsState()
+                val hasPreviousEpisode by viewModel.hasPreviousEpisode.collectAsState()
+                val isBrightnessSliderShown by viewModel.isBrightnessSliderShown.collectAsState()
+                val isVolumeSliderShown by viewModel.isVolumeSliderShown.collectAsState()
+                val brightness by viewModel.currentBrightness.collectAsState()
+                val volume by viewModel.currentVolume.collectAsState()
+                val mpvVolume by viewModel.currentMPVVolume.collectAsState()
+                val swapVolumeAndBrightness by gesturePreferences.swapVolumeBrightness().collectAsState()
+                val reduceMotion by playerPreferences.reduceMotion().collectAsState()
+
+                LaunchedEffect(volume, mpvVolume, isVolumeSliderShown) {
+                    delay(2000)
+                    if (isVolumeSliderShown) viewModel.isVolumeSliderShown.update { false }
+                }
+                LaunchedEffect(brightness, isBrightnessSliderShown) {
+                    delay(2000)
+                    if (isBrightnessSliderShown) viewModel.isBrightnessSliderShown.update { false }
+                }
+                AnimatedVisibility(
+                    isBrightnessSliderShown,
+                    enter =
+                    if (!reduceMotion) {
+                        slideInHorizontally(playerControlsEnterAnimationSpec()) {
+                            if (swapVolumeAndBrightness) -it else it
+                        } +
+                            fadeIn(
+                                playerControlsEnterAnimationSpec(),
+                            )
+                    } else {
+                        fadeIn(playerControlsEnterAnimationSpec())
+                    },
+                    exit =
+                    if (!reduceMotion) {
+                        slideOutHorizontally(playerControlsExitAnimationSpec()) {
+                            if (swapVolumeAndBrightness) -it else it
+                        } +
+                            fadeOut(
+                                playerControlsExitAnimationSpec(),
+                            )
+                    } else {
+                        fadeOut(playerControlsExitAnimationSpec())
+                    },
+                    modifier = Modifier.constrainAs(brightnessSlider) {
+                        if (swapVolumeAndBrightness) {
+                            start.linkTo(parent.start, spacing.medium)
+                        } else {
+                            end.linkTo(parent.end, spacing.medium)
+                        }
+                        top.linkTo(parent.top)
+                        bottom.linkTo(parent.bottom)
+                    },
+                ) {
+                    BrightnessSlider(
+                        brightness = brightness,
+                        positiveRange = 0f..1f,
+                        negativeRange = 0f..0.75f,
+                    )
+                }
+
+                AnimatedVisibility(
+                    isVolumeSliderShown,
+                    enter =
+                    if (!reduceMotion) {
+                        slideInHorizontally(playerControlsEnterAnimationSpec()) {
+                            if (swapVolumeAndBrightness) it else -it
+                        } +
+                            fadeIn(
+                                playerControlsEnterAnimationSpec(),
+                            )
+                    } else {
+                        fadeIn(playerControlsEnterAnimationSpec())
+                    },
+                    exit =
+                    if (!reduceMotion) {
+                        slideOutHorizontally(playerControlsExitAnimationSpec()) {
+                            if (swapVolumeAndBrightness) it else -it
+                        } +
+                            fadeOut(
+                                playerControlsExitAnimationSpec(),
+                            )
+                    } else {
+                        fadeOut(playerControlsExitAnimationSpec())
+                    },
+                    modifier = Modifier.constrainAs(volumeSlider) {
+                        if (swapVolumeAndBrightness) {
+                            end.linkTo(parent.end, spacing.medium)
+                        } else {
+                            start.linkTo(parent.start, spacing.medium)
+                        }
+                        top.linkTo(parent.top)
+                        bottom.linkTo(parent.bottom)
+                    },
+                ) {
+                    val boostCap by audioPreferences.volumeBoostCap().collectAsState()
+                    val displayVolumeAsPercentage by playerPreferences.displayVolPer().collectAsState()
+                    VolumeSlider(
+                        volume = volume,
+                        mpvVolume = mpvVolume,
+                        range = 0..viewModel.maxVolume,
+                        boostRange = if (boostCap > 0) 0..audioPreferences.volumeBoostCap().get() else null,
+                        displayAsPercentage = displayVolumeAsPercentage,
+                    )
+                }
+
+                val currentPlayerUpdate by viewModel.playerUpdate.collectAsState()
+                LaunchedEffect(currentPlayerUpdate, aspectRatio) {
+                    if (currentPlayerUpdate is PlayerUpdates.DoubleSpeed || currentPlayerUpdate is PlayerUpdates.None) {
+                        return@LaunchedEffect
+                    }
+                    delay(2000)
+                    viewModel.playerUpdate.update { PlayerUpdates.None }
+                }
+                AnimatedVisibility(
+                    currentPlayerUpdate !is PlayerUpdates.None,
+                    enter = fadeIn(playerControlsEnterAnimationSpec()),
+                    exit = fadeOut(playerControlsExitAnimationSpec()),
+                    modifier = Modifier.constrainAs(playerUpdates) {
+                        linkTo(parent.start, parent.end)
+                        linkTo(parent.top, parent.bottom, bias = 0.2f)
+                    },
+                ) {
+                    when (currentPlayerUpdate) {
+                        is PlayerUpdates.DoubleSpeed -> TextPlayerUpdate(
+                            stringResource(AYMR.strings.player_badge_double_speed),
+                        )
+                        is PlayerUpdates.AspectRatio -> TextPlayerUpdate(stringResource(aspectRatio.titleRes))
+                        is PlayerUpdates.ShowText -> TextPlayerUpdate(
+                            (currentPlayerUpdate as PlayerUpdates.ShowText).value,
+                        )
+                        is PlayerUpdates.ShowTextResource -> TextPlayerUpdate(
+                            stringResource((currentPlayerUpdate as PlayerUpdates.ShowTextResource).textResource),
+                        )
+                        else -> {}
+                    }
+                }
+
+                AnimatedVisibility(
+                    controlsShown && areControlsLocked,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.constrainAs(unlockControlsButton) {
+                        top.linkTo(parent.top, spacing.medium)
+                        start.linkTo(parent.start, spacing.medium)
+                    },
+                ) {
+                    ControlsButton(
+                        Icons.Filled.Lock,
+                        onClick = { viewModel.unlockControls() },
+                    )
+                }
+                AnimatedVisibility(
+                    visible =
+                    (controlsShown && !areControlsLocked || gestureSeekAmount != null) ||
+                        isLoading ||
+                        isLoadingEpisode,
+                    enter = fadeIn(playerControlsEnterAnimationSpec()),
+                    exit = fadeOut(playerControlsExitAnimationSpec()),
+                    modifier = Modifier.constrainAs(centerControls) {
+                        end.linkTo(parent.absoluteRight)
+                        start.linkTo(parent.absoluteLeft)
+                        top.linkTo(parent.top)
+                        bottom.linkTo(parent.bottom)
+                    },
+                ) {
+                    val showLoadingCircle by playerPreferences.showLoadingCircle().collectAsState()
+                    MiddlePlayerControls(
+                        onSeekBackward = { viewModel.seekBy(-10) },
+                        onSeekForward = { viewModel.seekBy(10) },
+                        hasPreviousEpisode = hasPreviousEpisode,
+                        hasNextEpisode = hasNextEpisode,
+                        onPreviousEpisode = { viewModel.changeEpisode(previous = true) },
+                        onNextEpisode = { viewModel.changeEpisode(previous = false) },
+                        isLoading = isLoading,
+                        isLoadingEpisode = isLoadingEpisode,
+                        controlsShown = controlsShown,
+                        areControlsLocked = areControlsLocked,
+                        showLoadingCircle = showLoadingCircle,
+                        paused = paused,
+                        gestureSeekAmount = gestureSeekAmount,
+                        onPlayPauseClick = viewModel::pauseUnpause,
+                        enter = fadeIn(playerControlsEnterAnimationSpec()),
+                        exit = fadeOut(playerControlsExitAnimationSpec()),
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = (controlsShown || seekBarShown) && !areControlsLocked,
+                    enter = if (!reduceMotion) {
+                        slideInVertically(playerControlsEnterAnimationSpec()) { it } +
+                            fadeIn(playerControlsEnterAnimationSpec())
+                    } else {
+                        fadeIn(playerControlsEnterAnimationSpec())
+                    },
+                    exit = if (!reduceMotion) {
+                        slideOutVertically(playerControlsExitAnimationSpec()) { it } +
+                            fadeOut(playerControlsExitAnimationSpec())
+                    } else {
+                        fadeOut(playerControlsExitAnimationSpec())
+                    },
+                    modifier = Modifier.constrainAs(seekbar) {
+                        bottom.linkTo(parent.bottom, spacing.medium)
+                    },
+                ) {
+                    val invertDuration by playerPreferences.invertDuration().collectAsState()
+                    val readAhead by viewModel.readAhead.collectAsState()
+                    val watchedFraction by playerPreferences.progressPreference().collectAsState()
+                    val downloadedFraction by viewModel.downloadFraction.collectAsState()
+                    val preciseSeeking by gesturePreferences.playerSmoothSeek().collectAsState()
+                    SeekbarWithTimers(
+                        playerPosition = position,
+                        seekPosition = seekPosition,
+                        isGestureSeeking = gestureSeekAmount != null,
+                        isSeeking = isSeeking,
+                        duration = duration,
+                        readAheadValue = readAhead,
+                        watchedFraction = watchedFraction,
+                        downloadedFraction = downloadedFraction,
+                        onValueChange = {
+                            viewModel.updateSeekPos(it)
+                            viewModel.updateIsSeeking(true)
+                        },
+                        onValueChangeFinished = {
+                            viewModel.updatePlayBackPos(it)
+                            viewModel.updateIsSeeking(false)
+                            viewModel.seekTo(it.toInt(), preciseSeeking)
+                        },
+                        timersInverted = Pair(false, invertDuration),
+                        durationTimerOnCLick = { playerPreferences.invertDuration().set(!invertDuration) },
+                        positionTimerOnClick = {},
+                        chapters = chapters,
+                    )
+                }
+
+                val mediaTitle by viewModel.mediaTitle.collectAsState()
+                val animeTitle by viewModel.animeTitle.collectAsState()
+                val playingEpisode by viewModel.currentEpisode.collectAsState()
+                val playingAnime by viewModel.currentAnime.collectAsState()
+                val tmdbEpisodeTitle by produceState<String?>(
+                    initialValue = null,
+                    animeTitle,
+                    playingEpisode?.episode_number,
+                    playingAnime?.seasonNumber,
+                ) {
+                    val preferences = Injekt.get<TmdbPreferences>()
+                    val key = TmdbClient.key(preferences.apiKey().get())
+                    val number = playingEpisode?.episode_number
+                    value = if (key.isBlank() || number == null || !preferences.enabled().get()) {
+                        null
+                    } else {
+                        TmdbClient.episodeName(key, animeTitle, playingAnime?.seasonNumber?.toInt(), number)
+                    }
+                }
+                val currentVideo by viewModel.currentVideo.collectAsState()
+                // The size of the stream, asked once for the stream that is playing: a server that
+                // will not answer for it leaves the badge off instead of showing a made-up number.
+                val playerContext = LocalContext.current
+                val videoSize by produceState<String?>(initialValue = null, currentVideo?.videoUrl) {
+                    value = null
+                    val video = currentVideo ?: return@produceState
+                    val bytes = VideoSizeResolver.cached(video)
+                        ?: VideoSizeResolver.resolve(viewModel.currentSource.value, video)
+                    value = bytes?.let { android.text.format.Formatter.formatFileSize(playerContext, it) }
+                }
+                AnimatedVisibility(
+                    controlsShown && !areControlsLocked,
+                    enter = if (!reduceMotion) {
+                        slideInHorizontally(playerControlsEnterAnimationSpec()) { -it } +
+                            fadeIn(playerControlsEnterAnimationSpec())
+                    } else {
+                        fadeIn(playerControlsEnterAnimationSpec())
+                    },
+                    exit = if (!reduceMotion) {
+                        slideOutHorizontally(playerControlsExitAnimationSpec()) { -it } +
+                            fadeOut(playerControlsExitAnimationSpec())
+                    } else {
+                        fadeOut(playerControlsExitAnimationSpec())
+                    },
+                    modifier = Modifier.constrainAs(topLeftControls) {
+                        top.linkTo(parent.top, spacing.medium)
+                        start.linkTo(parent.start)
+                        width = Dimension.fillToConstraints
+                        end.linkTo(topRightControls.start)
+                    },
+                ) {
+                    TopLeftPlayerControls(
+                        animeTitle = animeTitle,
+                        mediaTitle = mediaTitle,
+                        tmdbEpisodeTitle = tmdbEpisodeTitle,
+                        // The quality of the stream itself. A downloaded file says only that it is
+                        // downloaded, so its own word is not read as a quality here.
+                        quality = currentVideo?.let { video ->
+                            video.resolution?.let { "${it}p" }
+                                ?: video.videoTitle.takeIf { it.isNotBlank() && it != "download" }
+                        },
+                        size = videoSize,
+                        downloaded = currentVideo?.videoTitle == "download",
+                        onTitleClick = { viewModel.showEpisodeListDialog() },
+                        onRestartClick = { viewModel.seekTo(0) },
+                        onBackClick = onBackPress,
+                    )
+                }
+                // Top right: every button of the player in one block, reading right to left, the
+                // row continuing below when it is full.
+                val autoPlayEnabled by playerPreferences.autoplayEnabled().collectAsState()
+                val skipIntroButton by viewModel.skipIntroText.collectAsState()
+                val customButtonTitle by viewModel.primaryButtonTitle.collectAsState()
+                val playbackSpeed by viewModel.playbackSpeed.collectAsState()
+                val speedBoostActive by viewModel.speedBoostActive.collectAsState()
+                // A video file on this phone has one version and nothing to choose, so the
+                // qualities sheet opened with a single row and no quality in it. The button is only
+                // offered when there is a choice to make.
+                val qualityHosterState by viewModel.hosterState.collectAsState()
+                val playingFromFile = currentVideo?.videoUrl?.let { url ->
+                    url.startsWith("content://") || url.startsWith("file://") || url.startsWith("/")
+                } == true
+                val qualityChoiceAvailable = remember(qualityHosterState, playingFromFile) {
+                    val readyVideos = qualityHosterState.filterIsInstance<HosterState.Ready>()
+                    !playingFromFile ||
+                        qualityHosterState.isEmpty() ||
+                        qualityHosterState.any { it is HosterState.Idle || it is HosterState.Loading } ||
+                        readyVideos.sumOf { it.videoList.size } > 1 ||
+                        readyVideos.count { it.videoList.isNotEmpty() } > 1
+                }
+                val activity = LocalContext.current as PlayerActivity
+                AnimatedVisibility(
+                    controlsShown && !areControlsLocked,
+                    enter = if (!reduceMotion) {
+                        slideInHorizontally(playerControlsEnterAnimationSpec()) { it } +
+                            fadeIn(playerControlsEnterAnimationSpec())
+                    } else {
+                        fadeIn(playerControlsEnterAnimationSpec())
+                    },
+                    exit = if (!reduceMotion) {
+                        slideOutHorizontally(playerControlsExitAnimationSpec()) { it } +
+                            fadeOut(playerControlsExitAnimationSpec())
+                    } else {
+                        fadeOut(playerControlsExitAnimationSpec())
+                    },
+                    modifier = Modifier.constrainAs(topRightControls) {
+                        top.linkTo(parent.top, spacing.medium)
+                        end.linkTo(parent.end)
+                    },
+                ) {
+                    TopRightPlayerControls(
+                        playbackSpeed = playbackSpeed,
+                        autoPlayEnabled = autoPlayEnabled,
+                        onToggleAutoPlay = { viewModel.setAutoPlay(it) },
+                        engineType = engineType,
+                        onSwitchEngine = onSwitchEngine,
+                        subtitleDelaySupported = true,
+                        qualityChoiceAvailable = qualityChoiceAvailable,
+                        isPipAvailable = activity.isPipSupportedAndEnabled,
+                        coverBarEnabled = coverBarEnabled,
+                        // The lock had its own parameter that nobody passed, so the button never lit
+                        // for a locked bar even though the bar itself was locked.
+                        coverBarLocked = coverBarLocked,
+                        speedBoostActive = speedBoostActive,
+                        onLockControls = viewModel::lockControls,
+                        onCycleRotation = { viewModel.cycleScreenRotations() },
+                        onCycleRotationLongClick = { rotationScopeDialogShown = true },
+                        onAspectClick = { viewModel.changeVideoAspect(nextAspect(viewModel.currentAspect())) },
+                        onAspectLongClick = { aspectScopeDialogShown = true },
+                        onSpeedBoostClick = viewModel::toggleSpeedBoost,
+                        onScreenshotClick = viewModel::openScreenshotSheet,
+                        onCoverBarClick = {
+                            playerPreferences.subtitleCoverBarEnabled().set(!coverBarEnabled)
+                        },
+                        onCoverBarLongClick = { coverBarDialogShown = true },
+                        onPlaybackSpeedChange = {
+                            viewModel.setPlaybackSpeed(it)
+                        },
+                        onOpenSheet = viewModel::showSheet,
+                        onOpenPanel = viewModel::showPanel,
+                        onPipClick = {
+                            if (!viewModel.isLoadingEpisode.value) {
+                                activity.enterPictureInPictureMode(activity.createPipParams())
+                            }
+                        },
+                    )
+                }
+                // Beside the seek bar: only what belongs to this episode.
+                AnimatedVisibility(
+                    controlsShown && !areControlsLocked,
+                    enter = if (!reduceMotion) {
+                        slideInVertically(playerControlsEnterAnimationSpec()) { it } +
+                            fadeIn(playerControlsEnterAnimationSpec())
+                    } else {
+                        fadeIn(playerControlsEnterAnimationSpec())
+                    },
+                    exit = if (!reduceMotion) {
+                        slideOutVertically(playerControlsExitAnimationSpec()) { it } +
+                            fadeOut(playerControlsExitAnimationSpec())
+                    } else {
+                        fadeOut(playerControlsExitAnimationSpec())
+                    },
+                    modifier = Modifier.constrainAs(bottomBarControls) {
+                        bottom.linkTo(seekbar.top)
+                        start.linkTo(seekbar.start)
+                        end.linkTo(seekbar.end)
+                    },
+                ) {
+                    BottomBarPlayerControls(
+                        skipIntroButton = skipIntroButton,
+                        // mpv Lua script buttons do not exist on Media3.
+                        customButton = if (viewModel.isMedia3Engine) null else customButton,
+                        customButtonTitle = customButtonTitle,
+                        currentChapter = currentChapter?.toSegment(),
+                        onSkipIntro = viewModel::onSkipIntro,
+                        onSeekBy = { viewModel.seekBy(it) },
+                        onOpenSheet = viewModel::showSheet,
+                    )
+                }
+
+                val thumbnailImage by viewModel.thumbnailImage.collectAsState()
+                ThumbnailPreview(
+                    visible = isSeeking,
+                    image = thumbnailImage,
+                    positionS = seekPosition.toLong(),
+                    durationS = duration.toLong(),
+                    chapters = chapters,
+                    modifier = Modifier.fillMaxWidth().constrainAs(thumbnail) {
+                        bottom.linkTo(seekbar.top, spacing.medium)
+                    },
+                )
+            }
+        }
+
+        val sheetShown by viewModel.sheetShown.collectAsState()
+        val dismissSheet by viewModel.dismissSheet.collectAsState()
+        val subtitles by viewModel.subtitleTracks.collectAsState()
+        val selectedSubtitles by viewModel.selectedSubtitles.collectAsState()
+        val audioTracks by viewModel.audioTracks.collectAsState()
+        val selectedAudio by viewModel.selectedAudio.collectAsState()
+        val isLoadingHosters by viewModel.isLoadingHosters.collectAsState()
+        val hosterState by viewModel.hosterState.collectAsState()
+        val expandedState by viewModel.hosterExpandedList.collectAsState()
+        val selectedHosterVideoIndex by viewModel.selectedHosterVideoIndex.collectAsState()
+        val decoder by viewModel.currentDecoder.collectAsState()
+        val speed by viewModel.playbackSpeed.collectAsState()
+        val subtitleDelayMs by viewModel.subtitleDelayMs.collectAsState()
+        val engineState by viewModel.engineState.collectAsState()
+        val videoSizes by viewModel.videoSizes.collectAsState()
+        val sleepTimerTimeRemaining by viewModel.remainingTime.collectAsState()
+        val showSubtitles by subtitlePreferences.screenshotSubtitles().collectAsState()
+        val currentSource by viewModel.currentSource.collectAsState()
+        val showFailedHosters by playerPreferences.showFailedHosters().collectAsState()
+        val emptyHosters by playerPreferences.showEmptyHosters().collectAsState()
+
+        PlayerSheets(
+            sheetShown = sheetShown,
+            subtitleDelaySupported = true,
+            audioDelaySupported = !viewModel.isMedia3Engine,
+            decoderSupported = !viewModel.isMedia3Engine,
+            pitchCorrectionSupported = viewModel.isMedia3Engine,
+            engineState = engineState,
+            onPitchCorrectionChange = viewModel::setPitchCorrection,
+            onOpenSpeedSheet = { viewModel.showSheet(Sheets.PlaybackSpeed) },
+            subtitles = subtitles.toImmutableList(),
+            selectedSubtitles = selectedSubtitles.toList().toImmutableList(),
+            onAddSubtitle = viewModel::addSubtitle,
+            onSelectSubtitle = viewModel::selectSub,
+            audioTracks = audioTracks.toImmutableList(),
+            selectedAudio = selectedAudio,
+            onAddAudio = viewModel::addAudio,
+            onSelectAudio = viewModel::selectAudio,
+
+            isLoadingHosters = isLoadingHosters,
+
+            hosterState = hosterState,
+            expandedState = expandedState,
+            selectedVideoIndex = selectedHosterVideoIndex,
+            onClickHoster = viewModel::onHosterClicked,
+            onClickVideo = viewModel::onVideoClicked,
+            displayHosters = Pair(showFailedHosters, emptyHosters),
+            videoSizes = videoSizes,
+
+            chapter = currentChapter?.toSegment(),
+            chapters = chapters,
+            onSeekToChapter = {
+                viewModel.selectChapter(it)
+                viewModel.dismissSheet()
+                viewModel.unpause()
+            },
+            decoder = decoder,
+            onUpdateDecoder = viewModel::updateDecoder,
+            speed = speed,
+            onSpeedChange = { viewModel.setPlaybackSpeed(it.toFloat()) },
+            aspectRatio = aspectRatio,
+            onAspectRatioChange = { viewModel.changeVideoAspect(it) },
+            sleepTimerTimeRemaining = sleepTimerTimeRemaining,
+            onStartSleepTimer = viewModel::startTimer,
+            buttons = if (viewModel.isMedia3Engine) {
+                emptyList<CustomButton>().toImmutableList()
+            } else {
+                customButtons.getButtons().toImmutableList()
+            },
+
+            isLocalSource = currentSource?.id == LocalAnimeSource.ID,
+            showSubtitles = showSubtitles,
+            onToggleShowSubtitles = { subtitlePreferences.screenshotSubtitles().set(it) },
+            cachePath = viewModel.cachePath,
+            onSetAsArt = viewModel::setAsArt,
+            onShare = { viewModel.shareImage(it, viewModel.pos.value.toInt()) },
+            onSave = { viewModel.saveImage(it, viewModel.pos.value.toInt()) },
+            takeScreenshot = viewModel::takeScreenshot,
+            onDismissScreenshot = viewModel::closeScreenshotSheet,
+            onOpenPanel = viewModel::showPanel,
+            onDismissRequest = { viewModel.showSheet(Sheets.None) },
+            dismissSheet = dismissSheet,
+        )
+        val panel by viewModel.panelShown.collectAsState()
+        PlayerPanels(
+            panelShown = panel,
+            onDismissRequest = { viewModel.showPanel(Panels.None) },
+            subtitleDelayMs = if (viewModel.isMedia3Engine) subtitleDelayMs else null,
+            onSubtitleDelayChange = viewModel::setSubtitleDelay,
+            onSubtitleScaleChange = viewModel::setSubtitleScale,
+        )
+
+        val activity = LocalContext.current as PlayerActivity
+        val dialog by viewModel.dialogShown.collectAsState()
+        val anime by viewModel.currentAnime.collectAsState()
+        val playlist by viewModel.currentPlaylist.collectAsState()
+
+        PlayerDialogs(
+            dialogShown = dialog,
+            episodeDisplayMode = anime?.displayMode,
+            episodeList = playlist,
+            currentEpisodeIndex = viewModel.getCurrentEpisodeIndex(),
+            dateRelativeTime = viewModel.relativeTime,
+            dateFormat = viewModel.dateFormat,
+            onBookmarkClicked = viewModel::bookmarkEpisode,
+            onFillermarkClicked = viewModel::fillermarkEpisode,
+            onEpisodeClicked = {
+                viewModel.showDialog(Dialogs.None)
+                // Routed through the player, so an episode picked while it casts goes to the TV.
+                // The list hands no episode when there is nothing to open, and that is not an id
+                // to change to.
+                it?.let { episodeId -> viewModel.changeEpisodeTo(episodeId) }
+            },
+            onDismissRequest = { viewModel.showDialog(Dialogs.None) },
+        )
+
+        if (aspectScopeDialogShown) {
+            ChoiceScopeDialog(
+                titleRes = AYMR.strings.player_sheets_aspect_ratio_title,
+                choices = listOf(
+                    VideoAspect.Fit to AYMR.strings.video_fit_screen,
+                    VideoAspect.Stretch to AYMR.strings.video_stretch_screen,
+                    VideoAspect.Crop to AYMR.strings.video_crop_screen,
+                ),
+                onSelect = { aspect, scope ->
+                    viewModel.changeVideoAspect(aspect, scope)
+                    aspectScopeDialogShown = false
+                },
+                onDismissRequest = { aspectScopeDialogShown = false },
+            )
+        }
+        if (rotationScopeDialogShown) {
+            ChoiceScopeDialog(
+                titleRes = MR.strings.rotation_type,
+                choices = listOf(
+                    PlayerOrientation.SensorPortrait to MR.strings.rotation_portrait,
+                    PlayerOrientation.SensorLandscape to MR.strings.rotation_landscape,
+                ),
+                onSelect = { orientation, scope ->
+                    viewModel.changeScreenOrientation(orientation, scope)
+                    rotationScopeDialogShown = false
+                },
+                onDismissRequest = { rotationScopeDialogShown = false },
+            )
+        }
+        // Opened whether the bar is locked or not: the lock's own switch lives in here, so a gate
+        // that shut while locked left no way at all to unlock it again.
+        if (coverBarDialogShown) {
+            SubtitleCoverBarDialog(
+                width = coverBarWidth,
+                height = coverBarHeight,
+                movable = coverBarMovable,
+                locked = coverBarLocked,
+                onMovableChange = { features.subtitleCoverBarMovable().set(it) },
+                onLockedChange = { locked -> if (locked != coverBarLocked) toggleCoverBarLock() },
+                // The drag moves the bar on screen and nothing is written down until the dialog is
+                // closed: writing on every frame put a preference write behind each pixel.
+                onWidthChange = { coverBarWidth = it },
+                onHeightChange = { coverBarHeight = it },
+                onDismissRequest = {
+                    playerPreferences.subtitleCoverBarWidth().set(coverBarWidth)
+                    playerPreferences.subtitleCoverBarHeight().set(coverBarHeight)
+                    coverBarDialogShown = false
+                },
+            )
+        }
+
+        BrightnessOverlay(
+            brightness = currentBrightness,
+        )
+    }
+}
+
+/** The resize mode a single tap on the resize button walks to. */
+private fun nextAspect(current: VideoAspect): VideoAspect = when (current) {
+    VideoAspect.Fit -> VideoAspect.Stretch
+    VideoAspect.Stretch -> VideoAspect.Crop
+    VideoAspect.Crop -> VideoAspect.Fit
+}
+
+fun <T> playerControlsExitAnimationSpec(): FiniteAnimationSpec<T> = tween(
+    durationMillis = 300,
+    easing = FastOutSlowInEasing,
+)
+
+fun <T> playerControlsEnterAnimationSpec(): FiniteAnimationSpec<T> = tween(
+    durationMillis = 100,
+    easing = LinearOutSlowInEasing,
+)
