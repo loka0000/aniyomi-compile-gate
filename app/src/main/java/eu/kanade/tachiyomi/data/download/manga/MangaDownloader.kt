@@ -257,6 +257,25 @@ class MangaDownloader(
     }
 
     /**
+     * Clears what stopped these rows - an error, or a pause he made - and writes them.
+     *
+     * «Download this now» is him asking for this chapter: start() skips both by design, so without
+     * this the row moved to the top of the queue and nothing downloaded. The caller starts the worker.
+     */
+    fun requeue(downloads: List<MangaDownload>) {
+        val moved = downloads.filter {
+            it.status == MangaDownload.State.ERROR ||
+                (it.status == MangaDownload.State.PAUSED && it.pausedByUser)
+        }
+        if (moved.isEmpty()) return
+        moved.forEach {
+            it.status = MangaDownload.State.QUEUE
+            it.pausedByUser = false
+        }
+        store.update(moved)
+    }
+
+    /**
      * Carries on with every row he paused: «resume all» and nothing else.
      *
      * Kept apart from [start] so that a pause is only undone by the action that says so - the

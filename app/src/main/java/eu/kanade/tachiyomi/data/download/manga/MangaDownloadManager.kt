@@ -160,6 +160,9 @@ class MangaDownloadManager(
         val existingDownload = getQueuedDownloadOrNull(chapterId)
         // If not in queue try to start a new download
         val toAdd = existingDownload ?: runBlocking { MangaDownload.fromChapterId(chapterId) } ?: return
+        // «Download this now» clears what stopped the row: start() skips an error and a pause he made
+        // by design, so the row used to jump to the top of the queue and nothing downloaded.
+        downloader.requeue(listOf(toAdd))
         queueState.value.toMutableList().apply {
             existingDownload?.let { remove(it) }
             add(0, toAdd)
