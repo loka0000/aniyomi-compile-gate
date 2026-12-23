@@ -66,9 +66,16 @@ class DelayedAnimeTrackingUpdateJob(private val context: Context, workerParams: 
                         .none { item.lastEpisodeSeen > it.lastEpisodeSeen }
                     if (rowSettled && entriesSettled) {
                         delayedTrackingStore.removeAnimeRow(item.animeId, item.trackerId)
+                    } else {
+                        // One attempt counted against it, and the store gives up on it after a few -
+                        // the same bound the entries have. Without it a row that never resolves was
+                        // read again on every enqueue for ever.
+                        delayedTrackingStore.failAnimeRow(item.animeId, item.trackerId)
                     }
                 } else if (updateByRemoteId(item, trackerManager)) {
                     delayedTrackingStore.removeAnimeRow(item.animeId, item.trackerId)
+                } else {
+                    delayedTrackingStore.failAnimeRow(item.animeId, item.trackerId)
                 }
             }
 

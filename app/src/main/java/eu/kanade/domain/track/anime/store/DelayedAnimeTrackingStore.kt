@@ -26,8 +26,11 @@ class DelayedAnimeTrackingStore(context: Context) {
         val current = decodeShow(key, preferences.getString(key, null))
         if (current != null && lastEpisodeSeen <= current.lastEpisodeSeen) return
         logcat(LogPriority.DEBUG) { "Queuing track item: anime $animeId, tracker $trackerId, episode $lastEpisodeSeen" }
+        // The attempts already spent on this row are kept, for the same reason the entries keep
+        // theirs: writing zero gave a row the service will never take a fresh set of drains for every
+        // new episode, so it was dropped, re-queued and retried for ever.
         preferences.edit {
-            putString(key, encodeShow(lastEpisodeSeen, remoteId))
+            putString(key, encodeShow(lastEpisodeSeen, remoteId, current?.attempts ?: 0))
         }
     }
 
@@ -35,6 +38,31 @@ class DelayedAnimeTrackingStore(context: Context) {
         preferences.edit {
             remove(rowKey(animeId, trackerId))
         }
+    }
+
+    /**
+     * Counts one drain that left a row where it was, and gives up on it once it has been tried
+     * [ATTEMPT_LIMIT] times - the same bound the entries have. Without it a row whose remote id no
+     * longer resolves, or a service that keeps refusing it, was read again on every enqueue for ever.
+     *
+     * @return true when the item was dropped.
+     */
+    fun failAnimeRow(animeId: Long, trackerId: Long): Boolean {
+        val key = rowKey(animeId, trackerId)
+        val current = decodeShow(key, preferences.getString(key, null)) ?: return true
+        val attempts = current.attempts + 1
+        if (attempts >= ATTEMPT_LIMIT) {
+            logcat(LogPriority.WARN) {
+                "Dropping queued track item after $attempts attempts: anime $animeId, " +
+                    "tracker $trackerId, last episode seen ${current.lastEpisodeSeen}"
+            }
+            removeAnimeRow(animeId, trackerId)
+            return true
+        }
+        preferences.edit {
+            putString(key, encodeShow(current.lastEpisodeSeen, current.remoteId, attempts))
+        }
+        return false
     }
 
     fun getAnimeItems(): List<DelayedAnimeTrackingItem> {
@@ -66,7 +94,7 @@ class DelayedAnimeTrackingStore(context: Context) {
 
     /**
      * Counts one drain that left the entry where it was. A number that keeps failing is given up on
-     * once it has been tried [EXTRA_ATTEMPT_LIMIT] times, so one the service will never take costs
+     * once it has been tried [ATTEMPT_LIMIT] times, so one the service will never take costs
      * nothing after that; a transient failure still replays across app launches before then.
      *
      * @return true when the item was dropped.
@@ -74,7 +102,7 @@ class DelayedAnimeTrackingStore(context: Context) {
     fun failAnimeExtra(animeId: Long): Boolean {
         val current = getExtraAnimeItem(animeId) ?: return true
         val attempts = current.attempts + 1
-        if (attempts >= EXTRA_ATTEMPT_LIMIT) {
+        if (attempts >= ATTEMPT_LIMIT) {
             logcat(LogPriority.WARN) {
                 "Dropping queued track entry after $attempts attempts: anime $animeId, " +
                     "last episode seen ${current.lastEpisodeSeen}"
@@ -119,11 +147,13 @@ class DelayedAnimeTrackingStore(context: Context) {
         val trackerId: Long,
         val remoteId: Long,
         val lastEpisodeSeen: Double,
+        val attempts: Int = 0,
     )
 
     private fun rowKey(animeId: Long, trackerId: Long): String = "$ROW_KEY_PREFIX$animeId:$trackerId"
 
-    private fun encodeShow(lastEpisodeSeen: Double, remoteId: Long): String = "$lastEpisodeSeen|$remoteId"
+    private fun encodeShow(lastEpisodeSeen: Double, remoteId: Long, attempts: Int): String =
+        "$lastEpisodeSeen|$remoteId|$attempts"
 
     private fun decodeShow(key: String, value: Any?): DelayedAnimeTrackingItem? {
         val ids = key.removePrefix(ROW_KEY_PREFIX).split(':')
@@ -136,6 +166,8 @@ class DelayedAnimeTrackingStore(context: Context) {
             trackerId = trackerId,
             remoteId = parts.getOrNull(1)?.toLongOrNull() ?: 0L,
             lastEpisodeSeen = lastEpisodeSeen,
+            // A line queued before the attempts were kept has none, which is zero spent.
+            attempts = parts.getOrNull(2)?.toIntOrNull() ?: 0,
         )
     }
 
@@ -147,8 +179,8 @@ class DelayedAnimeTrackingStore(context: Context) {
     )
 
     companion object {
-        /** How many drains may leave a queued entry where it was before it is given up on. */
-        private const val EXTRA_ATTEMPT_LIMIT = 3
+        /** How many drains may leave a queued item where it was before it is given up on. */
+        private const val ATTEMPT_LIMIT = 3
 
         /** Rows queued by show and service carry this; a plain number is a row queued before. */
         private const val ROW_KEY_PREFIX = "r:"
