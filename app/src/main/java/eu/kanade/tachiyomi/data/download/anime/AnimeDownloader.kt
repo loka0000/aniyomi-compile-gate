@@ -200,6 +200,15 @@ class AnimeDownloader(
                 clearedDuringRestore = false
             } else {
                 addAllToQueue(restored)
+                // Read again after the add: a clear that landed between the read above and this add is
+                // honoured here, by taking the rows straight back out - the queue in memory and the file,
+                // the same way clearQueue empties them. A clear that begins after this read is an ordinary
+                // clear and works as it always does.
+                if (clearedDuringRestore) {
+                    clearedDuringRestore = false
+                    internalClearQueue(emptyList())
+                    store.clear()
+                }
             }
             _restoring.value = false
             // The manga queue learned this the hard way: a queue that survives a restart and then does
