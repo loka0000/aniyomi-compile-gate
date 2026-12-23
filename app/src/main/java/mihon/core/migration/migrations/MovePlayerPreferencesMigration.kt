@@ -37,10 +37,16 @@ class MovePlayerPreferencesMigration : Migration {
                 val trackingQueuePref =
                     context.getSharedPreferences("tracking_queue", Context.MODE_PRIVATE)
                 trackingQueuePref.all.forEach {
-                    val (_, lastChapterRead) = it.value.toString().split(":")
+                    // The old value was "<something>:<chapter>", and the queue now also holds keys
+                    // and values this reader cannot take - an anime entry's "r:..." key or a
+                    // "<episode>|<remoteId>" value. A migration that throws is worse than one that
+                    // does nothing, so anything that does not read cleanly is left where it is.
+                    val parts = it.value.toString().split(":")
+                    val lastChapterRead = parts.getOrNull(1)?.toFloatOrNull() ?: return@forEach
+                    if (it.key.toLongOrNull() == null) return@forEach
                     trackingQueuePref.edit {
                         remove(it.key)
-                        putFloat(it.key, lastChapterRead.toFloat())
+                        putFloat(it.key, lastChapterRead)
                     }
                 }
             }
