@@ -212,6 +212,14 @@ class MangaScreen(
                 ConfirmDeleteDownloadsDialog(
                     onDismissRequest = onDismissRequest,
                     onConfirm = { screenModel.confirmDeleteDownloads(dialog) },
+                    // Only when this is a mark-read: without it the page offered Cancel, which marks
+                    // nothing, or OK, which marks and deletes - keeping the files meant not marking
+                    // at all. The anime page has carried the same answer.
+                    onKeepFiles = if (dialog.markRead.isNotEmpty()) {
+                        { screenModel.keepDownloadsAndMarkRead(dialog) }
+                    } else {
+                        null
+                    },
                     message = message,
                 )
             }

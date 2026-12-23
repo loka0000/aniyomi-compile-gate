@@ -772,7 +772,12 @@ class MangaScreenModel(
      * @param chapters the list of selected chapters.
      * @param read whether to mark chapters as read or unread.
      */
-    fun markChaptersRead(chapters: List<Chapter>, read: Boolean, confirmed: Boolean = false) {
+    fun markChaptersRead(
+        chapters: List<Chapter>,
+        read: Boolean,
+        confirmed: Boolean = false,
+        deleteDownloads: Boolean = true,
+    ) {
         toggleAllSelection(false)
         if (chapters.isEmpty()) return
         if (read && !confirmed) {
@@ -793,18 +798,23 @@ class MangaScreenModel(
                     }
                     return@launchIO
                 }
-                markReadNow(chapters, read)
+                markReadNow(chapters, read, deleteDownloads)
             }
             return
         }
-        screenModelScope.launchIO { markReadNow(chapters, read) }
+        screenModelScope.launchIO { markReadNow(chapters, read, deleteDownloads) }
     }
 
     /** Marks them read and runs the tracker step, once the confirmation (if any) is behind us. */
-    private suspend fun markReadNow(chapters: List<Chapter>, read: Boolean) {
+    private suspend fun markReadNow(
+        chapters: List<Chapter>,
+        read: Boolean,
+        deleteDownloads: Boolean = true,
+    ) {
         setReadStatus.await(
             read = read,
             chapters = chapters.toTypedArray(),
+            deleteDownloads = deleteDownloads,
         )
 
         if (!read || successState?.hasLoggedInTrackers == false || autoTrackState == AutoTrackState.NEVER) {
@@ -922,6 +932,12 @@ class MangaScreenModel(
         // The same flag the deletion is given: a read deletion is the one the bookmark rule and the
         // excluded category filter, and the count has to be filtered by it too.
         return downloadManager.chaptersThatWouldBeDeleted(candidates, manga, onRead = thenMarkRead)
+    }
+
+    /** The other half of the confirmation: read, with the files left where they are. */
+    fun keepDownloadsAndMarkRead(dialog: Dialog.ConfirmDeleteDownloads) {
+        dismissDialog()
+        markChaptersRead(dialog.markRead, read = true, confirmed = true, deleteDownloads = false)
     }
 
     /** Runs the deletion the confirmation was asked for. */
