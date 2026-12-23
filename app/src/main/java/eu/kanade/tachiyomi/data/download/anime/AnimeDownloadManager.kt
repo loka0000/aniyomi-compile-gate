@@ -671,7 +671,11 @@ class AnimeDownloadManager(
                 episodes
             }
 
-        return if (!downloadPreferences.removeBookmarkedChapters().get()) {
+        // The bookmark rule is a read's rule too: it protects a file from the deletion that marking
+        // watched carries with it. Applied to an explicit delete as well, it vetoed the request
+        // itself - with the setting off, deleting a bookmarked episode did nothing at all: the count
+        // came back empty, no confirmation was shown, and the file stayed with nothing said.
+        return if (onRead && !downloadPreferences.removeBookmarkedChapters().get()) {
             filteredCategoryAnime.filterNot { it.bookmark }
         } else {
             filteredCategoryAnime
