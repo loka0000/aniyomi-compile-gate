@@ -56,12 +56,7 @@ class MangaDownloadQueueScreenModel(
                     (item as MangaDownloadItem).download
                 }
             }
-            // The queue is the truth about what is in it, not the adapter: a row removed mid-drag (the
-            // drain removes a finished one) is still in the adapter's list, and handing it back as the
-            // new queue put it back as QUEUE and rewrote its key - so the next launch downloaded a
-            // chapter that had already finished.
-            val queued = downloadManager.queueState.value.mapTo(mutableSetOf()) { it.chapter.id }
-            reorder(downloads.filter { it.chapter.id in queued })
+            reorder(queuedOnly(downloads))
         }
 
         /**
@@ -89,7 +84,7 @@ class MangaDownloadQueueScreenModel(
                             }
                             newDownloads.addAll(headerItem.subItems.map { it.download })
                         }
-                        reorder(newDownloads)
+                        reorder(queuedOnly(newDownloads))
                     }
                     R.id.move_to_top_series, R.id.move_to_bottom_series -> {
                         val (selectedSeries, otherSeries) = adapter?.currentItems
@@ -98,9 +93,9 @@ class MangaDownloadQueueScreenModel(
                             ?.partition { item.download.manga.id == it.manga.id }
                             ?: Pair(emptyList(), emptyList())
                         if (menuItem.itemId == R.id.move_to_top_series) {
-                            reorder(selectedSeries + otherSeries)
+                            reorder(queuedOnly(selectedSeries + otherSeries))
                         } else {
-                            reorder(otherSeries + selectedSeries)
+                            reorder(queuedOnly(otherSeries + selectedSeries))
                         }
                     }
                     R.id.cancel_download -> {
@@ -190,7 +185,20 @@ class MangaDownloadQueueScreenModel(
             }
             newDownloads.addAll(headerItem.subItems.map { it.download })
         }
-        reorder(newDownloads)
+        reorder(queuedOnly(newDownloads))
+    }
+
+    /**
+     * The rows of a reorder that are really in the queue.
+     *
+     * Every reorder builds its list from the adapter, and a row removed mid-way - a chapter that
+     * finished while the page was open - is still in the adapter. Handing it back as the new queue put
+     * it back as QUEUE and rewrote its key, so the next launch downloaded a chapter that had already
+     * finished. The queue is the truth about what is in it, not the adapter.
+     */
+    private fun queuedOnly(downloads: List<MangaDownload>): List<MangaDownload> {
+        val queued = downloadManager.queueState.value.mapTo(mutableSetOf()) { it.chapter.id }
+        return downloads.filter { it.chapter.id in queued }
     }
 
     /**
