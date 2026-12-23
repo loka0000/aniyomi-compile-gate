@@ -10,6 +10,9 @@ import eu.kanade.core.preference.asState
 import eu.kanade.core.util.addOrRemove
 import eu.kanade.core.util.insertSeparators
 import eu.kanade.domain.items.episode.interactor.SetSeenStatus
+import eu.kanade.domain.track.anime.interactor.TrackEpisode
+import eu.kanade.domain.track.model.AutoTrackState
+import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.presentation.entries.anime.components.EpisodeDownloadAction
 import eu.kanade.presentation.updates.anime.AnimeUpdatesUiModel
 import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadCache
@@ -66,6 +69,8 @@ class AnimeUpdatesScreenModel(
     private val getAnime: GetAnime = Injekt.get(),
     private val getEpisode: GetEpisode = Injekt.get(),
     private val libraryPreferences: LibraryPreferences = Injekt.get(),
+    private val trackEpisode: TrackEpisode = Injekt.get(),
+    private val trackPreferences: TrackPreferences = Injekt.get(),
     val snackbarHostState: SnackbarHostState = SnackbarHostState(),
 ) : StateScreenModel<AnimeUpdatesScreenModel.State>(State()) {
 
@@ -381,6 +386,15 @@ class AnimeUpdatesScreenModel(
             episodes = episodes.toTypedArray(),
             deleteDownloads = deleteDownloads,
         )
+        // Marking episodes watched from this screen used to touch no tracker at all, so the list
+        // stood still while the series page moved it. On ALWAYS it runs the same update the series
+        // page runs; the ASK case is not offered here.
+        if (seen && trackPreferences.autoUpdateTrackOnMarkRead().get() == AutoTrackState.ALWAYS) {
+            val context = Injekt.get<Application>()
+            episodes.groupBy { it.animeId }.forEach { (animeId, ofAnime) ->
+                trackEpisode.await(context, animeId, ofAnime.maxOf { it.episodeNumber })
+            }
+        }
     }
 
     /** Marks them watched after the confirmation. */

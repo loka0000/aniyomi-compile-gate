@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.library.anime
 
+import android.app.Application
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -17,6 +18,9 @@ import eu.kanade.core.util.fastPartition
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.entries.anime.interactor.UpdateAnime
 import eu.kanade.domain.items.episode.interactor.SetSeenStatus
+import eu.kanade.domain.track.anime.interactor.TrackEpisode
+import eu.kanade.domain.track.model.AutoTrackState
+import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.presentation.components.SEARCH_DEBOUNCE_MILLIS
 import eu.kanade.presentation.entries.DownloadAction
 import eu.kanade.presentation.library.components.LibraryToolbarTitle
@@ -102,6 +106,8 @@ class AnimeLibraryScreenModel(
     private val downloadCache: AnimeDownloadCache = Injekt.get(),
     private val downloadPreferences: DownloadPreferences = Injekt.get(),
     private val trackerManager: TrackerManager = Injekt.get(),
+    private val trackEpisode: TrackEpisode = Injekt.get(),
+    private val trackPreferences: TrackPreferences = Injekt.get(),
 ) : StateScreenModel<AnimeLibraryScreenModel.State>(State()) {
 
     var activeCategoryIndex: Int by libraryPreferences.lastUsedAnimeCategory().asState(
@@ -564,6 +570,18 @@ class AnimeLibraryScreenModel(
                 seen = seen,
                 deleteDownloads = deleteDownloads,
             )
+        }
+        // Marking a series watched from here used to touch no tracker at all: the series page moved
+        // MAL or AniList and this screen said nothing, so twenty episodes went by and his list stood
+        // still. On ALWAYS it runs the same update the series page runs; the ASK case is not offered
+        // on this screen, which has no prompt of its own.
+        if (seen && trackPreferences.autoUpdateTrackOnMarkRead().get() == AutoTrackState.ALWAYS) {
+            val context = Injekt.get<Application>()
+            animes.forEach { anime ->
+                val last = getEpisodesByAnimeId.await(anime.id).maxOfOrNull { it.episodeNumber }
+                    ?: return@forEach
+                trackEpisode.await(context, anime.id, last)
+            }
         }
     }
 
