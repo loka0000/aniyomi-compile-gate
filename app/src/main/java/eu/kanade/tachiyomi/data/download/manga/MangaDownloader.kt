@@ -229,13 +229,14 @@ class MangaDownloader(
      */
     fun pause() {
         cancelDownloaderJob()
-        val paused = queueState.value
+        // Back to QUEUE, not to a pause of his: this is what cancelling one row, removing one and
+        // reordering all do on their way past, and marking those rows as his pause left the rest of
+        // the queue stopped behind them - written down as if he had asked for it. His own pause is
+        // [stop] with no reason, which is what the pause button calls.
+        val requeued = queueState.value
             .filter { it.status == MangaDownload.State.DOWNLOADING }
-            .onEach {
-                it.status = MangaDownload.State.PAUSED
-                it.pausedByUser = true
-            }
-        if (paused.isNotEmpty()) store.update(paused)
+            .onEach { it.status = MangaDownload.State.QUEUE }
+        if (requeued.isNotEmpty()) store.update(requeued)
         isPaused = true
     }
 
@@ -761,7 +762,15 @@ class MangaDownloader(
     private fun addAllToQueue(downloads: List<MangaDownload>) {
         _queueState.update {
             downloads.forEach { download ->
-                download.status = MangaDownload.State.QUEUE
+                // A download restored as paused stays paused, and one the downloader gave up on
+                // stays given up on: this line runs on restore and on every reorder, and setting an
+                // ERROR row back to QUEUE rewrote failed=false and retried it on the next start -
+                // which is what made everything the store now keeps pointless.
+                if (download.status != MangaDownload.State.PAUSED &&
+                    download.status != MangaDownload.State.ERROR
+                ) {
+                    download.status = MangaDownload.State.QUEUE
+                }
             }
             store.addAll(downloads)
             it + downloads
