@@ -65,9 +65,8 @@ class MangaDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
         while (!isStopped) {
             // The charger and the night window are asked of both queues: a download scheduled for either
             // waits here instead of giving up, and starts by itself when the condition comes.
-            // Only wait when there is something to run: with nothing queued the worker used to sit here
-            // with an undismissable card and no control, while the page said «no downloads».
-            if (!scheduleMet() && downloadManager.hasResumableDownloads) {
+            if (!scheduleMet()) {
+                setForegroundSafely()
                 while (!isStopped && !scheduleMet()) {
                     delay(DownloadSchedule.RECHECK_MS)
                 }
@@ -138,16 +137,6 @@ class MangaDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
             return Result.success()
         }
         return Result.success()
-    }
-
-    /**
-     * The worker was stopped by the system, not by us: the downloader must go with it, or it keeps
-     * downloading with no gate watch and no foreground service - and nothing can restart the worker
-     * while it is running.
-     */
-    override fun onStopped() {
-        downloadManager.downloaderStop()
-        super.onStopped()
     }
 
     /** Set the first time the schedule holds the queue, so the warning is posted once. */
