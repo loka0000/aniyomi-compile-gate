@@ -3468,10 +3468,14 @@ class PlayerViewModel @JvmOverloads constructor(
         // the main thread or the capture times out after freezing the UI.
         viewModelScope.launchNonCancellable {
             try {
+                // The picture is taken once. The saver reads the stream twice - once to find the
+                // type, once to copy it - and on Media3 every read is a PixelCopy of up to three
+                // seconds, so each save captured the screenshot twice.
+                val bytes = withIOContext { imageStream().use { it.readBytes() } }
                 val uri = withIOContext {
                     imageSaver.save(
                         image = Image.Page(
-                            inputStream = imageStream,
+                            inputStream = { bytes.inputStream() },
                             name = filename,
                             location = Location.Pictures(relativePath),
                         ),
@@ -3508,9 +3512,11 @@ class PlayerViewModel @JvmOverloads constructor(
             // capture throws from inside it, where a try around the launch could not catch it.
             try {
                 destDir.deleteRecursively()
+                // Once, for the same reason as in saveImage: the saver reads it twice.
+                val bytes = imageStream().use { it.readBytes() }
                 val uri = imageSaver.save(
                     image = Image.Page(
-                        inputStream = imageStream,
+                        inputStream = { bytes.inputStream() },
                         name = filename,
                         location = Location.Cache,
                     ),
