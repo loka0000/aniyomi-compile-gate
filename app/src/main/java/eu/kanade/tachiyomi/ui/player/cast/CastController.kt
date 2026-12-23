@@ -1641,6 +1641,12 @@ object CastController : SessionManagerListener<CastSession> {
      */
     private suspend fun restorePrevious(session: DlnaSession, previous: PreviousCast?) {
         val before = previous
+        // The only path that awaits twice: the set is put back and then polled. If the cast was ended
+        // while that was happening, nothing here is written - no item, no record, no poll, and no
+        // second endDlna - and the closed session is left alone. Writing it put the bar, the record
+        // and the card back for a cast he ended, and streamUrl on a closed session builds a new relay,
+        // so the TV was handed a working URL for the episode he had just ended and played it again.
+        if (dlnaSession !== session) return
         val restored = before != null &&
             withContext(Dispatchers.IO) {
                 runCatching {

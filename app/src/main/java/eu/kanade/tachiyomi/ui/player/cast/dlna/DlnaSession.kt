@@ -129,6 +129,10 @@ class DlnaSession(
 
     /** Hands [video] to the TV and starts it. False when the set refused the stream. */
     suspend fun start(video: Video, title: String, startMs: Long, episodeId: Long): Boolean {
+        // A closed session is not a set any more: its relay is null, so streamUrl would build a new
+        // one, and the TV would be handed a URL from a server nobody owns and nobody stops. The copy
+        // launcher already honours this; the hand-over paths did not.
+        if (closed) return false
         lastFailure = null
         lastFailureIsLocal = false
         // A level taken off the set's own volume belongs to the cast that took it. The next episode
