@@ -2770,8 +2770,16 @@ class PlayerViewModel @JvmOverloads constructor(
     /** Puts a subtitle file on whichever engine is playing, and tells a cast about it. */
     private fun addSubtitleFile(file: File, label: String, source: String) {
         SubtitleSources.note(label, source)
+        val uri = Uri.fromFile(file).toString()
+        // Recorded like a file he picked: the cast reads its path from here, and an engine switch
+        // puts it back. It was only handed to the engine, so both looked for it and found nothing -
+        // a cast of an episode carrying the Arabic sidecar sent an embedded index that cannot exist,
+        // and switching engines mid-episode dropped the subtitle for good.
+        if (addedTracks.none { !it.isAudio && it.label == label }) {
+            addedTracks.add(AddedTrack(uri, label, SubtitleMime.of(file.name), isAudio = false))
+        }
         media3Engine()?.addExternalSubtitle(
-            uri = Uri.fromFile(file).toString(),
+            uri = uri,
             label = label,
             mimeType = SubtitleMime.of(file.name),
         )
