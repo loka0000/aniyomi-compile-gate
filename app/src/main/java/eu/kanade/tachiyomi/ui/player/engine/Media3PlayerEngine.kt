@@ -575,6 +575,10 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
                     it.copy(isReady = false, isBuffering = false, errorMessage = message)
                 }
                 appContext.toast(AYMR.strings.stream_will_not_open)
+                // The subtitles that were waiting for an item were waiting for THIS one: left in
+                // place they would be attached to the next item that opens, which is not the episode
+                // they were found for.
+                pendingSubtitles.clear()
                 return@onPlayerThread
             }
 
