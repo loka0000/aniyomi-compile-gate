@@ -89,9 +89,6 @@ class MangaDownloadManager(
      * Tells the downloader to begin downloads.
      */
     fun startDownloads() {
-        // His own start is the one action that lifts a pause he made; everything else that starts
-        // the downloader - a new chapter, the library update - leaves those rows alone.
-        downloader.resumeAll()
         if (downloader.isRunning) return
 
         if (MangaDownloadJob.isRunning(context)) {
@@ -99,6 +96,19 @@ class MangaDownloadManager(
         } else {
             MangaDownloadJob.start(context)
         }
+    }
+
+    /**
+     * «Resume all»: the queue page's own button, and the only thing that carries a paused row on.
+     *
+     * Everything else that starts the downloader leaves the rows he paused alone, so a drag, a
+     * cancel, a new chapter or the library update cannot silently resume one.
+     */
+    fun resumeAllDownloads() {
+        // Rows first, worker second: leaving the worker out left the rows queued under a stopped
+        // worker, so the page still offered «Continue» and pressing it again did nothing.
+        downloader.resumeAll()
+        startDownloads()
     }
 
     /**

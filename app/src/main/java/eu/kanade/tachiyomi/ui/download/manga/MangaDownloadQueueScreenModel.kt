@@ -146,7 +146,9 @@ class MangaDownloadQueueScreenModel(
     fun getDownloadProgressFlow() = downloadManager.progressFlow()
 
     fun startDownloads() {
-        downloadManager.startDownloads()
+        // The queue page's own start is the one action that lifts a pause he made; everything else
+        // that starts the downloader leaves those rows alone.
+        downloadManager.resumeAllDownloads()
     }
 
     fun pauseDownloads() {
