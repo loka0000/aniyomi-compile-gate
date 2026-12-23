@@ -1083,7 +1083,14 @@ class PlayerViewModel @JvmOverloads constructor(
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
-            val found = ChapterReader.readChapters(activity, video.videoUrl, emptyMap())
+            // The item's own headers: a container that only answers with its Referer or its cookie
+            // gave no chapters at all here, and on Media3 this is the only chapter source when the
+            // extension sends no timestamps.
+            val headers = video.headers ?: (currentSource.value as? AnimeHttpSource)?.headers
+            val headerMap = headers?.toMultimap()
+                ?.mapValues { it.value.firstOrNull() ?: "" }
+                .orEmpty()
+            val found = ChapterReader.readChapters(activity, video.videoUrl, headerMap)
             val fromContainer = found.map { chapter ->
                 IndexedSegment(
                     name = chapter.title,
