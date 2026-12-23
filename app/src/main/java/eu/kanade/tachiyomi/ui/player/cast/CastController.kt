@@ -616,12 +616,15 @@ object CastController : SessionManagerListener<CastSession> {
             // set, wrote them into the new episode (watched tick included, since lastProgressSavedAt
             // had just been zeroed) and could reach advance() at an episode end. sendToConnected's
             // DLNA branch already starts first and remembers after.
+            // The remember belongs on the set's answer, not in a finally: sendToDlna already puts
+            // the previous episode back when the set refuses the new one, and remembering after
+            // that pointed item at the refused episode, cleared the advanced id the restore had just
+            // put back and zeroed the position, duration and playing state the restore had just
+            // written - so the bar named an episode the TV never took and the restarted poll wrote
+            // the old episode's numbers into it. sendToConnected and connectDlna remember only on
+            // success too.
             scope.launch {
-                try {
-                    sendToDlna(dlna, newItem, previous)
-                } finally {
-                    rememberCast(newItem, castQueue, fromPlayer)
-                }
+                sendToDlna(dlna, newItem, castQueue, fromPlayer, previous)
             }
             return true
         }
@@ -1536,8 +1539,10 @@ object CastController : SessionManagerListener<CastSession> {
     private suspend fun sendToDlna(
         session: DlnaSession,
         newItem: CastItem,
+        castQueue: CastQueue?,
+        fromPlayer: Boolean,
         previous: PreviousCast?,
-    ) {
+    ): Boolean {
         CastStatusHolder.connecting.value = session.deviceName
         val started = withContext(Dispatchers.IO) {
             runCatching {
@@ -1546,8 +1551,14 @@ object CastController : SessionManagerListener<CastSession> {
         }
         CastStatusHolder.connecting.value = null
         if (started) {
+            // The record moves before the poll starts, not after. startDlnaPolling runs on
+            // Main.immediate and reads item on its first pass, so with the remember after it the
+            // loop read the previous episode and wrote the new episode's position and length into
+            // it, plus a history line. connectDlna and sendToConnected already remember before they
+            // poll.
+            rememberCast(newItem, castQueue, fromPlayer)
             startDlnaPolling()
-            return
+            return true
         }
         // The set took nothing, and it stopped what it was playing on its way here. The bar used to
         // be blanked and the refusal never said, so the episode was left recorded as if it had
@@ -1560,6 +1571,7 @@ object CastController : SessionManagerListener<CastSession> {
         // report and the press looked like it did nothing at all. Only the player's own path used
         // to be allowed to say it.
         showRefusal(refusal)
+        return false
     }
 
     /**
