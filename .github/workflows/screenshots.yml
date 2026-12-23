@@ -25,9 +25,18 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # Same two environment steps every other workflow in this tree needs: the wrapper's
+      # executable bit does not survive the export, and FlexibleAdapter is built from source
+      # into mavenLocal because the published artifact is not resolvable.
+      - name: Ensure the wrapper is executable
+        run: chmod +x gradlew
+
+      - name: Build FlexibleAdapter from source
+        run: bash .github/scripts/build-flexible-adapter.sh
+
       - name: Render the six states
         run: >
-          ./gradlew :app:testDebugUnitTest
+          ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:testDebugUnitTest
           --tests "eu.kanade.presentation.track.anime.AnimeLinkAllScreenshotTest"
           -Proborazzi.test.record=true
 
