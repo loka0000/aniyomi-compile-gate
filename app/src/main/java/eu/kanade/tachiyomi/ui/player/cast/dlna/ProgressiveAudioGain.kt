@@ -59,6 +59,21 @@ import kotlin.math.abs
 /** How long a codec is given to answer, in microseconds. */
 private const val CODEC_TIMEOUT_US = 10_000L
 
+/**
+ * The floor under a copy's deadline: a quarter of the file's own length is added to it.
+ *
+ * Both copy loops in this file end only when the encoder says it is finished, and it can only say
+ * that once the decoder's end-of-stream has reached it. A codec that flushes without that flag left
+ * them spinning with two codecs open and the wake lock held, the bar stuck on «preparing», and the
+ * only way out was to cancel the cast. A quarter of the length plus two minutes is far more than a
+ * decode and an encode of the same file take, and it still ends.
+ */
+private const val COPY_BASE_TIMEOUT_MS = 120_000L
+
+/** When a copy of [durationUs] must be finished by, on the wall clock. */
+private fun copyDeadline(durationUs: Long): Long =
+    System.currentTimeMillis() + COPY_BASE_TIMEOUT_MS + durationUs / 4_000L
+
 /** How many blocks are pulled before the muxer is started, while the encoder names its format. */
 private const val MAX_START_STEPS = 2_000
 
@@ -553,6 +568,15 @@ object ProgressiveAudioGain {
         private var decoderEnded = false
         private var eosQueued = false
         private val info = MediaCodec.BufferInfo()
+
+        /**
+         * The encoder's own description, kept apart from [info].
+         *
+         * Draining the encoder runs from inside the decoder's own handling, so with one object the
+         * encoder's flags were read where the decoder's end-of-stream was meant to be: it was
+         * missed, the encoder was never told the sound ended, and the copy never finished.
+         */
+        private val encInfo = MediaCodec.BufferInfo()
         private var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
         private val converted = ByteBuffer.allocateDirect(AUDIO_BUFFER)
 
@@ -704,7 +728,7 @@ object ProgressiveAudioGain {
 
         private fun drainEncoder(encode: MediaCodec) {
             while (true) {
-                val index = encode.dequeueOutputBuffer(info, 0L)
+                val index = encode.dequeueOutputBuffer(encInfo, 0L)
                 if (index == MediaCodec.INFO_TRY_AGAIN_LATER) return
                 if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     outputFormat = encode.outputFormat
@@ -713,22 +737,22 @@ object ProgressiveAudioGain {
                 if (index < 0) continue
                 val buffer = encode.getOutputBuffer(index)
                 if (buffer != null &&
-                    info.size > 0 &&
-                    info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0
+                    encInfo.size > 0 &&
+                    encInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0
                 ) {
-                    val data = ByteArray(info.size)
-                    buffer.position(info.offset)
-                    buffer.limit(info.offset + info.size)
+                    val data = ByteArray(encInfo.size)
+                    buffer.position(encInfo.offset)
+                    buffer.limit(encInfo.offset + encInfo.size)
                     buffer.get(data)
                     pending.addLast(
                         Sample(
                             data,
-                            info.presentationTimeUs,
-                            info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME,
+                            encInfo.presentationTimeUs,
+                            encInfo.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME,
                         ),
                     )
                 }
-                val end = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                val end = encInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                 encode.releaseOutputBuffer(index, false)
                 if (end) {
                     outputDone = true
@@ -829,8 +853,16 @@ object ProgressiveAudioGain {
             reader.advance()
             var lastDone = 0
             var lastMoveAt = System.currentTimeMillis()
+            // A codec that never says it is finished cannot hold the copy, and the cast with it.
+            val deadline = copyDeadline(durationUs)
             while (true) {
                 if (!alive()) return false
+                if (System.currentTimeMillis() > deadline) {
+                    logcat(LogPriority.WARN) {
+                        "cast gain: the one-pass copy gave up at $lastDone% after its deadline"
+                    }
+                    return false
+                }
                 val videoTime = if (reader.done) Long.MAX_VALUE else reader.time
                 val soundTime = sound.peekTime() ?: Long.MAX_VALUE
                 if (videoTime == Long.MAX_VALUE && soundTime == Long.MAX_VALUE) {
@@ -1036,6 +1068,11 @@ object ProgressiveAudioGain {
             muxer = out
             val gain = DlnaAudioGain.gainFactor()
             val info = MediaCodec.BufferInfo()
+            // The encoder's own description: draining it runs from inside the decoder's handling
+            // below, and with one object the encoder overwrote the flags the decoder's
+            // end-of-stream was read from - so it was lost, the encoder was never told the sound
+            // ended, and this loop spun with two codecs open and the wake lock held.
+            val encInfo = MediaCodec.BufferInfo()
             var audioTrackOut = -1
             var muxerStarted = false
             var inputDone = false
@@ -1058,7 +1095,7 @@ object ProgressiveAudioGain {
              */
             fun drainEncoder() {
                 while (true) {
-                    val encIndex = encode.dequeueOutputBuffer(info, 0L)
+                    val encIndex = encode.dequeueOutputBuffer(encInfo, 0L)
                     if (encIndex == MediaCodec.INFO_TRY_AGAIN_LATER) break
                     if (encIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         audioTrackOut = out.addTrack(encode.outputFormat)
@@ -1068,12 +1105,12 @@ object ProgressiveAudioGain {
                     }
                     if (encIndex < 0) continue
                     val encoded = encode.getOutputBuffer(encIndex)
-                    if (encoded != null && info.size > 0 && muxerStarted) {
-                        encoded.position(info.offset)
-                        encoded.limit(info.offset + info.size)
-                        out.writeSampleData(audioTrackOut, encoded, info)
+                    if (encoded != null && encInfo.size > 0 && muxerStarted) {
+                        encoded.position(encInfo.offset)
+                        encoded.limit(encInfo.offset + encInfo.size)
+                        out.writeSampleData(audioTrackOut, encoded, encInfo)
                         if (duration > 0L) {
-                            val done = ((info.presentationTimeUs * 100) / duration).toInt().coerceIn(0, 100)
+                            val done = ((encInfo.presentationTimeUs * 100) / duration).toInt().coerceIn(0, 100)
                             if (done != lastProgress) {
                                 lastProgress = done
                                 onProgress(done)
@@ -1081,12 +1118,20 @@ object ProgressiveAudioGain {
                         }
                     }
                     encode.releaseOutputBuffer(encIndex, false)
-                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+                    if (encInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
                 }
             }
 
+            // The same deadline as the one-pass road: these loops end only on the encoder's
+            // end-of-stream, which needs the decoder's, and a codec that flushes without the flag
+            // left them running for the life of the process.
+            val deadline = copyDeadline(duration)
             while (!outputDone) {
                 if (!alive()) return false
+                if (System.currentTimeMillis() > deadline) {
+                    logcat(LogPriority.WARN) { "cast gain: the copy gave up at $lastProgress% after its deadline" }
+                    return false
+                }
                 // The end of the sound is queued from the top of the loop, not only where the
                 // decoder's last output happened to arrive: that moment may have no input buffer
                 // free, and then the encoder was never told the sound ended, outputDone never
