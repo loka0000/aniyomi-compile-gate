@@ -464,7 +464,12 @@ class AnimeDownloader(
         if (episodes.isEmpty()) return
 
         val source = sourceManager.get(anime.source) as? AnimeHttpSource ?: return
-        val wasEmpty = queueState.value.isEmpty()
+        // Not «the queue is empty»: this fork keeps a failed row and a row he paused in the queue on
+        // purpose, so after one failure the queue was never empty again and every later Download tap
+        // queued silently with nothing running it. What matters is that nothing is runnable.
+        val nothingRunnable = queueState.value.none {
+            it.status == AnimeDownload.State.QUEUE || it.status == AnimeDownload.State.DOWNLOADING
+        }
 
         val episodesToQueue = episodes.asSequence()
             // Filter out those already downloaded.
@@ -481,7 +486,7 @@ class AnimeDownloader(
             addAllToQueue(episodesToQueue)
 
             // Start downloader if needed
-            if (autoStart && wasEmpty) {
+            if (autoStart && nothingRunnable) {
                 val queuedDownloads =
                     queueState.value.count { it: AnimeDownload -> it.source !is UnmeteredSource }
                 val maxDownloadsFromSource = queueState.value

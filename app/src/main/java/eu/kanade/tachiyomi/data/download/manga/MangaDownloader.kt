@@ -288,7 +288,11 @@ class MangaDownloader(
         if (chapters.isEmpty()) return
 
         val source = sourceManager.get(manga.source) as? HttpSource ?: return
-        val wasEmpty = queueState.value.isEmpty()
+        // Not «the queue is empty»: a failed row and a row he paused stay in the queue on purpose,
+        // so after one failure every later Download tap queued silently with nothing running it.
+        val nothingRunnable = queueState.value.none {
+            it.status == MangaDownload.State.QUEUE || it.status == MangaDownload.State.DOWNLOADING
+        }
         val chaptersToQueue = chapters.asSequence()
             // Filter out those already downloaded.
             .filter { provider.findChapterDir(it.name, it.scanlator, manga.title, source) == null }
@@ -304,7 +308,7 @@ class MangaDownloader(
             addAllToQueue(chaptersToQueue)
 
             // Start downloader if needed
-            if (autoStart && wasEmpty) {
+            if (autoStart && nothingRunnable) {
                 val queuedDownloads = queueState.value.count { it: MangaDownload -> it.source !is UnmeteredSource }
                 val maxDownloadsFromSource = queueState.value
                     .groupBy { it.source }
