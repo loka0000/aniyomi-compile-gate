@@ -26,7 +26,16 @@ class SetSeenStatus(
         )
     }
 
-    suspend fun await(seen: Boolean, vararg episodes: Episode): Result = withNonCancellableContext {
+    /**
+     * @param deleteDownloads whether marking watched also deletes the file. False when he answered
+     * the confirmation with «keep the files»: the mark is what he asked for, and the deletion is the
+     * side effect the question was about.
+     */
+    suspend fun await(
+        seen: Boolean,
+        vararg episodes: Episode,
+        deleteDownloads: Boolean = true,
+    ): Result = withNonCancellableContext {
         val episodesToUpdate = episodes.filter {
             when (seen) {
                 true -> !it.seen
@@ -46,7 +55,7 @@ class SetSeenStatus(
             return@withNonCancellableContext Result.InternalError(e)
         }
 
-        if (seen && downloadPreferences.removeAfterMarkedAsRead().get()) {
+        if (seen && deleteDownloads && downloadPreferences.removeAfterMarkedAsRead().get()) {
             // The downloader's rule is «delete what has been seen», and these objects still say
             // seen = false: the write went to the database, not to them. So a series in a category
             // excluded from deletion was still deleted on this path while the setting promised it
@@ -65,17 +74,19 @@ class SetSeenStatus(
         Result.Success
     }
 
-    suspend fun await(animeId: Long, seen: Boolean): Result = withNonCancellableContext {
-        await(
-            seen = seen,
-            episodes = episodeRepository
-                .getEpisodeByAnimeId(animeId)
-                .toTypedArray(),
-        )
-    }
+    suspend fun await(animeId: Long, seen: Boolean, deleteDownloads: Boolean = true): Result =
+        withNonCancellableContext {
+            await(
+                seen = seen,
+                episodes = episodeRepository
+                    .getEpisodeByAnimeId(animeId)
+                    .toTypedArray(),
+                deleteDownloads = deleteDownloads,
+            )
+        }
 
-    suspend fun await(anime: Anime, seen: Boolean) =
-        await(anime.id, seen)
+    suspend fun await(anime: Anime, seen: Boolean, deleteDownloads: Boolean = true) =
+        await(anime.id, seen, deleteDownloads)
 
     sealed interface Result {
         data object Success : Result

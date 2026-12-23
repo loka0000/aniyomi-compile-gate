@@ -285,6 +285,7 @@ data object AnimeLibraryTab : Tab {
                 ConfirmDeleteDownloadsDialog(
                     onDismissRequest = onDismissRequest,
                     onConfirm = { screenModel.confirmMarkSeen(dialog) },
+                    onKeepFiles = { screenModel.keepDownloadsAndMarkSeen(dialog) },
                     message = pluralStringResource(
                         AYMR.plurals.confirm_delete_downloads_mark_seen,
                         dialog.count,

@@ -388,9 +388,17 @@ class AnimeScreen(
                         pluralStringResource(AYMR.plurals.confirm_delete_downloads_mark_seen, count, count)
                     else -> pluralStringResource(AYMR.plurals.confirm_delete_downloads, count, count)
                 }
+                // Two actions when marking is what raised the question, both of them finishing the
+                // mark: deleting the files, or keeping them. A plain delete keeps its ok and cancel.
+                val keepFiles: (() -> Unit)? = if (dialog.markSeen.isEmpty()) {
+                    null
+                } else {
+                    { screenModel.keepDownloadsAndMarkSeen(dialog) }
+                }
                 ConfirmDeleteDownloadsDialog(
                     onDismissRequest = onDismissRequest,
                     onConfirm = { screenModel.confirmDeleteDownloads(dialog) },
+                    onKeepFiles = keepFiles,
                     message = message,
                 )
             }

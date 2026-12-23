@@ -557,11 +557,12 @@ class AnimeLibraryScreenModel(
         clearSelection()
     }
 
-    private suspend fun markSeenNow(animes: List<Anime>, seen: Boolean) {
+    private suspend fun markSeenNow(animes: List<Anime>, seen: Boolean, deleteDownloads: Boolean = true) {
         animes.forEach { anime ->
             setSeenStatus.await(
                 anime = anime,
                 seen = seen,
+                deleteDownloads = deleteDownloads,
             )
         }
     }
@@ -571,6 +572,15 @@ class AnimeLibraryScreenModel(
         mutableState.update { it.copy(dialog = null) }
         clearSelection()
         screenModelScope.launchNonCancellable { markSeenNow(dialog.anime, seen = true) }
+    }
+
+    /** The other half of the confirmation: watched, with the files left where they are. */
+    fun keepDownloadsAndMarkSeen(dialog: Dialog.ConfirmMarkSeen) {
+        mutableState.update { it.copy(dialog = null) }
+        clearSelection()
+        screenModelScope.launchNonCancellable {
+            markSeenNow(dialog.anime, seen = true, deleteDownloads = false)
+        }
     }
 
     /**

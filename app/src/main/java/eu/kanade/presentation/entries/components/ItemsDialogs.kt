@@ -75,12 +75,29 @@ fun ConfirmDeleteDownloadsDialog(
     onDismissRequest: () -> Unit,
     onConfirm: () -> Unit,
     message: String,
+    /**
+     * What the second action does when the question is asked as part of marking watched: the mark
+     * goes ahead and the files stay. Null for the plain delete confirmation, which keeps a cancel
+     * and an ok - the question there is the deletion itself.
+     */
+    onKeepFiles: (() -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismissRequest,
         dismissButton = {
-            TextButton(onClick = onDismissRequest) {
-                Text(text = stringResource(MR.strings.action_cancel))
+            if (onKeepFiles != null) {
+                TextButton(
+                    onClick = {
+                        onDismissRequest()
+                        onKeepFiles()
+                    },
+                ) {
+                    Text(text = stringResource(AYMR.strings.confirm_delete_downloads_keep))
+                }
+            } else {
+                TextButton(onClick = onDismissRequest) {
+                    Text(text = stringResource(MR.strings.action_cancel))
+                }
             }
         },
         confirmButton = {
@@ -90,7 +107,13 @@ fun ConfirmDeleteDownloadsDialog(
                     onConfirm()
                 },
             ) {
-                Text(text = stringResource(MR.strings.action_ok))
+                Text(
+                    text = if (onKeepFiles != null) {
+                        stringResource(AYMR.strings.confirm_delete_downloads_delete)
+                    } else {
+                        stringResource(MR.strings.action_ok)
+                    },
+                )
             }
         },
         title = {

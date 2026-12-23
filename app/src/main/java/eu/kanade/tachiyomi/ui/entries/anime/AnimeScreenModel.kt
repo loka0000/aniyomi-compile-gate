@@ -1039,8 +1039,12 @@ class AnimeScreenModel(
         }
     }
 
-    private suspend fun markSeasonSeenNow(episodes: List<Episode>) {
-        setSeenStatus.await(seen = true, episodes = episodes.toTypedArray())
+    private suspend fun markSeasonSeenNow(episodes: List<Episode>, deleteDownloads: Boolean = true) {
+        setSeenStatus.await(
+            seen = true,
+            episodes = episodes.toTypedArray(),
+            deleteDownloads = deleteDownloads,
+        )
         withUIContext {
             context.toast(
                 context.pluralStringResource(
@@ -1107,6 +1111,25 @@ class AnimeScreenModel(
         }
     }
 
+    /**
+     * The other half of the confirmation: watched, with the files left where they are.
+     *
+     * The question is about the deletion, so answering it either way has to finish the mark. It used
+     * to be a cancel: the episode stayed unwatched, nothing was said, and the setting he asked for
+     * (ask before deleting) had turned into a veto on marking anything watched.
+     */
+    fun keepDownloadsAndMarkSeen(dialog: Dialog.ConfirmDeleteDownloads) {
+        dismissDialog()
+        if (dialog.markSeen.isEmpty()) return
+        screenModelScope.launchIO {
+            if (dialog.wholeSeason) {
+                markSeasonSeenNow(dialog.markSeen, deleteDownloads = false)
+            } else {
+                markSeenNow(dialog.markSeen, seen = true, deleteDownloads = false)
+            }
+        }
+    }
+
     fun markPreviousEpisodeSeen(pointer: Episode) {
         val state = successState ?: return
         // Everything before the selected episode in series order, oldest first: from the episode
@@ -1156,10 +1179,11 @@ class AnimeScreenModel(
     }
 
     /** Marks them watched and runs the tracker step, once the confirmation (if any) is behind us. */
-    private suspend fun markSeenNow(episodes: List<Episode>, seen: Boolean) {
+    private suspend fun markSeenNow(episodes: List<Episode>, seen: Boolean, deleteDownloads: Boolean = true) {
         setSeenStatus.await(
             seen = seen,
             episodes = episodes.toTypedArray(),
+            deleteDownloads = deleteDownloads,
         )
 
         afterEpisodesSeen(episodes, seen)

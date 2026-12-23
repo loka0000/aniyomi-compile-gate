@@ -375,10 +375,11 @@ class AnimeUpdatesScreenModel(
         }
     }
 
-    private suspend fun markSeenNow(episodes: List<Episode>, seen: Boolean) {
+    private suspend fun markSeenNow(episodes: List<Episode>, seen: Boolean, deleteDownloads: Boolean = true) {
         setSeenStatus.await(
             seen = seen,
             episodes = episodes.toTypedArray(),
+            deleteDownloads = deleteDownloads,
         )
     }
 
@@ -387,6 +388,13 @@ class AnimeUpdatesScreenModel(
         setDialog(null)
         toggleAllSelection(false)
         screenModelScope.launchIO { markSeenNow(dialog.episodes, seen = true) }
+    }
+
+    /** The other half of the confirmation: watched, with the files left where they are. */
+    fun keepDownloadsAndMarkSeen(dialog: Dialog.ConfirmMarkSeen) {
+        setDialog(null)
+        toggleAllSelection(false)
+        screenModelScope.launchIO { markSeenNow(dialog.episodes, seen = true, deleteDownloads = false) }
     }
 
     /**

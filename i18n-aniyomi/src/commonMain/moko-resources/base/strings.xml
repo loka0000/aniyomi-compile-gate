@@ -26,6 +26,8 @@
     <string name="pref_confirm_before_delete_downloads">Confirm before deleting downloads</string>
     <string name="pref_confirm_before_delete_downloads_summary">Asks before downloaded files are deleted, whichever way the deletion was triggered.</string>
     <string name="confirm_delete_downloads_title">Delete downloads?</string>
+    <string name="confirm_delete_downloads_delete">Delete files</string>
+    <string name="confirm_delete_downloads_keep">Keep files</string>
     <string name="pref_remove_after_read">After reading/watching automatically delete</string>
     <string name="pref_remove_bookmarked_chapters">Allow deleting bookmarked chapters/episodes</string>
     <string name="pref_auto_update_manga_sync">Update progress after reading/watching</string>
