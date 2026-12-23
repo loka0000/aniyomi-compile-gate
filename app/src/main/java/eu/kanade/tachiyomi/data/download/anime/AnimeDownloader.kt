@@ -168,7 +168,8 @@ class AnimeDownloader(
                 it.status == AnimeDownload.State.QUEUE ||
                     (it.status == AnimeDownload.State.PAUSED && !it.pausedByUser)
             }
-            if (runnable) AnimeDownloadJob.start(context)
+            // Enqueuing while a worker is live cancels it (REPLACE) and the replacement exits at once.
+            if (runnable && !isRunning) AnimeDownloadJob.start(context)
         }
     }
 

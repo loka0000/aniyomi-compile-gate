@@ -88,7 +88,7 @@ class AnimeDownloadQueueScreenModel(
                     (item as AnimeDownloadItem).download
                 }
             }
-            reorder(downloads)
+            reorder(queuedOnly(downloads))
         }
 
         /**
@@ -153,7 +153,7 @@ class AnimeDownloadQueueScreenModel(
                             }
                             newAnimeDownloads.addAll(headerItem.subItems.map { it.download })
                         }
-                        reorder(newAnimeDownloads)
+                        reorder(queuedOnly(newAnimeDownloads))
                     }
                     R.id.move_to_top_series, R.id.move_to_bottom_series -> {
                         val (selectedSeries, otherSeries) = adapter?.currentItems
@@ -162,9 +162,9 @@ class AnimeDownloadQueueScreenModel(
                             ?.partition { item.download.anime.id == it.anime.id }
                             ?: Pair(emptyList(), emptyList())
                         if (menuItem.itemId == R.id.move_to_top_series) {
-                            reorder(selectedSeries + otherSeries)
+                            reorder(queuedOnly(selectedSeries + otherSeries))
                         } else {
-                            reorder(otherSeries + selectedSeries)
+                            reorder(queuedOnly(otherSeries + selectedSeries))
                         }
                     }
                     R.id.cancel_download -> {
@@ -241,6 +241,17 @@ class AnimeDownloadQueueScreenModel(
         downloadManager.cancelQueuedDownloads(downloads)
     }
 
+    /**
+     * The rows of a reorder that are really in the queue.
+     *
+     * Every reorder builds its list from the adapter, and a row removed mid-way is still in it -
+     * handing it back as the new queue put it back as QUEUE and rewrote its key.
+     */
+    private fun queuedOnly(downloads: List<AnimeDownload>): List<AnimeDownload> {
+        val queued = downloadManager.queueState.value.mapTo(mutableSetOf()) { it.episode.id }
+        return downloads.filter { it.episode.id in queued }
+    }
+
     fun <R : Comparable<R>> reorderQueue(
         selector: (AnimeDownloadItem) -> R,
         reverse: Boolean = false,
@@ -256,7 +267,7 @@ class AnimeDownloadQueueScreenModel(
             }
             newAnimeDownloads.addAll(headerItem.subItems.map { it.download })
         }
-        reorder(newAnimeDownloads)
+        reorder(queuedOnly(newAnimeDownloads))
     }
 
     /**
