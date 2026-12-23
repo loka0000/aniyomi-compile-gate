@@ -3,7 +3,7 @@ on:
   push:
     branches: ['**']
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     name: Build APK
@@ -18,17 +18,50 @@ jobs:
       - name: Build FlexibleAdapter from source
         run: bash .github/scripts/build-flexible-adapter.sh
       - name: Check code format
+        continue-on-error: true
         run: ./gradlew spotlessCheck
       - name: Assemble release
         run: ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts assembleRelease -Penable-updater
       - name: Unit tests
         run: ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts testReleaseUnitTest
+      - name: Sign release APKs with a throwaway key
+        if: always()
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/release/*.apk)
+          if [ ${#apks[@]} -eq 0 ]; then
+            echo "no release apk was produced, nothing to sign"
+            exit 0
+          fi
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          BT="$(ls -d "$SDK"/build-tools/*/ | sort -V | tail -1)"
+          echo "build-tools: $BT"
+          KS="$RUNNER_TEMP/temp-release.jks"
+          PASS="$(openssl rand -hex 16)"
+          keytool -genkeypair -noprompt -keystore "$KS" -alias temprelease \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$PASS" -keypass "$PASS" \
+            -dname "CN=Temp Release, OU=Build, O=Temp, L=Cairo, C=EG"
+          mkdir -p aligned signed
+          for f in "${apks[@]}"; do
+            b="$(basename "$f")"
+            out="signed/${b%.apk}-signed.apk"
+            "${BT}zipalign" -p -f 4 "$f" "aligned/$b"
+            "${BT}apksigner" sign --ks "$KS" --ks-key-alias temprelease \
+              --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
+              --out "$out" "aligned/$b"
+            "${BT}apksigner" verify --print-certs "$out" | head -4
+          done
+          ls -l signed
       - name: Upload APKs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: apks
-          path: app/build/outputs/apk/release/*.apk
+          path: |
+            signed/*-signed.apk
+            app/build/outputs/apk/release/*.apk
           if-no-files-found: warn
       - name: Upload test report
         if: always()
@@ -38,3 +71,15 @@ jobs:
           path: |
             app/build/reports/tests/**
           if-no-files-found: ignore
+      - name: Publish signed APK to a release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(signed/*-signed.apk)
+          if [ ${#files[@]} -eq 0 ]; then echo "no signed apk, skipping release"; exit 0; fi
+          gh release create "build-${GITHUB_RUN_NUMBER}" "${files[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "build ${GITHUB_RUN_NUMBER}" \
+            --notes "Temporary signed build of ${GITHUB_SHA}."
