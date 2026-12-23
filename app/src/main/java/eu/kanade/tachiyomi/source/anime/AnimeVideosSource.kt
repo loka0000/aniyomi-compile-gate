@@ -283,6 +283,10 @@ class AnimeVideosSource(
      * suffixes this app writes are touched, so nothing else in the folder is affected.
      */
     private fun pruneSidecars(dir: UniFile, videos: List<UniFile>) {
+        // An empty list is not «nothing is there»: a listing that failed, or a folder whose only
+        // video has an extension this app does not list, would have wiped the pictures and the
+        // details of files that are still on the phone.
+        if (videos.isEmpty()) return
         val present = videos.mapNotNull { it.name?.substringBeforeLast('.') }.toSet()
         runCatching {
             dir.listFiles()
