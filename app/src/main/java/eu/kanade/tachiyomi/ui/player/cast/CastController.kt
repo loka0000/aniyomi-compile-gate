@@ -217,6 +217,12 @@ object CastController : SessionManagerListener<CastSession> {
      * still being moved, and a press in that window started a second hand-over on the same set.
      */
     private var handoverInFlight = false
+
+    /**
+     * Bumped every time a cast is ended. A hand-over that started before the bump is no longer
+     * wanted: the set it was moving is already stopped and its session closed.
+     */
+    private var castGeneration = 0
     private var positionOnEnd = 0L
     private var castFromPlayer = false
 
@@ -721,6 +727,13 @@ object CastController : SessionManagerListener<CastSession> {
                 if (fromPlayer) showRefusal(refusal)
                 return@setResultCallback
             }
+            // The cast can be ended while the load is in flight: the session that carried it is not
+            // the current one any more, and remembering here put the bar, the record and the card
+            // back for a cast he ended.
+            if (CastSender.currentSession(context) !== session) {
+                answer.complete(null)
+                return@setResultCallback
+            }
             if (tracks.isNotEmpty()) {
                 setActiveSubtitleTrack(client)
             }
@@ -1054,6 +1067,7 @@ object CastController : SessionManagerListener<CastSession> {
 
     fun stop() {
         // A cast he ended himself is not a cast that stopped without him: nothing is left to offer.
+        castGeneration++
         runCatching { Injekt.get<CastRecord>().clear() }
         val dlna = dlnaSession
         if (dlna != null) {
@@ -1092,6 +1106,7 @@ object CastController : SessionManagerListener<CastSession> {
 
     /** Ends a DLNA cast: the set, the stream it was given, and everything the bar shows about it. */
     private fun endDlna(dlna: DlnaSession) {
+        castGeneration++
         settleCastProgress()
         dlnaSession = null
         dlnaJob?.cancel()
@@ -1465,12 +1480,17 @@ object CastController : SessionManagerListener<CastSession> {
         // the connect. The line and the session were cleared after the await, so that tap left the
         // "connecting" bar on screen for good and a session that was never closed.
         var handedOver = false
+        val generation = castGeneration
         try {
             val started = withContext(Dispatchers.IO) {
                 runCatching {
                     session.start(newItem.video, newItem.animeTitle, newItem.positionMs, newItem.episodeId)
                 }.getOrDefault(false)
             }
+            // The cast was ended while the set was being handed the episode: adopting the session
+            // here would put back a cast he ended, and the finally below closes the session it
+            // opened.
+            if (generation != castGeneration) return Result.success(Unit)
             if (!started) {
                 // The set's own refusal is what says whether it could not read the file, could not
                 // decode it, or would not take the link at all.
@@ -1521,6 +1541,13 @@ object CastController : SessionManagerListener<CastSession> {
                     dlna.start(newItem.video, newItem.animeTitle, newItem.positionMs, newItem.episodeId)
                 }.getOrDefault(false)
             }
+            // The cast can be ended while the set is loading the episode - the shade's stop, or the
+            // bar's X - and endDlna has already stopped the set, cleared and nulled the relay, and
+            // cleared the item, the record and the bar. Remembering or restoring after that put the
+            // cast back for a cast he ended, and starting the previous episode built a new relay on
+            // the closed session, so the TV played an episode nobody was serving. Nothing to report
+            // either: a refusal here would name a set that never refused.
+            if (dlnaSession !== dlna) return Result.success(Unit)
             if (!started) {
                 val refusal = dlnaRefusal(dlna)
                 lastRefusal = refusal
