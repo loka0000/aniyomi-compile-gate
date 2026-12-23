@@ -939,8 +939,10 @@ class PlayerViewModel @JvmOverloads constructor(
         // Once per item: this is the first moment the item is loaded, so a subtitle or an added
         // sound track survives the rebuild a quality or server switch makes, and an engine switch
         // puts them back the same way.
-        if (appliedTrackToken != itemLoadToken) {
+        val itemUrl = currentVideo.value?.videoUrl
+        if (appliedTrackToken != itemLoadToken || appliedTrackUrl != itemUrl) {
             appliedTrackToken = itemLoadToken
+            appliedTrackUrl = itemUrl
             restoreTracksPending = false
             restoreAddedTracks()
         }
@@ -1044,6 +1046,9 @@ class PlayerViewModel @JvmOverloads constructor(
     /** Bumped for every item handed to the player, so this episode's files are put back once. */
     private var itemLoadToken = 0
     private var appliedTrackToken = -1
+
+    /** The address the files were last put back for: a stale callback cannot claim the new item. */
+    private var appliedTrackUrl: String? = null
     private var restoreSubtitleLabel: String? = null
     private var restoreAudioLabel: String? = null
 
