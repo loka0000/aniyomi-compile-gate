@@ -193,6 +193,9 @@ object AnimeParts {
         }
         val deadline = System.currentTimeMillis() + deadlineMs
         var best = Answer(emptyList())
+        // Whether the caller has been told anything yet: the tail below can reach the same answer
+        // the watcher already delivered, and saying it twice breaks the one-call-per-change rule.
+        var delivered = false
         // How many services were asked and answered nothing: counted here, because a wholly failed
         // read is indistinguishable from a series no catalogue knows.
         val missed = java.util.concurrent.atomic.AtomicInteger()
@@ -213,6 +216,7 @@ object AnimeParts {
                 for (answer in inbox) {
                     if (saysMore(answer, best)) {
                         best = answer
+                        delivered = true
                         onAnswer?.invoke(answer)
                     }
                 }
@@ -226,8 +230,9 @@ object AnimeParts {
             best = Answer(emptyList(), partial = true)
             // Said out loud, the same way the single-service path says it: the caller keeps its own
             // copy of the answer, and without this it stayed on the initial empty one - no note, and
-            // no retry, which is the case this flag exists for.
-            onAnswer?.invoke(best)
+            // no retry, which is the case this flag exists for. Once only: an answer the watcher
+            // already delivered is the caller's.
+            if (!delivered) onAnswer?.invoke(best)
         }
         return best
     }
