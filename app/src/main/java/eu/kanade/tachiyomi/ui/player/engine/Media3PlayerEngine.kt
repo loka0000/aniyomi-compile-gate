@@ -254,6 +254,16 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
     /** A sound stream added beside the picture, kept so a rebuild keeps it too. */
     private var currentAudioUri: String? = null
 
+    /**
+     * The name the added sound was picked under.
+     *
+     * The container gives a merged sound stream no name of its own, so the sheet read «Track 2» for
+     * the file he picked, and a restore after an engine switch - which looks the file up by the name
+     * it had on the other engine - waited eight seconds and gave up. The subtitles never had this
+     * problem because the label is handed to the engine with them.
+     */
+    private var currentAudioLabel: String? = null
+
     /** Subtitles he added by hand for this item, kept so a rebuild keeps them too. */
     private val externalSubtitles = mutableListOf<MediaItem.SubtitleConfiguration>()
 
@@ -593,6 +603,9 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
             // A new item is a new session: the sound stream and the subtitle files of the last one
             // are not its own.
             currentAudioUri = audioUri
+            // The item's own sound stream is not one he picked, so the last picked name does not
+            // belong to it.
+            currentAudioLabel = null
             externalSubtitles.clear()
             externalSubtitles += pendingSubtitles
             pendingSubtitles.clear()
@@ -852,6 +865,7 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
         onPlayerThread {
             if (currentUri == null || !canOpen(uri)) return@onPlayerThread
             currentAudioUri = uri
+            currentAudioLabel = label
             selectExternalAudio = true
             scheduleReopen()
         }
@@ -1129,15 +1143,24 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
         // gave up on the duplicate instead of choosing it. The name is translated as well: it is
         // read by him, not by the engine.
         var number = 0
-        return groups
-            .filter { it.type == type }
+        val ofType = groups.filter { it.type == type }
+        // The added sound is its own group, at the end, and the container names it nothing worth
+        // reading: the name he picked it under is the one the sheet shows and the one a restore
+        // looks for.
+        val addedAudioGroup = if (type == C.TRACK_TYPE_AUDIO && currentAudioUri != null) {
+            ofType.lastOrNull()
+        } else {
+            null
+        }
+        return ofType
             .flatMap { group ->
                 (0 until group.length).map { index ->
                     val format = group.mediaTrackGroup.getFormat(index)
                     number += 1
                     EngineTrack(
                         id = trackKey(group, index),
-                        label = format.label ?: format.language ?: appContext.stringResource(
+                        label = currentAudioLabel.takeIf { group === addedAudioGroup }
+                            ?: format.label ?: format.language ?: appContext.stringResource(
                             AYMR.strings.player_track_fallback_label,
                             number,
                         ),
