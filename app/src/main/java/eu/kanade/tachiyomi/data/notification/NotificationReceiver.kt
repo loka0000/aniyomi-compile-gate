@@ -69,7 +69,9 @@ class NotificationReceiver : BroadcastReceiver() {
             )
             // Resume the download service. Manga's start() carries every paused row on, so it is
             // the same call; anime's start() deliberately leaves them, and this button says Resume.
-            ACTION_RESUME_DOWNLOADS -> mangaDownloadManager.startDownloads()
+            // resumeAllDownloads, not startDownloads: since the pause became his own, start() leaves
+            // a row he paused alone on purpose - so this button did nothing at all.
+            ACTION_RESUME_DOWNLOADS -> mangaDownloadManager.resumeAllDownloads()
             // Pause the download service
             ACTION_PAUSE_DOWNLOADS -> mangaDownloadManager.pauseDownloads()
             // Clear the download queue
