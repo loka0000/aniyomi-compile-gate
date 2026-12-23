@@ -906,7 +906,14 @@ class MangaScreenModel(
         if (chapters.isEmpty()) return emptyList()
         if (thenMarkRead && !downloadPreferences.removeAfterMarkedAsRead().get()) return emptyList()
         val manga = successState?.manga ?: return emptyList()
-        val candidates = if (thenMarkRead) chapters.filterNot { it.read } else chapters
+        // The state the write is about to produce, the same way the deletion is handed it: with the
+        // pre-write objects the excluded category and the bookmark rule kept nothing, so the dialog
+        // promised a deletion that does not happen.
+        val candidates = if (thenMarkRead) {
+            chapters.filterNot { it.read }.map { it.copy(read = true) }
+        } else {
+            chapters
+        }
         if (candidates.isEmpty()) return emptyList()
         // A local library series is not a download store: marking read writes the flag and deletes
         // nothing (the same reason DeleteLibraryEntryDialog hides its delete checkbox for local

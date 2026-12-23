@@ -505,8 +505,12 @@ class MangaLibraryScreenModel(
         ) {
             screenModelScope.launchIO {
                 val count = mangas.sumOf { selected ->
+                    // The state the write is about to produce, the same way the deletion is handed
+                    // it: with the pre-write objects the excluded category and the bookmark rule kept
+                    // nothing, and the dialog promised a deletion that does not happen.
                     val chapters = getChaptersByMangaId.await(selected.manga.id)
                         .filterNot { it.read }
+                        .map { it.copy(read = true) }
                     if (chapters.isEmpty()) {
                         0
                     } else {
