@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -57,7 +58,11 @@ class AnimeDownloadStore(
     val count: StateFlow<Int> = _count.asStateFlow()
 
     private fun publishCount() {
-        _count.value = preferences.all.size
+        // Inside the flow's CAS retry loop: a plain read-then-assign is not atomic with the mutation, and
+        // two threads do mutate this store - the downloader job on IO finishing a row, the UI clearing or
+        // reordering. A could read 3, B publish 4, then A publish 3 and leave the flow stale until the
+        // next mutation. update() forces a re-read when a conflicting publish lands, so 3 cannot win.
+        _count.update { preferences.all.size }
     }
 
     /**

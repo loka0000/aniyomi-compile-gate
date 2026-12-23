@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.combineTransform
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import tachiyomi.domain.download.service.DownloadPreferences
 import uy.kohesive.injekt.Injekt
@@ -79,6 +80,16 @@ class MangaDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
                 applicationContext.activeNetworkState(),
                 downloadPreferences.downloadOnlyOverWifi().get(),
             )
+            // A worker that has been stopped, or whose coroutine is already cancelled, must not start
+            // the downloader. REPLACE cancels the outgoing worker and installs the incoming one; if the
+            // outgoing one starts the transfer on its way out, the incoming one finds isRunning true,
+            // gets false on the line below, asks for a retry and exits - and the transfer then runs with
+            // no worker, no foreground service and no gate or network watch until a retry lands. This
+            // loop can reach here after a pause() from refreshQueue or removeFromDownloadQueue, so the
+            // guard has to be at the start itself.
+            if (isStopped || !isActive) {
+                return Result.success()
+            }
             var active = networkCheck && downloadManager.downloaderStart()
 
             if (!active) {
