@@ -339,7 +339,9 @@ class ExternalIntents {
                     headersArray += arrayOf(header.first, header.second)
                 }
                 putExtra("headers", headersArray)
-                val headersString = headersArray.drop(2).joinToString(": ")
+                // No drop: the array is key, value, key, value, so dropping two threw away the first
+                // header - and a Referer-only set became an empty string.
+                val headersString = headersArray.joinToString(": ")
                 if (!isSupportedPlayer) putExtra("http-header-fields", headersString)
             }
         }
