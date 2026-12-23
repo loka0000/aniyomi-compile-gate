@@ -195,7 +195,7 @@ class MangaDownloader(
     /**
      * Stops the downloader.
      */
-    fun stop(reason: String? = null, failed: Boolean = false) {
+    fun stop(reason: String? = null, failed: Boolean = false, failedDownload: MangaDownload? = null) {
         cancelDownloaderJob()
         // Who asked decides how the row reads, the same rule the anime downloader already follows.
         // The network going, the wifi-only rule and the schedule's gate leave the bytes good, so
@@ -205,12 +205,12 @@ class MangaDownloader(
         // is an error, because resuming would fail the same way and the row has to say so.
         // «Stop all» has to stop what is waiting as well, not only what is transferring.
         val toStop = when {
-            failed -> listOf(MangaDownload.State.DOWNLOADING)
+            failed && failedDownload != null -> listOf(MangaDownload.State.DOWNLOADING)
             reason == null -> listOf(MangaDownload.State.DOWNLOADING, MangaDownload.State.QUEUE)
             else -> listOf(MangaDownload.State.DOWNLOADING)
         }
         val changed = queueState.value
-            .filter { it.status in toStop }
+            .filter { if (failed && failedDownload != null) it === failedDownload else it.status in toStop }
             .onEach { it.status = if (failed) MangaDownload.State.ERROR else MangaDownload.State.PAUSED }
             // A stop with a reason is the world's: the network went, the wifi-only rule, or the
             // schedule's gate. Those rows carry on by themselves when the condition comes back. A
@@ -395,9 +395,10 @@ class MangaDownloader(
             if (e is CancellationException) throw e
             logcat(LogPriority.ERROR, e)
             notifier.onError(e.message)
-            // The downloader gave up on this row, which is what the failed flag is for: it marks the
-            // row ERROR and leaves the «paused» card alone.
-            stop(failed = true)
+            // The downloader gave up on this row, which is what the failed flag is for: it marks that
+            // row ERROR and leaves the «paused» card alone. The row is named, so the other rows that
+            // were transferring are not marked failed with it.
+            stop(failed = true, failedDownload = download)
         }
     }
 
@@ -468,24 +469,28 @@ class MangaDownloader(
      * @param download the chapter to be downloaded.
      */
     private suspend fun downloadChapter(download: MangaDownload) {
-        val mangaDir = provider.getMangaDir(download.manga.title, download.source)
-
-        val availSpace = DiskUtil.getAvailableStorageSpace(mangaDir)
-        if (availSpace != -1L && availSpace < MIN_DISK_SPACE) {
-            download.status = MangaDownload.State.ERROR
-            notifier.onError(
-                context.stringResource(AYMR.strings.download_insufficient_space),
-                download.chapter.name,
-                download.manga.title,
-                download.manga.id,
-            )
-            return
-        }
-
-        val chapterDirname = provider.getChapterDirName(download.chapter.name, download.chapter.scanlator)
-        val tmpDir = mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)!!
-
+        // Everything is inside the try, including getting the folder and creating it: those two threw
+        // out of this function into the caller's catch, which stops the whole downloader - so revoking
+        // the download folder's permission with ten chapters queued left one red row and nine that
+        // looked queued and never ran.
         try {
+            val mangaDir = provider.getMangaDir(download.manga.title, download.source)
+
+            val availSpace = DiskUtil.getAvailableStorageSpace(mangaDir)
+            if (availSpace != -1L && availSpace < MIN_DISK_SPACE) {
+                download.status = MangaDownload.State.ERROR
+                notifier.onError(
+                    context.stringResource(AYMR.strings.download_insufficient_space),
+                    download.chapter.name,
+                    download.manga.title,
+                    download.manga.id,
+                )
+                return
+            }
+
+            val chapterDirname = provider.getChapterDirName(download.chapter.name, download.chapter.scanlator)
+            val tmpDir = mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)!!
+
             // If the page list already exists, start from the file
             val pageList = download.pages ?: run {
                 // Otherwise, pull page list from network and add them to download object
