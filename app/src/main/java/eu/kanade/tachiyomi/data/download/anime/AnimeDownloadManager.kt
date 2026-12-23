@@ -151,6 +151,11 @@ class AnimeDownloadManager(
             if (existingDownload.status == AnimeDownload.State.PAUSED) {
                 downloader.resume(listOf(existingDownload))
             }
+            // «Start now» clears a row the downloader gave up on too: start() skips ERROR on purpose, so
+            // the row moved to the top of the queue and nothing downloaded.
+            if (existingDownload.status == AnimeDownload.State.ERROR) {
+                downloader.retry(listOf(existingDownload))
+            }
             queueState.value.toMutableList().apply {
                 remove(existingDownload)
                 add(0, existingDownload)
