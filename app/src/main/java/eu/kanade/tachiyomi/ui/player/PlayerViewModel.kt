@@ -1401,13 +1401,25 @@ class PlayerViewModel @JvmOverloads constructor(
      */
     fun prepareTrackRestore() {
         restoreSubtitleLabel = _selectedSubtitles.value.first.takeIf { it >= 0 }
-            ?.let { selected -> subtitleTracks.value.firstOrNull { it.id == selected }?.name }
+            ?.let { selected -> subtitleTracks.value.firstOrNull { it.id == selected }?.restoreKey() }
         restoreAudioLabel = _selectedAudio.value.takeIf { it >= 0 }
-            ?.let { selected -> audioTracks.value.firstOrNull { it.id == selected }?.name }
+            ?.let { selected -> audioTracks.value.firstOrNull { it.id == selected }?.restoreKey() }
         restoreTracksPending = true
         // A new engine has been handed nothing yet, so the restore has to put every file on it.
         mpvAddedTracks.clear()
     }
+
+    /**
+     * What a track is called across an engine switch: its name, or its language when it has none.
+     *
+     * The two engines never spell a track the same way - Media3 falls back to the format's language
+     * and then to a translated «Track N», while libmpv has the container title and nothing else,
+     * which is empty for an untitled track - so a name alone was never in the other engine's list,
+     * and the restore waited its eight seconds and dropped the selection in silence. Both engines
+     * do fill the language, so that is the key that survives the switch.
+     */
+    private fun VideoTrack.restoreKey(): String? =
+        name.takeIf { it.isNotBlank() } ?: language?.takeIf { it.isNotBlank() }
 
     /**
      * Puts the files he picked by hand back on the engine that now plays, and the selection with
@@ -1444,13 +1456,13 @@ class PlayerViewModel @JvmOverloads constructor(
         // list is rebuilt, and a re-added file comes back unselected on every path, not only on an
         // engine switch - so the recorded subtitle is put back here as well.
         val recordedSubtitleName = _selectedSubtitles.value.first.takeIf { it >= 0 }
-            ?.let { id -> subtitleTracks.value.firstOrNull { it.id == id }?.name }
+            ?.let { id -> subtitleTracks.value.firstOrNull { it.id == id }?.restoreKey() }
         val subtitleLabel = restoreSubtitleLabel ?: recordedSubtitleName
         // The same rule on the sound side. restoreAudioLabel is set only by an engine switch, so a
         // quality or server switch restored the subtitle and left a hand-added dub unselected on
         // libmpv: the file was handed back but nothing asked for it.
         val recordedAudioName = _selectedAudio.value.takeIf { it >= 0 }
-            ?.let { id -> audioTracks.value.firstOrNull { it.id == id }?.name }
+            ?.let { id -> audioTracks.value.firstOrNull { it.id == id }?.restoreKey() }
         val audioLabel = restoreAudioLabel ?: recordedAudioName
         restoreSubtitleLabel = null
         restoreAudioLabel = null
@@ -1463,17 +1475,17 @@ class PlayerViewModel @JvmOverloads constructor(
         subtitleLabel?.let { label ->
             viewModelScope.launch {
                 val tracks = withTimeoutOrNull(TRACK_RESTORE_WAIT_MS) {
-                    subtitleTracks.first { tracks -> tracks.any { it.name == label } }
+                    subtitleTracks.first { tracks -> tracks.any { it.restoreKey() == label } }
                 } ?: return@launch
-                tracks.filter { it.name == label }.singleOrNull()?.let { restoreSubtitleSelection(it.id) }
+                tracks.filter { it.restoreKey() == label }.singleOrNull()?.let { restoreSubtitleSelection(it.id) }
             }
         }
         audioLabel?.let { label ->
             viewModelScope.launch {
                 val tracks = withTimeoutOrNull(TRACK_RESTORE_WAIT_MS) {
-                    audioTracks.first { tracks -> tracks.any { it.name == label } }
+                    audioTracks.first { tracks -> tracks.any { it.restoreKey() == label } }
                 } ?: return@launch
-                tracks.filter { it.name == label }.singleOrNull()?.let { selectAudio(it.id) }
+                tracks.filter { it.restoreKey() == label }.singleOrNull()?.let { selectAudio(it.id) }
             }
         }
     }
