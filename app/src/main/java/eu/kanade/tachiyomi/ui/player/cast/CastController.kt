@@ -1519,44 +1519,58 @@ object CastController : SessionManagerListener<CastSession> {
     ): Result<Unit> {
         val dlna = dlnaSession
         if (dlna != null) {
-            // The set keeps what it is playing until the new episode is taken, and it stops on its
-            // way there: a refusal has to put that episode back, the same way the player's own path
-            // does, or the television is left on nothing while the bar still shows the old episode.
-            val previous = item?.let {
-                PreviousCast(
-                    it,
-                    queue,
-                    castFromPlayer,
-                    lastDlnaPosition,
-                    lastDlnaDuration,
-                    lastDlnaPlaying,
-                    advancedEpisodeId,
-                    CastStatusHolder.state.value?.gainPercent ?: DlnaAudioGain.percent,
-                    CastStatusHolder.state.value?.gainMode ?: "OFF",
-                )
+            // The sheet's Send now stays enabled for the whole send, which for a set is ten to twenty
+            // seconds, and this is the third entry point that hands a connected set a new link - the
+            // bar's next and the shade's next are the other two, and both are guarded. Two starts on
+            // one session stop each other (the second SetAVTransportURI stops the first and the
+            // second Play wins, so the episode restarts), one start's end clears the other's single
+            // `switching` flag, and two rememberCast and two polls race over the record. A second
+            // press while one is in flight is ignored, which is what makes one `switching` per
+            // session enough.
+            if (handoverInFlight) return Result.success(Unit)
+            handoverInFlight = true
+            try {
+                // The set keeps what it is playing until the new episode is taken, and it stops on its
+                // way there: a refusal has to put that episode back, the same way the player's own path
+                // does, or the television is left on nothing while the bar still shows the old episode.
+                val previous = item?.let {
+                    PreviousCast(
+                        it,
+                        queue,
+                        castFromPlayer,
+                        lastDlnaPosition,
+                        lastDlnaDuration,
+                        lastDlnaPlaying,
+                        advancedEpisodeId,
+                        CastStatusHolder.state.value?.gainPercent ?: DlnaAudioGain.percent,
+                        CastStatusHolder.state.value?.gainMode ?: "OFF",
+                    )
+                }
+                resetCastLevel()
+                val started = withContext(Dispatchers.IO) {
+                    runCatching {
+                        dlna.start(newItem.video, newItem.animeTitle, newItem.positionMs, newItem.episodeId)
+                    }.getOrDefault(false)
+                }
+                // The cast can be ended while the set is loading the episode - the shade's stop, or the
+                // bar's X - and endDlna has already stopped the set, cleared and nulled the relay, and
+                // cleared the item, the record and the bar. Remembering or restoring after that put the
+                // cast back for a cast he ended, and starting the previous episode built a new relay on
+                // the closed session, so the TV played an episode nobody was serving. Nothing to report
+                // either: a refusal here would name a set that never refused.
+                if (dlnaSession !== dlna) return Result.success(Unit)
+                if (!started) {
+                    val refusal = dlnaRefusal(dlna)
+                    lastRefusal = refusal
+                    restorePrevious(dlna, previous)
+                    return Result.failure(CastRefusedException(refusal))
+                }
+                rememberCast(newItem, castQueue, fromPlayer)
+                startDlnaPolling()
+                return Result.success(Unit)
+            } finally {
+                handoverInFlight = false
             }
-            resetCastLevel()
-            val started = withContext(Dispatchers.IO) {
-                runCatching {
-                    dlna.start(newItem.video, newItem.animeTitle, newItem.positionMs, newItem.episodeId)
-                }.getOrDefault(false)
-            }
-            // The cast can be ended while the set is loading the episode - the shade's stop, or the
-            // bar's X - and endDlna has already stopped the set, cleared and nulled the relay, and
-            // cleared the item, the record and the bar. Remembering or restoring after that put the
-            // cast back for a cast he ended, and starting the previous episode built a new relay on
-            // the closed session, so the TV played an episode nobody was serving. Nothing to report
-            // either: a refusal here would name a set that never refused.
-            if (dlnaSession !== dlna) return Result.success(Unit)
-            if (!started) {
-                val refusal = dlnaRefusal(dlna)
-                lastRefusal = refusal
-                restorePrevious(dlna, previous)
-                return Result.failure(CastRefusedException(refusal))
-            }
-            rememberCast(newItem, castQueue, fromPlayer)
-            startDlnaPolling()
-            return Result.success(Unit)
         }
         val context = appContext ?: return Result.failure(IllegalStateException("Cast is not ready yet"))
         if (CastSender.currentSession(context)?.remoteMediaClient == null) {
