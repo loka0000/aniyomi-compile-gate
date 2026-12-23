@@ -1203,6 +1203,21 @@ class PlayerViewModel @JvmOverloads constructor(
         // dropped what he had just picked.
         addedTracks.add(AddedTrack(uri.toString(), label, mimeType = null, isAudio = true))
         applyAudio(uri, label)
+        // The file he just added is the one that must be heard, and the record has to say so. Both
+        // engines select it by themselves, and nothing wrote that back: the sheet ticked the
+        // picture's own track while the dub played, and the next track-list change re-asserted the
+        // record and silently stopped the dub. The same thing the subtitle side does.
+        selectAddedAudio(label)
+    }
+
+    /** Records a sound file that was just added as the one playing, once the engine lists it. */
+    private fun selectAddedAudio(label: String) {
+        viewModelScope.launch {
+            val tracks = withTimeoutOrNull(TRACK_RESTORE_WAIT_MS) {
+                audioTracks.first { list -> list.any { it.name == label } }
+            } ?: return@launch
+            tracks.filter { it.name == label }.singleOrNull()?.let { selectAudio(it.id) }
+        }
     }
 
     private fun applyAudio(uri: Uri, label: String) {
