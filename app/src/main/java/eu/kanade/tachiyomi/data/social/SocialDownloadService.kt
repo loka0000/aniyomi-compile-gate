@@ -1,0 +1,201 @@
+package eu.kanade.tachiyomi.data.social
+
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import androidx.core.content.ContextCompat
+import eu.kanade.domain.entries.anime.interactor.EnsureAnimeVideosLibrary
+import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.source.anime.AnimeVideosSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.source.anime.service.AnimeSourceManager
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Runs a download from a link somewhere the dialog cannot take it with it.
+ *
+ * The dialog used to run the whole download in its own scope, so the work was tied to the screen: he
+ * shares to the app, presses Download, goes back to Facebook, and the activity behind the dialog is
+ * recreated - the job died with it and the file was gone with nothing said. This service is the
+ * thing that outlives the screen. It is a foreground service, so it also carries the progress card
+ * he was missing while it runs.
+ */
+class SocialDownloadService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val notifier by lazy { SocialDownloadNotifier(this) }
+
+    /** The download running for each link, so the card's cancel stops that one and not another. */
+    private val jobs = ConcurrentHashMap<String, Job>()
+
+    /** How many downloads this service is carrying, so the last one to finish stops it. */
+    private val running = AtomicInteger(0)
+
+    /** The links he stopped from the card, so a stopped download is not reported as a failure. */
+    private val cancelled = ConcurrentHashMap.newKeySet<String>()
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CANCEL) {
+            val url = intent.getStringExtra(EXTRA_URL)
+            if (url != null) {
+                cancelled.add(url)
+                // The engine's own process goes, which is what actually stops the transfer; the
+                // coroutine is cancelled as well so nothing is written after he asked it to stop.
+                SocialVideoDownloader.cancel(url)
+                jobs.remove(url)?.cancel()
+            }
+            if (running.get() <= 0) {
+                notifier.dismissProgress()
+                stopSelf(startId)
+            }
+            return START_NOT_STICKY
+        }
+
+        val url = intent?.getStringExtra(EXTRA_URL)?.takeIf { it.isNotBlank() }
+        if (url == null) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val title = intent?.getStringExtra(EXTRA_TITLE)
+        val quality = intent?.getStringExtra(EXTRA_QUALITY)
+            ?.let { name -> SocialVideoDownloader.qualities.firstOrNull { it.name == name } }
+            ?: SocialVideoDownloader.SocialQuality.Highest
+
+        // The card exists before the work does: a foreground service has to show one, and he should
+        // see the download the moment he presses the button.
+        startForeground(
+            Notifications.ID_SOCIAL_DOWNLOAD_PROGRESS,
+            notifier.progress(title, 0f, cancelIntent(url)),
+        )
+        running.incrementAndGet()
+        jobs[url] = scope.launch { download(url, quality, title) }
+        return START_NOT_STICKY
+    }
+
+    private suspend fun download(url: String, quality: SocialVideoDownloader.SocialQuality, title: String?) {
+        try {
+            val folder = (Injekt.get<AnimeSourceManager>().get(AnimeVideosSource.ID) as? AnimeVideosSource)
+                ?.folder()
+            if (folder == null) {
+                logcat(LogPriority.ERROR) { "The videos folder is not available" }
+                notifier.failed()
+                return
+            }
+            var lastPercent = -1
+            val name = SocialVideoDownloader.download(
+                context = this,
+                url = url,
+                quality = quality,
+                folder = folder,
+                onProgress = { value, _ ->
+                    val percent = (value * 100).toInt()
+                    // One update per whole percent: the engine reports far more often than a card can
+                    // be redrawn, and every redraw is a call across the binder.
+                    if (percent != lastPercent) {
+                        lastPercent = percent
+                        startForeground(
+                            Notifications.ID_SOCIAL_DOWNLOAD_PROGRESS,
+                            notifier.progress(title, value, cancelIntent(url)),
+                        )
+                    }
+                },
+            )
+            if (url in cancelled) {
+                cancelled.remove(url)
+                return
+            }
+            if (name == null) {
+                notifier.failed()
+                return
+            }
+            // The new file belongs on the «Aniyomi videos» shelf straight away, and the entry it
+            // lands in is what the finished card opens.
+            val anime = Injekt.get<EnsureAnimeVideosLibrary>().awaitWithRefresh()
+            notifier.complete(title, name, anime?.id)
+        } catch (e: CancellationException) {
+            // He stopped it from the card; that is not a failure to report.
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e) { "Social download failed" }
+            notifier.failed()
+        } finally {
+            jobs.remove(url)
+            // The foreground card goes only when the last download this service carries is done.
+            if (running.decrementAndGet() <= 0) {
+                stopForegroundNow()
+                stopSelf()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    /** Takes the card down with the service, on both sides of API 24. */
+    private fun stopForegroundNow() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+    }
+
+    private fun cancelIntent(url: String): PendingIntent {
+        val intent = Intent(this, SocialDownloadService::class.java).apply {
+            action = ACTION_CANCEL
+            putExtra(EXTRA_URL, url)
+        }
+        return PendingIntent.getService(
+            this,
+            url.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    companion object {
+        private const val ACTION_CANCEL = "eu.kanade.tachiyomi.SOCIAL_DOWNLOAD_CANCEL"
+        private const val EXTRA_URL = "url"
+        private const val EXTRA_QUALITY = "quality"
+        private const val EXTRA_TITLE = "title"
+
+        /**
+         * Starts a download that belongs to the app, not to the screen it was started from.
+         *
+         * [title] is what the link was read as in the dialog, so the card can name the video from
+         * the first second instead of waiting for the engine to say its name again.
+         */
+        fun start(
+            context: Context,
+            url: String,
+            quality: SocialVideoDownloader.SocialQuality,
+            title: String?,
+        ) {
+            val intent = Intent(context, SocialDownloadService::class.java).apply {
+                putExtra(EXTRA_URL, url)
+                putExtra(EXTRA_QUALITY, quality.name)
+                putExtra(EXTRA_TITLE, title)
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+    }
+}
