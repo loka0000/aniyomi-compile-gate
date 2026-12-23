@@ -90,11 +90,17 @@ class TrackEpisode(
                 }
             }
             if (context.isOnline()) {
-                val due = ExtraTrackLink.due(
-                    extraEntries,
-                    tracks.associate { it.trackerId to it.totalEpisodes },
-                    episodeNumber,
-                )
+                // The rows above have just written the service's own total, and an entry counts from
+                // where its service's row ends: the totals are read after that block, not from the
+                // snapshot taken before it. With the snapshot, a row whose total had changed since
+                // the last refresh put every entry's offset off by the difference, and the number
+                // that reached the service was wrong.
+                val rowTotals: Map<Long, Long> = if (extraEntries.isEmpty()) {
+                    emptyMap()
+                } else {
+                    getTracks.await(animeId).associate { it.trackerId to it.totalEpisodes }
+                }
+                val due = ExtraTrackLink.due(extraEntries, rowTotals, episodeNumber)
 
                 val failures = due.mapNotNull { (entry, number) ->
                     val service = trackerManager.get(entry.trackerId)
