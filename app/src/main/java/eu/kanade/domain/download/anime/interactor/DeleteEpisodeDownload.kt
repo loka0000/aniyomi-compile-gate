@@ -13,7 +13,9 @@ class DeleteEpisodeDownload(
 
     suspend fun awaitAll(anime: Anime, vararg episodes: Episode) = withNonCancellableContext {
         sourceManager.get(anime.source)?.let { source ->
-            downloadManager.deleteEpisodes(episodes.toList(), anime, source)
+            // The read road: this is the deletion that follows marking watched, so the excluded
+            // category's «only what has been seen» rule applies to it.
+            downloadManager.deleteEpisodes(episodes.toList(), anime, source, onRead = true)
         }
     }
 }

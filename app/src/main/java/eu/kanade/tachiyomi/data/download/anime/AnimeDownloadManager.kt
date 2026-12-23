@@ -375,9 +375,15 @@ class AnimeDownloadManager(
      * @param anime the anime of the episodes.
      * @param source the source of the episodes.
      */
-    fun deleteEpisodes(episodes: List<Episode>, anime: Anime, source: AnimeSource) {
+    fun deleteEpisodes(
+        episodes: List<Episode>,
+        anime: Anime,
+        source: AnimeSource,
+        /** The deletion is the read one: he marked them watched, he did not ask for them gone. */
+        onRead: Boolean = false,
+    ) {
         launchIO {
-            deleteEpisodesNow(episodes, anime, source)
+            deleteEpisodesNow(episodes, anime, source, onRead)
         }
     }
 
@@ -392,8 +398,9 @@ class AnimeDownloadManager(
         episodes: List<Episode>,
         anime: Anime,
         source: AnimeSource,
+        onRead: Boolean = false,
     ): Boolean {
-        val filteredEpisodes = getEpisodesToDelete(episodes, anime)
+        val filteredEpisodes = getEpisodesToDelete(episodes, anime, onRead)
         if (filteredEpisodes.isEmpty()) {
             return true
         }
@@ -602,7 +609,12 @@ class AnimeDownloadManager(
         return filtered.filter { isEpisodeDownloaded(it.name, it.scanlator, anime.title, anime.source) }
     }
 
-    private suspend fun getEpisodesToDelete(episodes: List<Episode>, anime: Anime): List<Episode> {
+    private suspend fun getEpisodesToDelete(
+        episodes: List<Episode>,
+        anime: Anime,
+        /** Only a read deletes what has been seen; an explicit delete takes what he picked. */
+        onRead: Boolean = false,
+    ): List<Episode> {
         // Retrieve the categories that are set to exclude from being deleted on read
         val categoriesToExclude =
             downloadPreferences.removeExcludeAnimeCategories().get().map(String::toLong)
@@ -613,11 +625,15 @@ class AnimeDownloadManager(
         val categoriesForAnime = listOfNotNull(anime.id, anime.parentId)
             .flatMap { owner -> getCategories.await(owner).map { it.id } }
             .ifEmpty { listOf(0) }
-        val filteredCategoryAnime = if (categoriesForAnime.intersect(categoriesToExclude).isNotEmpty()) {
-            episodes.filterNot { it.seen }
-        } else {
-            episodes
-        }
+        // «Exclude from delete on read» is about the read: deleting on mark-seen takes only what
+        // has just been watched, and an explicit delete was left with nothing it could ever take -
+        // he asked for the file to go and it stayed, with nothing said.
+        val filteredCategoryAnime =
+            if (onRead && categoriesForAnime.intersect(categoriesToExclude).isNotEmpty()) {
+                episodes.filterNot { it.seen }
+            } else {
+                episodes
+            }
 
         return if (!downloadPreferences.removeBookmarkedChapters().get()) {
             filteredCategoryAnime.filterNot { it.bookmark }
