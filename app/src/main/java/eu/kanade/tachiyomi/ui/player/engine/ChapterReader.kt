@@ -17,9 +17,10 @@ data class ContainerChapter(
 /**
  * Reads chapters out of the media container itself, because Media3 does not expose them.
  *
- * MP4 is supported through the `chpl` (Nero) chapter box inside `moov`. Files that only carry a
- * QuickTime chapter track are not handled yet, and neither is MKV; both return an empty list instead
- * of failing, so the player simply shows no chapters for them.
+ * MP4 is read both ways it carries chapters: the `chpl` (Nero) box, which lives inside `moov/udta`,
+ * and a QuickTime chapter track, whose samples are the titles and whose `stco` chunk offsets are
+ * absolute positions in the file. MKV is read through its own EBML chapters. Anything else returns
+ * an empty list instead of failing, so the player simply shows no chapters for it.
  */
 @UnstableApi
 object ChapterReader {
