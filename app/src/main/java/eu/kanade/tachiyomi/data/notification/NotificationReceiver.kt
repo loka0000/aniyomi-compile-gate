@@ -324,7 +324,7 @@ class NotificationReceiver : BroadcastReceiver() {
                         if (anime != null) {
                             val source = sourceManager.get(anime.source)
                             if (source != null) {
-                                animeDownloadManager.deleteEpisodes(listOf(it), anime, source)
+                                animeDownloadManager.deleteEpisodes(listOf(it), anime, source, onRead = false)
                             }
                         }
                     }

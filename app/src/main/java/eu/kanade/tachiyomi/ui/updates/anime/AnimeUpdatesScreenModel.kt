@@ -464,8 +464,8 @@ class AnimeUpdatesScreenModel(
                     // Which of them the manager will really take: its bookmark and excluded-category
                     // filters keep some, and calling those NOT_DOWNLOADED left the row offering a
                     // download of a file that is still on the phone, with no cache change to clear it.
-                    val willDelete = downloadManager.episodesThatWouldBeDeleted(episodes, anime)
-                    downloadManager.deleteEpisodes(episodes, anime, source)
+                    val willDelete = downloadManager.episodesThatWouldBeDeleted(episodes, anime, onRead = false)
+                    downloadManager.deleteEpisodes(episodes, anime, source, onRead = false)
                     // Deleted by this screen, so the rows are told without waiting for the cache.
                     willDelete.forEach { downloadStates[it.id] = AnimeDownload.State.NOT_DOWNLOADED }
                 }

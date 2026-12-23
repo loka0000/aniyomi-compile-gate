@@ -609,7 +609,7 @@ class AnimeLibraryScreenModel(
                             // in the dialog removed nothing at all. The manager's folder road takes
                             // the file, its picture and its details, and drops the rows.
                             val episodes = getEpisodesByAnimeId.await(anime.id)
-                            downloadManager.deleteEpisodes(episodes, anime, source)
+                            downloadManager.deleteEpisodes(episodes, anime, source, onRead = false)
                         } else {
                             downloadManager.deleteAnime(anime, source)
                         }

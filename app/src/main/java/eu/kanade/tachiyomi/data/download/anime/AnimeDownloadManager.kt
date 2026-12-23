@@ -380,7 +380,7 @@ class AnimeDownloadManager(
         anime: Anime,
         source: AnimeSource,
         /** The deletion is the read one: he marked them watched, he did not ask for them gone. */
-        onRead: Boolean = false,
+        onRead: Boolean,
     ) {
         launchIO {
             deleteEpisodesNow(episodes, anime, source, onRead)
@@ -398,7 +398,7 @@ class AnimeDownloadManager(
         episodes: List<Episode>,
         anime: Anime,
         source: AnimeSource,
-        onRead: Boolean = false,
+        onRead: Boolean,
     ): Boolean {
         val filteredEpisodes = getEpisodesToDelete(episodes, anime, onRead)
         if (filteredEpisodes.isEmpty()) {
@@ -509,7 +509,8 @@ class AnimeDownloadManager(
      * @param anime the anime of the episodes.
      */
     suspend fun enqueueEpisodesToDelete(episodes: List<Episode>, anime: Anime) {
-        pendingDeleter.addEpisodes(getEpisodesToDelete(episodes, anime), anime)
+        // Queued for an explicit delete, so the read rule does not apply to it.
+        pendingDeleter.addEpisodes(getEpisodesToDelete(episodes, anime, onRead = false), anime)
     }
 
     /**
@@ -526,7 +527,7 @@ class AnimeDownloadManager(
                 // Only what has actually gone is forgotten: the record used to be dropped the
                 // moment the deletion was started, and a deletion that failed took the only note of
                 // the file with it.
-                if (deleteEpisodesNow(episodes, anime, source)) {
+                if (deleteEpisodesNow(episodes, anime, source, onRead = false)) {
                     pendingDeleter.removeDeleted(anime.id, episodes.map { it.id })
                 }
             }
@@ -599,7 +600,7 @@ class AnimeDownloadManager(
         episodes: List<Episode>,
         anime: Anime,
         /** The same flag the deletion is given, so the count and the deletion agree. */
-        onRead: Boolean = false,
+        onRead: Boolean,
     ): List<Episode> {
         // The filters come first, for both folders. The folder rule used to return every episode
         // before them, so the library and updates confirmations counted bookmarked videos and
@@ -618,7 +619,7 @@ class AnimeDownloadManager(
         episodes: List<Episode>,
         anime: Anime,
         /** Only a read deletes what has been seen; an explicit delete takes what he picked. */
-        onRead: Boolean = false,
+        onRead: Boolean,
     ): List<Episode> {
         // Retrieve the categories that are set to exclude from being deleted on read
         val categoriesToExclude =

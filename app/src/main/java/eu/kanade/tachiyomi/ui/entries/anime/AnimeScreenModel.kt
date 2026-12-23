@@ -557,6 +557,7 @@ class AnimeScreenModel(
                     getEpisodesByAnimeId.await(state.anime.id),
                     state.anime,
                     state.source,
+                    onRead = false,
                 )
             }
             return
@@ -1331,6 +1332,7 @@ class AnimeScreenModel(
                         episodes,
                         state.anime,
                         state.source,
+                        onRead = false,
                     )
                 }
             } catch (e: Throwable) {
