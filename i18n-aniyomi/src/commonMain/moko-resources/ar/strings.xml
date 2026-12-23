@@ -986,4 +986,5 @@
     <string name="subtitle_source_extension">الإضافة</string>
     <string name="subtitle_source_opensubtitles">OpenSubtitles · العربية</string>
     <string name="subtitle_source_sidecar_arabic">الحلقة المحمّلة · العربية</string>
+    <string name="season_tracker_not_linked">الموسم ده مش مربوط بتراكر</string>
 </resources>

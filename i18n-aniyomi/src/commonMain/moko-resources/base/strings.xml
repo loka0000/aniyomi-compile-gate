@@ -1037,4 +1037,5 @@
     <string name="subtitle_source_extension">The extension</string>
     <string name="subtitle_source_opensubtitles">OpenSubtitles · Arabic</string>
     <string name="subtitle_source_sidecar_arabic">Downloaded episode · Arabic</string>
+    <string name="season_tracker_not_linked">This season is not linked to a tracker</string>
 </resources>

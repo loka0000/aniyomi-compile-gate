@@ -1171,20 +1171,42 @@ class AnimeScreenModel(
         }
 
         // The series these episodes belong to, not the page's: a season card's episodes are the
-        // season's, and reporting the season's own episode numbers against the parent's track
-        // offered to set the parent's progress to a number that is not its own.
+        // season's.
         val seriesId = episodes.firstOrNull()?.animeId ?: animeId
+        val localMax = episodes.maxOf { it.episodeNumber }
 
-        refreshTrackers(seriesId)
+        // Which list is written, and with what number. A season entry has a track of its own only
+        // when he tracked that entry; otherwise its numbers go into the parent's list, and only on
+        // an offset that is fully known - a guessed number written into a tracker is one he cannot
+        // undo. Either way the number is in the confirmation below before anything is written.
+        val seasonHasOwnTrack = seriesId != animeId && getTracks.await(seriesId).isNotEmpty()
+        val trackedId: Long
+        val maxEpisodeNumber: Double
+        if (seriesId == animeId || seasonHasOwnTrack) {
+            trackedId = seriesId
+            maxEpisodeNumber = localMax
+        } else {
+            val mapped = parentEpisodeNumber(seriesId, localMax)
+            if (mapped == null) {
+                // Said out loud: doing nothing silently reads as «it worked».
+                withUIContext {
+                    context.toast(context.stringResource(AYMR.strings.season_tracker_not_linked))
+                }
+                return
+            }
+            trackedId = animeId
+            maxEpisodeNumber = mapped
+        }
 
-        val tracks = getTracks.await(seriesId)
-        val maxEpisodeNumber = episodes.maxOf { it.episodeNumber }
+        refreshTrackers(trackedId)
+
+        val tracks = getTracks.await(trackedId)
         val shouldPromptTrackingUpdate = tracks.any { track -> maxEpisodeNumber > track.lastEpisodeSeen }
 
         if (!shouldPromptTrackingUpdate) return
 
         if (autoTrackState == AutoTrackState.ALWAYS) {
-            trackEpisode.await(context, seriesId, maxEpisodeNumber)
+            trackEpisode.await(context, trackedId, maxEpisodeNumber)
             withUIContext {
                 context.toast(
                     context.stringResource(AYMR.strings.trackers_updated_summary_anime, maxEpisodeNumber.toInt()),
@@ -1201,8 +1223,28 @@ class AnimeScreenModel(
         )
 
         if (result == SnackbarResult.ActionPerformed) {
-            trackEpisode.await(context, seriesId, maxEpisodeNumber)
+            trackEpisode.await(context, trackedId, maxEpisodeNumber)
         }
+    }
+
+    /**
+     * The number [episodeNumber] of season [seasonId] would carry in its parent's list, or null when
+     * it cannot be worked out.
+     *
+     * Only when every season before it is finished and has a known episode count: the offset is a
+     * number written into his tracker, and a guess there is not something he can undo. An honest
+     * «not tracked» is better than a number nobody can support.
+     */
+    private fun parentEpisodeNumber(seasonId: Long, episodeNumber: Double): Double? {
+        val seasons = successState?.seasons ?: return null
+        val index = seasons.indexOfFirst { it.seasonAnime.anime.id == seasonId }
+        if (index <= 0) return null
+        val before = seasons.take(index).map { it.seasonAnime }
+        val complete = before.all { season ->
+            season.totalCount > 0L && season.anime.status == SAnime.COMPLETED.toLong()
+        }
+        if (!complete) return null
+        return before.sumOf { it.totalCount }.toDouble() + episodeNumber
     }
 
     private suspend fun refreshTrackers(
