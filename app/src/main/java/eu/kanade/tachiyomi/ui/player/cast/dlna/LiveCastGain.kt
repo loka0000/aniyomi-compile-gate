@@ -85,6 +85,15 @@ object LiveCastGain {
     /** How long the producer sleeps when it is ahead of the lead. */
     private const val PACE_SLEEP_MS = 150L
 
+    /**
+     * How long the live stream may produce nothing at all before it is given up on.
+     *
+     * Long enough to cover a set that stops reading for a while - the loop waits for it, and those
+     * waits reset the clock - and short enough that a codec which never says it is finished cannot
+     * hold the cast for the rest of the episode.
+     */
+    private const val LIVE_STALL_TIMEOUT_MS = 90_000L
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** One live stream: the folder of segments that grows as it is played, and the job filling it. */
@@ -407,26 +416,39 @@ object LiveCastGain {
         var playedMs = 0L
         var lastTick = System.currentTimeMillis()
         var firstMediaUs = -1L
+        // The loop ends only when the picture and the sound are both done, and the sound's «done»
+        // needs the decoder's end-of-stream to reach the encoder. A stream that produces nothing and
+        // is not waiting for the set is not going to finish: held open, this was two codecs and the
+        // open segment for the life of the process, with no ENDLIST and no watched mark.
+        var lastAdvanceAt = System.currentTimeMillis()
+        var lastAdvanceUs = -1L
 
         try {
             while (!pictureDone || !soundDone) {
                 // A cast stopped from the bar has nothing to write anywhere: the loops here are
                 // blocking codec calls, so this flag is the only way out of them.
                 if (live.stopped) throw kotlinx.coroutines.CancellationException("the cast was stopped")
+                if (System.currentTimeMillis() - lastAdvanceAt > LIVE_STALL_TIMEOUT_MS) {
+                    throw IllegalStateException("the live stream stopped advancing")
+                }
                 // The stream is made at the speed it is watched, not at the speed the phone can
                 // encode: without this the rest of the episode was muxed into flash in the first
                 // minutes, for a television reading three seconds ahead of the picture.
                 val now = System.currentTimeMillis()
                 if (firstMediaUs >= 0L) {
                     if (live.paused) {
+                        // A pause is not a stall: the clock waits for him, not for a codec.
                         lastTick = now
+                        lastAdvanceAt = now
                         Thread.sleep(PACE_SLEEP_MS)
                         continue
                     }
                     playedMs += now - lastTick
                     val produced = (segmentLastUs - firstMediaUs) / 1_000_000.0
                     if (produced > playedMs / 1000.0 + LEAD_SECONDS) {
+                        // Waiting for the set to read is not a stall either.
                         lastTick = now
+                        lastAdvanceAt = now
                         Thread.sleep(PACE_SLEEP_MS)
                         continue
                     }
@@ -491,6 +513,11 @@ object LiveCastGain {
                 }
                 if (firstMediaUs >= 0L) {
                     live.writtenMs = ((segmentLastUs - firstMediaUs) / 1_000L).coerceAtLeast(0L)
+                }
+                // Anything actually produced is progress, whatever the codecs say about finishing.
+                if (segmentLastUs != lastAdvanceUs) {
+                    lastAdvanceUs = segmentLastUs
+                    lastAdvanceAt = System.currentTimeMillis()
                 }
             }
             // The loop ends only when the picture and the sound are both done: every sample of the
@@ -570,6 +597,16 @@ object LiveCastGain {
         private var decoder: MediaCodec? = null
         private var encoder: MediaCodec? = null
         private val info = MediaCodec.BufferInfo()
+
+        /**
+         * The encoder's own description, kept apart from [info].
+         *
+         * [feed] drains the encoder from inside the decoder's own handling when the encoder is full,
+         * so with one object the encoder overwrote the flags the decoder's end-of-stream is read
+         * from. Missed, the sound never reported itself done and the producer loop had no exit but
+         * the user cancelling the cast.
+         */
+        private val encInfo = MediaCodec.BufferInfo()
         private var inputDone = false
 
         /** Set when the decoder's own output carried the end of the file. */
@@ -823,23 +860,26 @@ object LiveCastGain {
         /** Takes whatever the encoder has finished, so its buffers can be used again. */
         private fun drainEncoder() {
             val encode = encoder ?: return
-            var index = encode.dequeueOutputBuffer(info, 0)
+            var index = encode.dequeueOutputBuffer(encInfo, 0)
             while (index >= 0) {
                 val buffer = encode.getOutputBuffer(index)
-                if (buffer != null && info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                    val sample = ByteArray(info.size)
-                    buffer.position(info.offset)
-                    buffer.limit(info.offset + info.size)
+                if (buffer != null &&
+                    encInfo.size > 0 &&
+                    encInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0
+                ) {
+                    val sample = ByteArray(encInfo.size)
+                    buffer.position(encInfo.offset)
+                    buffer.limit(encInfo.offset + encInfo.size)
                     buffer.get(sample)
                     drained.addLast(
                         sample to MediaCodec.BufferInfo().apply {
-                            set(0, sample.size, info.presentationTimeUs, info.flags)
+                            set(0, sample.size, encInfo.presentationTimeUs, encInfo.flags)
                         },
                     )
                 }
-                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+                if (encInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
                 encode.releaseOutputBuffer(index, false)
-                index = encode.dequeueOutputBuffer(info, 0)
+                index = encode.dequeueOutputBuffer(encInfo, 0)
             }
         }
 
