@@ -29,7 +29,18 @@ class MangaDownloadStore(
     /**
      * Preference file where active downloads are stored.
      */
-    private val preferences = context.getSharedPreferences("active_downloads", Context.MODE_PRIVATE)
+    // Its own file: the anime store opened this same name, the two key by chapter id and episode id
+    // in id spaces that have nothing to do with each other, and restore() cleared the whole file - so
+    // opening the downloads page, which builds both managers, made one queue read the other's rows
+    // and then delete them.
+    private val preferences = context.getSharedPreferences("active_downloads_manga", Context.MODE_PRIVATE)
+
+    /**
+     * The file both stores used to share. Read once, for the queue that is already on his phone when
+     * he upgrades: entries written by this store carry a chapterId and are taken, entries written by
+     * the anime store carry an episodeId and do not decode here.
+     */
+    private val legacyPreferences = context.getSharedPreferences("active_downloads", Context.MODE_PRIVATE)
 
     /**
      * Counter used to keep the queue order.
@@ -111,10 +122,18 @@ class MangaDownloadStore(
      * Returns the list of downloads to restore. It should be called in a background thread.
      */
     fun restore(): List<MangaDownload> {
-        val objs = preferences.all
+        val stored = preferences.all
             .mapNotNull { it.value as? String }
             .mapNotNull { deserialize(it) }
-            .sortedBy { it.order }
+        // Nothing of its own yet: take what the shared file still holds for this queue, and leave
+        // that file alone - the anime store reads and clears its own rows from it.
+        val objs = (
+            stored.ifEmpty {
+                legacyPreferences.all
+                    .mapNotNull { it.value as? String }
+                    .mapNotNull { deserialize(it) }
+            }
+            ).sortedBy { it.order }
 
         val downloads = mutableListOf<MangaDownload>()
         if (objs.isNotEmpty()) {

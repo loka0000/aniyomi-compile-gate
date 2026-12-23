@@ -142,8 +142,11 @@ class AnimeDownloadStore(
             }
         }
 
-        // Clear the store, downloads will be added again immediately.
-        clear()
+        // Only the rows this restore took are removed. The file used to be cleared whole, and the
+        // manga store wrote its queue into the same name - so opening the downloads page, which
+        // builds both managers, deleted a queue nobody had looked at. The manga store has its own
+        // file now; this keeps an upgrade from losing the rows it has not migrated yet.
+        preferences.edit { objs.forEach { remove(it.episodeId.toString()) } }
         return downloads
     }
 
