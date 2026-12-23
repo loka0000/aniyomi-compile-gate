@@ -71,8 +71,6 @@ class MangaDownloadJob(context: Context, workerParams: WorkerParameters) : Corou
                     delay(DownloadSchedule.RECHECK_MS)
                 }
                 if (isStopped) return Result.success()
-                // The gate opened again: the next hold is a new one and is announced again.
-                holdAnnounced = false
             }
 
             var networkCheck = checkNetworkState(
