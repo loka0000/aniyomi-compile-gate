@@ -47,7 +47,13 @@ class DelayedAnimeTrackingUpdateJob(private val context: Context, workerParams: 
                     // row is gone - which is all it ever could do, and why the key changed.
                     is DelayedAnimeTrackingStore.DelayedAnimeTrackingItem.LegacyRow -> {
                         val track = getTracks.awaitOne(item.trackId)
-                        if (track == null) {
+                        // No row: not ours to delete. The old file is shared with the manga queue, so
+                        // a plain number that names no anime row may be a manga chapter's - dropped
+                        // here it would lose that chapter's update silently.
+                        if (track == null) return@forEach
+                        if (track.lastEpisodeSeen >= item.lastEpisodeSeen) {
+                            // Nothing left to send, so it goes: left behind, the queue never emptied
+                            // and the worker retried it four times and failed, every time.
                             delayedTrackingStore.removeAnimeItem(item.trackId)
                             return@forEach
                         }
@@ -55,21 +61,34 @@ class DelayedAnimeTrackingUpdateJob(private val context: Context, workerParams: 
                             "Updating delayed track item: ${track.animeId}, last episode read: ${item.lastEpisodeSeen}"
                         }
                         trackEpisode.await(context, track.animeId, item.lastEpisodeSeen, setupJobOnFailure = false)
+                        val after = getTracks.awaitOne(item.trackId)
+                        if (after == null || after.lastEpisodeSeen >= item.lastEpisodeSeen) {
+                            delayedTrackingStore.removeAnimeItem(item.trackId)
+                        }
                     }
                     // Queued by the show and the service: the row may have been re-inserted with
                     // another id since, so it is found by the show and not by the id it had.
                     is DelayedAnimeTrackingStore.DelayedAnimeTrackingItem.Show -> {
                         val track = getTracks.await(item.animeId).firstOrNull { it.trackerId == item.trackerId }
                         if (track != null) {
+                            if (track.lastEpisodeSeen >= item.lastEpisodeSeen) {
+                                delayedTrackingStore.removeAnimeRow(item.animeId, item.trackerId)
+                                return@forEach
+                            }
                             logcat(LogPriority.DEBUG) {
                                 "Updating delayed track item: ${item.animeId}, last episode read: ${item.lastEpisodeSeen}"
                             }
                             trackEpisode.await(context, item.animeId, item.lastEpisodeSeen, setupJobOnFailure = false)
-                        } else if (!updateByRemoteId(item, trackerManager)) {
-                            // Still nothing to write it to: left for the next drain.
-                            return@forEach
+                            // Gone only once the number is really on the row: this is the only
+                            // replay path the linked entries have as well, and a write that failed
+                            // took the episode with it.
+                            val after = getTracks.await(item.animeId).firstOrNull { it.trackerId == item.trackerId }
+                            if (after == null || after.lastEpisodeSeen >= item.lastEpisodeSeen) {
+                                delayedTrackingStore.removeAnimeRow(item.animeId, item.trackerId)
+                            }
+                        } else if (updateByRemoteId(item, trackerManager)) {
+                            delayedTrackingStore.removeAnimeRow(item.animeId, item.trackerId)
                         }
-                        delayedTrackingStore.removeAnimeRow(item.animeId, item.trackerId)
                     }
                 }
             }
