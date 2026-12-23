@@ -542,6 +542,14 @@ class MangaDownloader(
             // Do after download completes
             if (!isDownloadSuccessful(download, tmpDir)) {
                 download.status = MangaDownload.State.ERROR
+                // Said out loud, like the catch below: the drain path deliberately posts no paused or
+                // completed card when something failed, so this failure was shown nowhere at all.
+                notifier.onError(
+                    context.stringResource(AYMR.strings.download_error),
+                    download.chapter.name,
+                    download.manga.title,
+                    download.manga.id,
+                )
                 return
             }
 
