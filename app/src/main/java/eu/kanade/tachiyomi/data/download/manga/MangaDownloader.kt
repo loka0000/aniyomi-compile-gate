@@ -826,6 +826,11 @@ class MangaDownloader(
     }
 
     fun updateQueue(downloads: List<MangaDownload>) {
+        // The state flow, not the flow itself: comparing a StateFlow with a list is never true, so
+        // every reorder paused the queue, cleared it and refilled it - killing the transfer in flight
+        // even when nothing had moved.
+        if (queueState.value == downloads) return
+
         val wasRunning = isRunning
 
         if (downloads.isEmpty()) {
