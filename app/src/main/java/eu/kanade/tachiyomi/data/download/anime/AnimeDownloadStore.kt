@@ -4,7 +4,10 @@ import android.content.Context
 import androidx.core.content.edit
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
+import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -14,12 +17,14 @@ import tachiyomi.domain.items.episode.interactor.GetEpisode
 import tachiyomi.domain.source.anime.service.AnimeSourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * This class is used to persist active downloads across application restarts.
  */
 class AnimeDownloadStore(
     context: Context,
+    private val extensionManager: AnimeExtensionManager = Injekt.get(),
     private val sourceManager: AnimeSourceManager = Injekt.get(),
     private val json: Json = Injekt.get(),
     private val getAnime: GetAnime = Injekt.get(),
@@ -117,11 +122,18 @@ class AnimeDownloadStore(
         val undecodable = preferences.all
             .filterValues { (it as? String)?.let { value -> deserialize(value) } == null }
             .keys
-        val resolved = mutableSetOf<Long>()
         val objs = preferences.all
             .mapNotNull { it.value as? String }
             .mapNotNull { deserialize(it) }
             .sortedBy { it.order }
+
+        // The source map is filled by an IO coroutine at startup and this restore can reach it first.
+        // Without the wait every row failed to resolve and the queue came back empty; the timeout is
+        // the ceiling, not a failure - whatever is registered by then is what is used.
+        withTimeoutOrNull(30.seconds) {
+            extensionManager.isInitialized.first { it }
+            sourceManager.isInitialized.first { it }
+        }
 
         val downloads = mutableListOf<AnimeDownload>()
         if (objs.isNotEmpty()) {
@@ -146,15 +158,15 @@ class AnimeDownloadStore(
                     download.pausedByUser = obj.pausedByUser
                 }
                 downloads.add(download)
-                resolved += obj.episodeId
             }
         }
 
         // What was taken is removed, plus anything that does not decode. A decoded row that could not
         // be resolved stays, so an extension that is not registered yet does not cost him the queue.
-        preferences.edit {
-            undecodable.forEach { remove(it) }
-            resolved.forEach { remove(it.toString()) }
+        // Only what does not decode is removed; the rows that were taken are rewritten by the caller
+        // under the same keys.
+        if (undecodable.isNotEmpty()) {
+            preferences.edit { undecodable.forEach { remove(it) } }
         }
         return downloads
     }

@@ -3,8 +3,11 @@ package eu.kanade.tachiyomi.data.download.manga
 import android.content.Context
 import androidx.core.content.edit
 import eu.kanade.tachiyomi.data.download.manga.model.MangaDownload
+import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
 import eu.kanade.tachiyomi.source.online.HttpSource
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -14,12 +17,14 @@ import tachiyomi.domain.items.chapter.interactor.GetChapter
 import tachiyomi.domain.source.manga.service.MangaSourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * This class is used to persist active downloads across application restarts.
  */
 class MangaDownloadStore(
     context: Context,
+    private val extensionManager: MangaExtensionManager = Injekt.get(),
     private val sourceManager: MangaSourceManager = Injekt.get(),
     private val json: Json = Injekt.get(),
     private val getManga: GetManga = Injekt.get(),
@@ -126,11 +131,18 @@ class MangaDownloadStore(
         val undecodable = preferences.all
             .filterValues { (it as? String)?.let { value -> deserialize(value) } == null }
             .keys
-        val resolved = mutableSetOf<Long>()
         val objs = preferences.all
             .mapNotNull { it.value as? String }
             .mapNotNull { deserialize(it) }
             .sortedBy { it.order }
+
+        // The source map is filled by an IO coroutine at startup and this restore can reach it first.
+        // Without the wait every row failed to resolve and the queue came back empty; the timeout is
+        // the ceiling, not a failure - whatever is registered by then is what is used.
+        withTimeoutOrNull(30.seconds) {
+            extensionManager.isInitialized.first { it }
+            sourceManager.isInitialized.first { it }
+        }
 
         val downloads = mutableListOf<MangaDownload>()
         if (objs.isNotEmpty()) {
@@ -155,16 +167,17 @@ class MangaDownloadStore(
                     download.pausedByUser = obj.pausedByUser
                 }
                 downloads.add(download)
-                resolved += obj.chapterId
             }
         }
 
         // What was taken is removed, and what could not be resolved is left to be tried again on the
         // next launch - the caller rewrites the rows it holds, so clearing the file here would delete
         // an episode whose extension was not registered yet.
-        preferences.edit {
-            undecodable.forEach { remove(it) }
-            resolved.forEach { remove(it.toString()) }
+        // Only what does not decode is removed. The caller rewrites the rows it holds under the same
+        // keys, so deleting the resolved ones here bought nothing and opened a window: a kill between
+        // this and the caller's write lost the rows.
+        if (undecodable.isNotEmpty()) {
+            preferences.edit { undecodable.forEach { remove(it) } }
         }
         return downloads
     }
