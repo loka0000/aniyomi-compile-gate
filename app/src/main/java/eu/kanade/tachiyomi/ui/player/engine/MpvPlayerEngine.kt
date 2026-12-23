@@ -143,6 +143,11 @@ class MpvPlayerEngine(
         }
     }
 
+    // Not the path a picked file takes: applySubtitle, applyAudio and addSubtitleFile call MPVLib
+    // directly with «cached» (PlayerViewModel), and only Media3 goes through the engine method. So
+    // these two are the interface's shape and nothing more - do not read «select» here as what the
+    // player does, and do not route the calls through them without deciding cached versus select on
+    // a device.
     override fun addExternalSubtitle(uri: String, label: String, mimeType: String?) {
         MPVLib.command(arrayOf("sub-add", uri, "select", label))
     }
