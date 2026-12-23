@@ -1189,6 +1189,13 @@ class PlayerViewModel @JvmOverloads constructor(
         restoreTracksPending = true
     }
 
+    /** Puts this episode's own subtitle files back after the engine was given a new item. */
+    private fun reapplyAddedSubtitles() {
+        addedTracks.filterNot { it.isAudio }.forEach { track ->
+            applySubtitle(Uri.parse(track.uri), track.label, track.mimeType)
+        }
+    }
+
     /**
      * Puts the files he picked by hand back on the engine that now plays, and the selection with
      * them when the name is there exactly once. A name that is missing, or that appears twice, is
@@ -2929,6 +2936,10 @@ class PlayerViewModel @JvmOverloads constructor(
         // playing player and rebuilding it for a re-buffer a second into the episode.
         fetchArabicSubtitle(playable)
         activity.setVideo(playable)
+        // The subtitle files that belong to this episode go back on the item that was just set: a
+        // quality or server switch rebuilds it and the engine keeps nothing across that. The list is
+        // cleared when the episode changes, so nothing of the last one is here.
+        reapplyAddedSubtitles()
         // Recorded here, at the line that hands the video to the player, and nowhere earlier: a
         // video that was resolved and then failed never reaches this line, so the download row can
         // never learn a quality that did not play. Names rather than indices, because the indices

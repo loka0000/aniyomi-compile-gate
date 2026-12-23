@@ -768,14 +768,12 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
                 pendingSubtitles += config
                 return@onPlayerThread
             }
+            // The same file is not added twice: the view model puts the episode's own files back on
+            // every new item, and the one that arrived before the item is already here.
+            if ((externalSubtitles + pendingSubtitles).any { it.uri.toString() == uri && it.label == label }) {
+                return@onPlayerThread
+            }
             externalSubtitles += config
-            // Kept for the item that opens next as well. A quality or server switch rebuilds the
-            // item through setMedia, which clears this list and refills it from the pending one, so
-            // the file he had just picked was wiped before it could be drawn; and a downloaded
-            // episode's .ar.srt is fetched while the previous episode is still loaded, so it landed
-            // here and was wiped the moment the new item was set - from the second episode of a
-            // session the Arabic sidecar never appeared.
-            pendingSubtitles += config
             // A subtitle file added after the embedded ones were turned off was listed and never
             // drawn: selecting a track re-enables the text type, and adding a file is not a
             // selection. It is turned back on with the file that is about to be opened.
