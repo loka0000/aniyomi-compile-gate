@@ -1460,7 +1460,18 @@ class PlayerViewModel @JvmOverloads constructor(
         // off state is said again here, after the files are in: it belongs to this item, and the
         // restore was the last thing that undid it.
         if (subtitlesOffByUser) {
-            media3Engine()?.selectSubtitleTrack(null)
+            // Said to both engines, after the files are in: Media3 because a file added by hand turns
+            // the text type back on, and libmpv because a sub-add may select what it just added.
+            // Whether a non-empty flags argument on `sub-add <url> cached <title>` selects the file
+            // cannot be settled from this tree - there is no mpv source here, and the code says it
+            // was never decided on a device - so «off» is said explicitly either way.
+            val engine = media3Engine()
+            if (engine != null) {
+                engine.selectSubtitleTrack(null)
+            } else {
+                activity.player.secondarySid = -1
+                activity.player.sid = -1
+            }
         }
         // What was drawn before the files were handed over again, by name: the ids move when the
         // list is rebuilt, and a re-added file comes back unselected on every path, not only on an
@@ -3075,8 +3086,14 @@ class PlayerViewModel @JvmOverloads constructor(
         // server switch added it again - and a duplicated name made the restore-by-name give up, so
         // the subtitle he had selected was not put back after an engine switch.
         applySubtitle(Uri.fromFile(file), label, SubtitleMime.of(file.name), file.absolutePath)
-        // The same rule as a picked file: what arrived is what is drawn.
-        selectAddedSubtitle(label)
+        // The same rule as a picked file: what arrived is what is drawn - unless he has turned
+        // subtitles off for this item. Then the file is still added above and still recorded, so a
+        // restore has it and he can pick it from the sheet, but it is not selected and «off» stands.
+        // The auto-fetched Arabic subtitle lands on every load, so it used to draw itself back after
+        // he turned subtitles off.
+        if (!subtitlesOffByUser) {
+            selectAddedSubtitle(label)
+        }
         CastSubtitleSource.current = CastSubtitle(
             videoUrl = currentVideo.value?.videoUrl.orEmpty(),
             filePath = file.absolutePath,
