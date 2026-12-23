@@ -1382,6 +1382,13 @@ class PlayerViewModel @JvmOverloads constructor(
                 applySubtitle(uri, track.label, track.mimeType)
             }
         }
+        // A file added by hand carries SELECTION_FLAG_DEFAULT and turns the text type back on in the
+        // engine, so putting the files back after a switch redrew subtitles he had turned off. The
+        // off state is said again here, after the files are in: it belongs to this item, and the
+        // restore was the last thing that undid it.
+        if (subtitlesOffByUser) {
+            media3Engine()?.selectSubtitleTrack(null)
+        }
         // What was drawn before the files were handed over again, by name: the ids move when the
         // list is rebuilt, and a re-added file comes back unselected on every path, not only on an
         // engine switch - so the recorded subtitle is put back here as well.
