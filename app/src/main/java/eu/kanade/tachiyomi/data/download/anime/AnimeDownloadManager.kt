@@ -561,10 +561,10 @@ class AnimeDownloadManager(
                 // Only what has actually gone is forgotten: the record used to be dropped the
                 // moment the deletion was started, and a deletion that failed took the only note of
                 // the file with it.
-                // The same flag that filled the queue, so its own filter agrees with it - but this
-                // second pass is not a no-op: the pending store rebuilds its episodes with seen and
-                // bookmark false, so nothing here is filtered out again. The excluded-category and
-                // bookmark rules are applied once, when the episode is enqueued.
+                // The same flag that filled the queue, so the filter agrees with it. This second
+                // pass keeps everything it is given: the pending store rebuilds its episodes with
+                // seen = false and bookmark = false, so neither rule can filter anything here. Both
+                // rules were applied once, when the episode was enqueued.
                 val result = deleteEpisodesNow(episodes, anime, source, onRead = true)
                 pendingDeleter.removeDeleted(anime.id, result.settled.map { it.id })
             }
