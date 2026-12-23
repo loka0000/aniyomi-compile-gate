@@ -65,9 +65,16 @@ class RefreshAnimeTracks(
                     val rowTotal = rowsAfterRefresh.firstOrNull { it.trackerId == trackerId }?.totalEpisodes
                     if (rowTotal != null && rowTotal <= 0L) return@mapNotNull null
                     var offset = rowTotal ?: 0L
+                    // An entry that states no total cannot place the ones after it, so those are read
+                    // but never written a number - the same rule due() applies before it offers an
+                    // update. Counting from an offset that treated the unknown total as zero shifted
+                    // every later entry's recorded number down, and the sheet and the next prompt
+                    // drew that wrong number.
+                    var unplaceable = false
                     val reads = ofService.map { entry ->
-                        val at = offset
+                        val at = if (unplaceable) null else offset
                         offset += entry.totalEpisodes
+                        if (entry.totalEpisodes <= 0L) unplaceable = true
                         async {
                             val read = runCatching {
                                 val remote = service.animeService.refresh(entry.toTrack(animeId).toDbTrack())
@@ -86,9 +93,11 @@ class RefreshAnimeTracks(
                             ExtraTrackLink.setTotal(animeId, entry, total)
                         }
                         // Only forward: a number the service states that is behind what this device
-                        // already recorded is not written back over it.
-                        val number = at + lastSeen
-                        if (lastSeen > 0.0 && number > entry.lastEpisodeSeen) {
+                        // already recorded is not written back over it. And only where the entry could
+                        // be placed at all: a number computed past an entry of unknown length is not
+                        // the entry's number.
+                        val number = at?.let { it + lastSeen }
+                        if (number != null && lastSeen > 0.0 && number > entry.lastEpisodeSeen) {
                             ExtraTrackLink.setProgress(animeId, entry, number)
                         }
                     }.onFailure { failure = it }
