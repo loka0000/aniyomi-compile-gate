@@ -1409,6 +1409,12 @@ class PlayerViewModel @JvmOverloads constructor(
         restoreAudioLabel = _selectedAudio.value.takeIf { it >= 0 }
             ?.let { selected -> audioTracks.value.firstOrNull { it.id == selected }?.restoreKey() }
         restoreTracksPending = true
+        // The pick is owed again on the engine that is about to open the file, the same two lines a
+        // new item sets. An engine switch changes neither the item nor its token nor its address, so
+        // nothing else sets them: without this mpv's own re-pick was accepted as his choice, written
+        // into the record, and «off» - which carries no label to restore - was lost with it.
+        subtitlePickPending = true
+        audioPickPending = true
         // A new engine has been handed nothing yet, so the restore has to put every file on it.
         mpvAddedTracks.clear()
     }
