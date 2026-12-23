@@ -74,7 +74,7 @@ class DelayedAnimeTrackingStore(context: Context) {
                 trackId = trackId,
                 lastEpisodeSeen = it.value.toString().toDoubleOrNull() ?: return@mapNotNull null,
             )
-        }
+        }.toList()
     }
 
     /**
