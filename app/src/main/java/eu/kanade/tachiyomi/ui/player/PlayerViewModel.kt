@@ -1280,6 +1280,9 @@ class PlayerViewModel @JvmOverloads constructor(
         // onFinishLoadingTracks reads the record as «still there» and skips TrackSelect - the same
         // shape M15 removed from Media3, still present on this engine.
         if (audioPickPending) return
+        // An engine answer of -1 is «no track», and the off flag has to follow it: left false, the
+        // next track-list change treated it as an ordinary choice and could pick a track back over it.
+        audioOffByUser = id < 0
         _selectedAudio.update { id }
     }
 
@@ -1613,6 +1616,8 @@ class PlayerViewModel @JvmOverloads constructor(
         // a container-flagged default subtitle look like his choice, and the preferred subtitle
         // language was never applied on this engine.
         if (subtitlePickPending) return
+        // The same as the audio side: -1 from the engine is «no track», and the flag says so.
+        subtitlesOffByUser = sid < 0
         _selectedSubtitles.update { Pair(sid, secondarySid) }
     }
 
