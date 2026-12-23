@@ -1512,7 +1512,7 @@ object CastController : SessionManagerListener<CastSession> {
             if (!started) {
                 val refusal = dlnaRefusal(dlna)
                 lastRefusal = refusal
-                restorePrevious(dlna, previous, newItem.positionMs)
+                restorePrevious(dlna, previous)
                 return Result.failure(CastRefusedException(refusal))
             }
             rememberCast(newItem, castQueue, fromPlayer)
@@ -1586,7 +1586,7 @@ object CastController : SessionManagerListener<CastSession> {
         // played while the television sat on nothing.
         val refusal = dlnaRefusal(session)
         lastRefusal = refusal
-        restorePrevious(session, previous, newItem.positionMs)
+        restorePrevious(session, previous)
         // Said whatever started the cast. A DLNA set answers after cast() has already returned
         // true, so the bar's next/previous - which is only told by that answer - had nothing to
         // report and the press looked like it did nothing at all. Only the player's own path used
@@ -1600,7 +1600,7 @@ object CastController : SessionManagerListener<CastSession> {
      * cast when there was nothing on it. Both ways of handing a set an episode end up here, so the
      * two agree on what a refusal leaves behind.
      */
-    private suspend fun restorePrevious(session: DlnaSession, previous: PreviousCast?, newPositionMs: Long) {
+    private suspend fun restorePrevious(session: DlnaSession, previous: PreviousCast?) {
         val before = previous
         val restored = before != null &&
             withContext(Dispatchers.IO) {
@@ -1649,8 +1649,12 @@ object CastController : SessionManagerListener<CastSession> {
             // There was nothing to go back to: this cast ends here, with the record of it, rather
             // than leaving a bar and a card for an episode the set never took.
             runCatching { Injekt.get<CastRecord>().clear() }
-            // The phone comes back to where he cast from, not to the start of the episode.
-            lastDlnaPosition = newPositionMs
+            // The position is not moved onto the refused episode's second. endDlna settles the
+            // episode that is still in item - the one that was playing - and lastDlnaPosition is
+            // that episode's own last reading from the poll; the poll writes nothing while the set
+            // is switching, so it cannot belong to the refused one. Writing the refused episode's
+            // second here put it into the old episode's saved progress and could mark the old one
+            // watched on a second it never reached, and resumed the phone at that second too.
             endDlna(session)
         }
     }
