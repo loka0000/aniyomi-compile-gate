@@ -199,9 +199,7 @@ class MangaDownloadManager(
             addAll(0, downloads)
             reorderQueue(this)
         }
-        // The downloader's own flag, not a blocking WorkManager query: this is reached from
-        // ReaderViewModel.onCleared() on the main thread at every reader close.
-        if (!downloader.isRunning) startDownloads()
+        if (!MangaDownloadJob.isRunning(context)) startDownloads()
     }
 
     /**
