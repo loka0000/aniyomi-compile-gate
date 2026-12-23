@@ -560,6 +560,11 @@ class PlayerActivity : BaseActivity() {
         val speed = viewModel.playbackSpeed.value
         val wasPlaying = current.state.value.isPlaying
         val next = if (current.type == PlayerEngineType.MEDIA3) PlayerEngineType.MPV else PlayerEngineType.MEDIA3
+        // The new engine counts its items from zero again, and the item it opens first is 1. With
+        // the last engine's number still here, the guard below skipped the whole of onItemLoaded -
+        // which is the only caller of setupChapters and askForSkipTimes - so a switch back to
+        // Media3 lost the chapter list, the OP/ED marks and the skip button for that episode.
+        preparedItem = -1L
         if (current.type == PlayerEngineType.MEDIA3) {
             binding.playerEngineHost.detach()
         }
