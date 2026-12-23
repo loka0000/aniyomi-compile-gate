@@ -173,9 +173,14 @@ class PlayerActivity : BaseActivity() {
                 // numbers - resetState does not clear them and only the engine writes them - so the
                 // TV started at another episode's second and the bar and the end test compared
                 // against another episode's length, which is why a shorter episode played on the TV
-                // never looked finished. The resume point is what the player itself uses here.
+                // never looked finished. The resume point is what the player itself uses here, in
+                // its own unit: lastSecondSeen is already milliseconds (EpisodeProgress divides it by
+                // a thousand for the seconds the player counts), and the episode-pick path hands it
+                // to the engine as it stands. Multiplying it here made a 12:30 resume 208 hours - the
+                // set either faulted the seek and started at 0:00, or clamped to the end, where the
+                // episode finished at once and was marked watched and skipped.
                 positionMs = if (viewModel.isLoadingEpisode.value) {
-                    (episode.lastSecondSeen * 1000L).toLong()
+                    episode.lastSecondSeen
                 } else {
                     (viewModel.pos.value * 1000L).toLong()
                 },
