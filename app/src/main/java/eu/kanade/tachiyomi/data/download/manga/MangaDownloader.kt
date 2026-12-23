@@ -151,7 +151,10 @@ class MangaDownloader(
                 it.status == MangaDownload.State.QUEUE ||
                     (it.status == MangaDownload.State.PAUSED && !it.pausedByUser)
             }
-            if (runnable) MangaDownloadJob.start(context)
+            // Enqueuing while a worker is live cancels it (REPLACE), and the replacement exits at once
+            // because the downloader is already running - leaving the transfer with no foreground
+            // service. If this downloader is working, the worker is already there.
+            if (runnable && !isRunning) MangaDownloadJob.start(context)
         }
     }
 
