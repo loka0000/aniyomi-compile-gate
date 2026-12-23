@@ -125,8 +125,10 @@ fun TopRightPlayerControls(
             onClick = onAspectClick,
             onLongClick = onAspectLongClick,
         )
-        // One tap moves the speed a step for this episode only; the long press is the 2x boost, and
-        // the speed sheet with its "make it the default" lives in the more sheet.
+        // One tap moves the speed a step, and the step is kept for this series: setPlaybackSpeed
+        // writes the series' own speed (PlayerViewModel, seriesSpeed), so the next episode opens at
+        // it while another series does not. The long press is the 2x boost, which writes nothing,
+        // and the speed sheet with its "make it the default" lives in the more sheet.
         ControlsButton(
             text = stringResource(AYMR.strings.player_speed, playbackSpeed),
             onClick = {
