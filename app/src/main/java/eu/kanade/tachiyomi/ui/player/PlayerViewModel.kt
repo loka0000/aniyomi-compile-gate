@@ -1076,7 +1076,9 @@ class PlayerViewModel @JvmOverloads constructor(
             loadChaptersFromContainer()
             return
         }
-        val chapters = mutableListOf<IndexedSegment>()
+        // Not `chapters`: that name is this class's own flow, and a local of it shadowed the flow -
+        // the merge below could not be typed and did not compile.
+        val mpvChapters = mutableListOf<IndexedSegment>()
         val count = MPVLib.getPropertyInt("chapter-list/count") ?: 0
         for (i in 0 until count) {
             val title = MPVLib.getPropertyString("chapter-list/$i/title")
@@ -1084,7 +1086,7 @@ class PlayerViewModel @JvmOverloads constructor(
             // a `!!`, so a container that listed an entry with no time crashed the player; now that
             // one entry is left out and the rest of the list still shows.
             val time = MPVLib.getPropertyInt("chapter-list/$i/time") ?: continue
-            chapters.add(
+            mpvChapters.add(
                 IndexedSegment(
                     name = title,
                     start = time.toFloat(),
@@ -1096,7 +1098,7 @@ class PlayerViewModel @JvmOverloads constructor(
         // mpv's list while AniSkip's opening and ending marks are already in, and replacing the list
         // here wiped them until the network answered again.
         updateChapters(
-            (chapters.value + chapters)
+            (chapters.value + mpvChapters)
                 .distinctBy { it.start }
                 .sortedBy { it.start },
         )
