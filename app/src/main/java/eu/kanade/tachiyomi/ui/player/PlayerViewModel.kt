@@ -1083,6 +1083,15 @@ class PlayerViewModel @JvmOverloads constructor(
 
     private val addedTracks = mutableListOf<AddedTrack>()
 
+    /**
+     * The files this libmpv session was already handed, by kind and label.
+     *
+     * mpv keeps a «cached» track across the files it opens, and the restore runs again on every
+     * quality, server and engine switch: three switches listed the same subtitle four times. Media3
+     * refuses a file it already holds; this is the same guard for the engine that has no such list.
+     */
+    private val mpvAddedTracks = mutableSetOf<String>()
+
     /** Set by an engine switch: the picked files and the selection go back when the new engine is ready. */
     private var restoreTracksPending = false
 
@@ -1128,7 +1137,9 @@ class PlayerViewModel @JvmOverloads constructor(
         val path = (if (isContentUri) uri.openContentFd(activity) else url)
             ?: return
         SubtitleSources.note(label, SubtitleSources.DEVICE_FILE)
-        MPVLib.command(arrayOf("audio-add", path, "cached", label))
+        if (mpvAddedTracks.add("audio:$label")) {
+            MPVLib.command(arrayOf("audio-add", path, "cached", label))
+        }
     }
 
     fun selectAudio(id: Int) {
@@ -1244,7 +1255,7 @@ class PlayerViewModel @JvmOverloads constructor(
         }
         if (path == null) return
         media3Engine()?.addExternalSubtitle(uri = url, label = label, mimeType = mimeType)
-        if (mpvPlaying) {
+        if (mpvPlaying && mpvAddedTracks.add("sub:$label")) {
             MPVLib.command(arrayOf("sub-add", path, "cached", label))
         }
     }
@@ -1261,6 +1272,8 @@ class PlayerViewModel @JvmOverloads constructor(
         restoreAudioLabel = _selectedAudio.value.takeIf { it >= 0 }
             ?.let { selected -> audioTracks.value.firstOrNull { it.id == selected }?.name }
         restoreTracksPending = true
+        // A new engine has been handed nothing yet, so the restore has to put every file on it.
+        mpvAddedTracks.clear()
     }
 
     /**
@@ -2236,6 +2249,7 @@ class PlayerViewModel @JvmOverloads constructor(
         engineTrackSignature = null
         // What he picked by hand belongs to the episode that ended.
         addedTracks.clear()
+        mpvAddedTracks.clear()
         autoSkippedChapters.clear()
         restoreTracksPending = false
         restoreSubtitleLabel = null
