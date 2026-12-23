@@ -873,10 +873,15 @@ class PlayerViewModel @JvmOverloads constructor(
         // Never the «Off» row as the default: it is the first entry of the list, and taking it here
         // would turn every episode's subtitles off on load.
         if (subtitlesOffByUser) {
-            // Off stays off: a reload does not choose for him again.
+            // Off stays off: a reload does not choose for him again. On libmpv that means saying it
+            // again, the way the audio branch says aid = no: the file is reloaded, mpv picks a
+            // subtitle of its own, and its sid observer writes that choice back.
+            _selectedSubtitles.update { _ -> Pair(-1, -1) }
             if (engine != null) {
-                _selectedSubtitles.update { _ -> Pair(-1, -1) }
                 engine.selectSubtitleTrack(null)
+            } else {
+                activity.player.secondarySid = -1
+                activity.player.sid = -1
             }
         } else {
             (preferredSubtitle ?: subtitleTracks.value.firstOrNull { it.id != -1 })?.let {
