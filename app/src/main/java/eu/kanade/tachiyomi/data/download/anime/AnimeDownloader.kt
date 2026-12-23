@@ -1556,7 +1556,7 @@ class AnimeDownloader(
         val wasRunning = isRunning
 
         pause()
-        internalClearQueue()
+        internalClearQueue(emptyList())
         addAllToQueue(downloads)
 
         if (wasRunning) {
