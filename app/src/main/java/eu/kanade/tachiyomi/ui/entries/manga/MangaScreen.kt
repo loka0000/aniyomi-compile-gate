@@ -205,7 +205,12 @@ class MangaScreen(
             is MangaScreenModel.Dialog.ConfirmDeleteDownloads -> {
                 val count = dialog.chapters.size
                 val message = if (dialog.markRead.isNotEmpty()) {
-                    pluralStringResource(AYMR.plurals.confirm_delete_downloads_mark_read, count, count)
+                    pluralStringResource(
+                        AYMR.plurals.confirm_delete_downloads_mark_read,
+                        dialog.markRead.count { !it.read },
+                        dialog.markRead.count { !it.read },
+                        count,
+                    )
                 } else {
                     pluralStringResource(AYMR.plurals.confirm_delete_downloads_chapters, count, count)
                 }

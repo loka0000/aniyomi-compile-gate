@@ -81,8 +81,8 @@
         <item quantity="other">%1$d downloaded chapters will be deleted.</item>
     </plurals>
     <plurals name="confirm_delete_downloads_mark_read">
-        <item quantity="one">Marking %1$d chapter as read also deletes its downloaded file.</item>
-        <item quantity="other">Marking %1$d chapters as read also deletes their downloaded files.</item>
+        <item quantity="one">Marking %1$d chapter as read also deletes %2$d downloaded file.</item>
+        <item quantity="other">Marking %1$d chapters as read also deletes %2$d downloaded files.</item>
     </plurals>
     <plurals name="season_download_started">
         <item quantity="one">Downloading %1$d episode of this season</item>

@@ -510,6 +510,7 @@ class MangaLibraryScreenModel(
             downloadPreferences.removeAfterMarkedAsRead().get()
         ) {
             screenModelScope.launchIO {
+                var markedCount = 0
                 val count = mangas.sumOf { selected ->
                     // The state the write is about to produce, the same way the deletion is handed
                     // it: with the pre-write objects the excluded category and the bookmark rule kept
@@ -517,6 +518,7 @@ class MangaLibraryScreenModel(
                     val chapters = getChaptersByMangaId.await(selected.manga.id)
                         .filterNot { it.read }
                         .map { it.copy(read = true) }
+                    markedCount += chapters.size
                     if (chapters.isEmpty()) {
                         0
                     } else {
@@ -530,6 +532,7 @@ class MangaLibraryScreenModel(
                             dialog = Dialog.ConfirmMarkRead(
                                 manga = mangas.map { it.manga },
                                 count = count,
+                                markedCount = markedCount,
                             ),
                         )
                     }
@@ -815,7 +818,7 @@ class MangaLibraryScreenModel(
             val initialSelection: ImmutableList<CheckboxState<Category>>,
         ) : Dialog
         data class DeleteManga(val manga: List<Manga>) : Dialog
-        data class ConfirmMarkRead(val manga: List<Manga>, val count: Int) : Dialog
+        data class ConfirmMarkRead(val manga: List<Manga>, val count: Int, val markedCount: Int) : Dialog
     }
 
     @Immutable

@@ -295,7 +295,8 @@ data object MangaLibraryTab : Tab {
                     onKeepFiles = { screenModel.keepDownloadsAndMarkRead(dialog) },
                     message = pluralStringResource(
                         AYMR.plurals.confirm_delete_downloads_mark_read,
-                        dialog.count,
+                        dialog.markedCount,
+                        dialog.markedCount,
                         dialog.count,
                     ),
                 )

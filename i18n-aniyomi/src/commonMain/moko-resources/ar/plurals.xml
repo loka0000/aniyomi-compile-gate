@@ -162,11 +162,11 @@
     </plurals>
     <plurals name="confirm_delete_downloads_mark_read">
         <item quantity="zero">تعليم القراءة مش هيمسح أي ملف.</item>
-        <item quantity="one">تعليم فصل واحد كمقروء هيمسح ملفه المحمّل.</item>
-        <item quantity="two">تعليم فصلين كمقروء هيمسح ملفاتهم المحمّلة.</item>
-        <item quantity="few">تعليم %1$d فصول كمقروء هيمسح ملفاتهم المحمّلة.</item>
-        <item quantity="many">تعليم %1$d فصل كمقروء هيمسح ملفاتهم المحمّلة.</item>
-        <item quantity="other">تعليم %1$d فصل كمقروء هيمسح ملفاتهم المحمّلة.</item>
+        <item quantity="one">تعليم فصل واحد كمقروء هيمسح %2$d ملف محمّل.</item>
+        <item quantity="two">تعليم فصلين كمقروء هيمسح %2$d ملف محمّل.</item>
+        <item quantity="few">تعليم %1$d فصول كمقروء هيمسح %2$d ملف محمّل.</item>
+        <item quantity="many">تعليم %1$d فصل كمقروء هيمسح %2$d ملف محمّل.</item>
+        <item quantity="other">تعليم %1$d فصل كمقروء هيمسح %2$d ملف محمّل.</item>
     </plurals>
     <plurals name="season_download_started">
         <item quantity="zero">مفيش حلقات بتتنزّل من الموسم ده.</item>

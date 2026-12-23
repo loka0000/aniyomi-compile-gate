@@ -90,7 +90,8 @@ fun Screen.mangaUpdatesTab(
                         onKeepFiles = { screenModel.keepDownloadsAndMarkRead(dialog) },
                         message = pluralStringResource(
                             AYMR.plurals.confirm_delete_downloads_mark_read,
-                            dialog.count,
+                            dialog.chapters.count { !it.read },
+                            dialog.chapters.count { !it.read },
                             dialog.count,
                         ),
                     )
