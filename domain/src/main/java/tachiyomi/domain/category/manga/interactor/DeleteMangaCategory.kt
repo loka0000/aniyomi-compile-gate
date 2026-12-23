@@ -37,7 +37,10 @@ class DeleteMangaCategory(
 
         val categoryPreferences = listOf(
             libraryPreferences.mangaUpdateCategories(),
-            libraryPreferences.mangaUpdateCategories(),
+            // The exclude list was never cleaned and the update list was cleaned twice, so a removed
+            // category's id stayed in the exclude set and a later category reusing that id was
+            // excluded without anyone asking for it.
+            libraryPreferences.mangaUpdateCategoriesExclude(),
             downloadPreferences.removeExcludeCategories(),
             downloadPreferences.downloadNewChapterCategories(),
             downloadPreferences.downloadNewChapterCategoriesExclude(),
