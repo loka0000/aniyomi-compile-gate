@@ -1252,7 +1252,11 @@ class PlayerViewModel @JvmOverloads constructor(
             ?: return
         SubtitleSources.note(label, SubtitleSources.DEVICE_FILE)
         if (mpvAddedTracks.add("audio:$label")) {
-            MPVLib.command(arrayOf("audio-add", path, "cached", label))
+            // The same idempotence as the subtitle: a track the engine already lists is not added
+            // again, so a switch back cannot duplicate the name the restore looks for.
+            if (audioTracks.value.none { it.name == label }) {
+                MPVLib.command(arrayOf("audio-add", path, "cached", label))
+            }
         }
     }
 
@@ -1393,7 +1397,14 @@ class PlayerViewModel @JvmOverloads constructor(
         if (path == null) return
         media3Engine()?.addExternalSubtitle(uri = url, label = label, mimeType = mimeType)
         if (mpvPlaying && mpvAddedTracks.add("sub:$label")) {
-            MPVLib.command(arrayOf("sub-add", path, "cached", label))
+            // The engine's own list is asked as well: prepareTrackRestore clears mpvAddedTracks on
+            // every engine switch, but the libmpv session is the same object, so if mpv keeps a
+            // cached external track across stop, switching back added it a second time, the name
+            // appeared twice and the restore-by-name gave up. Skipping an add the engine already
+            // holds is right whether it keeps them or not.
+            if (subtitleTracks.value.none { it.name == label }) {
+                MPVLib.command(arrayOf("sub-add", path, "cached", label))
+            }
         }
     }
 
