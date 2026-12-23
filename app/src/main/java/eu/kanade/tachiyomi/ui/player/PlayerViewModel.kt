@@ -2881,7 +2881,7 @@ class PlayerViewModel @JvmOverloads constructor(
         )
     }
 
-    private fun fetchArabicSubtitle(video: Video) {
+    private fun fetchArabicSubtitle(video: Video, loadToken: Int) {
         val preferences = Injekt.get<SubtitlePreferences>()
         if (!preferences.autoArabicSubtitles().get()) return
         if (preferences.openSubtitlesApiKey().get().isBlank()) return
@@ -2891,7 +2891,12 @@ class PlayerViewModel @JvmOverloads constructor(
             // A downloaded episode carries its subtitle next to it, so nothing is fetched for it.
             val sidecar = sidecarSubtitle(video.videoUrl)
             if (sidecar != null) {
-                addSubtitleFile(sidecar, SIDECAR_LABEL, SubtitleSources.SIDECAR)
+                // Attached only to the item it was found for: the fetch outlives the item when he
+                // changes episode while it runs, and the result used to land on whatever was
+                // playing by then - one episode's Arabic sidecar attached to the next.
+                if (loadToken == itemLoadToken) {
+                    addSubtitleFile(sidecar, SIDECAR_LABEL, SubtitleSources.SIDECAR)
+                }
                 return@launchIO
             }
             val file = ArabicSubtitles.fetch(
@@ -2906,7 +2911,9 @@ class PlayerViewModel @JvmOverloads constructor(
                 episode = episode.episode_number.toInt(),
                 videoUrl = video.videoUrl,
             ) ?: return@launchIO
-            addSubtitleFile(file, OPEN_SUBTITLES_LABEL, SubtitleSources.OPEN_SUBTITLES)
+            if (loadToken == itemLoadToken) {
+                addSubtitleFile(file, OPEN_SUBTITLES_LABEL, SubtitleSources.OPEN_SUBTITLES)
+            }
         }
     }
 
@@ -3029,14 +3036,18 @@ class PlayerViewModel @JvmOverloads constructor(
         // the address of the part already on the phone, which is what the toast above promises and
         // what the engine-switch path already re-opens through `currentVideo`. Handing the player
         // the resolved address instead meant the partial-stream path never ran at all.
-        // Asked for before the player is handed the video, not after: a subtitle already on disk is
-        // then waiting when the item opens and is attached with it, instead of being added to a
-        // playing player and rebuilding it for a re-buffer a second into the episode.
-        fetchArabicSubtitle(playable)
         // A new item, so the files of this episode have to be put back on it once it is ready.
         // Applied from here they would arrive before the item and be cleared by it: setVideo only
         // launches its coroutine, which is why a quality switch dropped what an engine switch kept.
+        // Bumped before the subtitle fetch, so the fetch can tell whether the item it was asked for
+        // is still the one playing when it answers.
         itemLoadToken++
+        val loadToken = itemLoadToken
+        // Asked for before the player is handed the video, not after: a subtitle already on disk is
+        // then waiting when the item opens and is attached with it, instead of being added to a
+        // playing player and rebuilding it for a re-buffer a second into the episode. It is told
+        // which item it is for, because it outlives it when he changes episode while it runs.
+        fetchArabicSubtitle(playable, loadToken)
         activity.setVideo(playable)
         // Recorded here, at the line that hands the video to the player, and nowhere earlier: a
         // video that was resolved and then failed never reaches this line, so the download row can
