@@ -1272,13 +1272,21 @@ class AnimeScreenModel(
      */
     private fun parentEpisodeNumber(seasonId: Long, episodeNumber: Double): Double? {
         val seasons = successState?.seasons ?: return null
-        val index = seasons.indexOfFirst { it.seasonAnime.anime.id == seasonId }
+        // Ordered here, by the season's own number: this list is whatever the screen is sorted by -
+        // unseen count, last seen, fetched, alphabet - and the query behind it has no ORDER BY, so
+        // "the seasons before it" taken from it were a different set and the sum was a number
+        // nobody could support written into his tracker. A season with no number is a special and
+        // sits outside the parent's numbering, so it can never be placed.
+        val ordered = seasons
+            .filter { it.seasonAnime.anime.seasonNumber > 0 }
+            .sortedBy { it.seasonAnime.anime.seasonNumber }
+        val index = ordered.indexOfFirst { it.seasonAnime.anime.id == seasonId }
         // Only a season that is not on this page has no number. The first season is index 0, and it
         // used to be refused with the rest: its episodes carry their own numbers in the parent's
         // list, `before` is empty and the sum below is zero, which is the answer - refusing it told
         // him the season was not linked while the parent was, and moved nothing.
         if (index < 0) return null
-        val before = seasons.take(index).map { it.seasonAnime }
+        val before = ordered.take(index).map { it.seasonAnime }
         val complete = before.all { season ->
             season.totalCount > 0L && season.anime.status == SAnime.COMPLETED.toLong()
         }
