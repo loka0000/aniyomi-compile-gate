@@ -22,10 +22,17 @@ object PlaylistSniffer {
 
     private val answers = ConcurrentHashMap<String, Boolean>()
 
+    /**
+     * The probe runs on the way to the player, before the item reaches the engine, so its cost is
+     * time between the tap and the picture: five seconds to connect and five to read was up to ten
+     * seconds of nothing on a link that never answers. A link that is slow to answer is not the
+     * playlist this looks for - a playlist is a few bytes of text - so the whole call is capped.
+     */
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+            .connectTimeout(2, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(2, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
             .build()
     }
 
