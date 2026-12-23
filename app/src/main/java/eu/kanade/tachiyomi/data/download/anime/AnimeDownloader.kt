@@ -1521,12 +1521,11 @@ class AnimeDownloader(
         removeFromQueueIf { it.anime.id == anime.id }
     }
 
-    private fun internalClearQueue(kept: List<AnimeDownload>) {
+    private fun internalClearQueue(removed: List<AnimeDownload>) {
         _queueState.update { current ->
-            // Worked out inside the write: computing it before pause() dropped a row queued in that
-            // window from memory and never rewrote it.
-            val keptIds = kept.mapTo(mutableSetOf()) { it.episode.id }
-            val leaving = current.filterNot { it.episode.id in keptIds }
+            // Named by the caller from the snapshot it built its list from: a row that arrived after
+            // that snapshot is not leaving, and inferring it from the live queue deleted the row from
+            // the file for good.
             current.forEach { download ->
                 if (download.status == AnimeDownload.State.DOWNLOADING ||
                     download.status == AnimeDownload.State.QUEUE
@@ -1536,7 +1535,7 @@ class AnimeDownloader(
             }
             // Only the rows that are leaving: clearing the whole file destroyed rows the adapter never
             // held, and the caller then rewrites only the list it was handed.
-            store.removeAll(leaving)
+            store.removeAll(removed)
             emptyList()
         }
     }
@@ -1556,8 +1555,11 @@ class AnimeDownloader(
 
         val wasRunning = isRunning
 
+        // Taken before pause(), and it is the snapshot the caller's list is compared against.
+        val before = queueState.value
+        val removed = before.filter { old -> downloads.none { it.episode.id == old.episode.id } }
         pause()
-        internalClearQueue(emptyList())
+        internalClearQueue(removed)
         addAllToQueue(downloads)
 
         if (wasRunning) {
