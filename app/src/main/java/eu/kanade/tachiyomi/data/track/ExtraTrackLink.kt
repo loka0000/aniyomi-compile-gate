@@ -76,6 +76,10 @@ object ExtraTrackLink {
             val rowTotal = rowTotals[trackerId]
             if (rowTotal != null && rowTotal <= 0L) return@forEach
             var offset = rowTotal ?: 0L
+            // An entry that states no total cannot place the ones after it: they used to be counted
+            // from an offset that treated it as zero, so their number was wrong - the same harm the
+            // confirmation exists to prevent, one level down from the row.
+            var unplaceable = false
             ofService.forEach { entry ->
                 // The episode number keeps its fraction: 12.5 counted from an offset of 12 used to
                 // be sent as 0, and the entry never moved past its first episode.
@@ -83,9 +87,10 @@ object ExtraTrackLink {
                 // Never past the entry's own last episode: the service would reject it, and an
                 // entry that states no total takes what the series gives it.
                 val insideEntry = entry.totalEpisodes <= 0L || number <= entry.totalEpisodes
-                if (number >= 1 && insideEntry && episodeNumber > entry.lastEpisodeSeen) {
+                if (!unplaceable && number >= 1 && insideEntry && episodeNumber > entry.lastEpisodeSeen) {
                     due += entry to number
                 }
+                if (entry.totalEpisodes <= 0L) unplaceable = true
                 offset += entry.totalEpisodes
             }
         }
