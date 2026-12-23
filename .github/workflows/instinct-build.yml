@@ -1,0 +1,40 @@
+name: instinct build
+on:
+  push:
+    branches: ['**']
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Build APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 17
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build FlexibleAdapter from source
+        run: bash .github/scripts/build-flexible-adapter.sh
+      - name: Check code format
+        run: ./gradlew spotlessCheck
+      - name: Assemble release
+        run: ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts assembleRelease -Penable-updater
+      - name: Unit tests
+        run: ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts testReleaseUnitTest
+      - name: Upload APKs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apks
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: warn
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: |
+            app/build/reports/tests/**
+          if-no-files-found: ignore
