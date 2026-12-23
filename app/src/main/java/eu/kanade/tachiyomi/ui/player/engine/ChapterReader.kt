@@ -120,16 +120,27 @@ object ChapterReader {
         }
     }
 
-    /** Parses the `chpl` box out of a `moov` payload. */
-    private fun parseChpl(moov: ByteArray): List<ContainerChapter> {
-        var offset = 0
-        while (offset + 8 <= moov.size) {
-            val buffer = ByteBuffer.wrap(moov, offset, moov.size - offset).order(ByteOrder.BIG_ENDIAN)
+    /**
+     * Parses the `chpl` box out of a `moov` payload, and out of its `udta` box.
+     *
+     * The Nero box is written inside `moov/udta`, not at the top of `moov`, so a file that carries
+     * its chapters only that way showed none at all. Anything else in `udta` is skipped.
+     */
+    private fun parseChpl(moov: ByteArray): List<ContainerChapter> = findChpl(moov, 0, moov.size)
+
+    private fun findChpl(data: ByteArray, start: Int, end: Int): List<ContainerChapter> {
+        var offset = start
+        while (offset + 8 <= end) {
+            val buffer = ByteBuffer.wrap(data, offset, end - offset).order(ByteOrder.BIG_ENDIAN)
             val size = buffer.int.toLong() and 0xFFFFFFFFL
-            val type = String(moov, offset + 4, 4, Charsets.US_ASCII)
-            if (size < 8 || offset + size > moov.size) break
-            if (type == "chpl") {
-                return parseChplPayload(moov, offset + 8, (offset + size).toInt())
+            val type = String(data, offset + 4, 4, Charsets.US_ASCII)
+            if (size < 8 || offset + size > end) break
+            when (type) {
+                "chpl" -> return parseChplPayload(data, offset + 8, (offset + size).toInt())
+                "udta" -> {
+                    val found = findChpl(data, offset + 8, (offset + size).toInt())
+                    if (found.isNotEmpty()) return found
+                }
             }
             offset += size.toInt()
         }
