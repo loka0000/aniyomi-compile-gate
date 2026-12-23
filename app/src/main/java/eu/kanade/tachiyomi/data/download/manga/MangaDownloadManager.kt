@@ -89,9 +89,10 @@ class MangaDownloadManager(
      * Tells the downloader to begin downloads.
      */
     fun startDownloads() {
-        if (downloader.isRunning) return
-
-        if (MangaDownloadJob.isRunning(context)) {
+        // No blocking WorkManager query here: getWorkInfosForUniqueWork(...).get() blocks, and this is
+        // reached from a broadcast receiver on the notification path. The downloader knows whether it
+        // is working; if it is, the rows are already being consumed and the worker is already there.
+        if (downloader.isRunning) {
             downloader.start()
         } else {
             MangaDownloadJob.start(context)
