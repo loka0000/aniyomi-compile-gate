@@ -2160,6 +2160,10 @@ class PlayerViewModel @JvmOverloads constructor(
         _selectedSubtitles.update { Pair(-1, -1) }
         subtitlesOffByUser = false
         audioOffByUser = false
+        // The tags belong to the episode that ended. Clearing them on every load instead wiped the
+        // tag of a subtitle that had already been added for this one - a fast sidecar lost its
+        // source, and a quality switch took the tag off every file that came back with it.
+        SubtitleSources.clear()
         engineAudioTrackIds = emptyList()
         engineSubtitleTrackIds = emptyList()
         engineTrackSignature = null
@@ -2932,7 +2936,6 @@ class PlayerViewModel @JvmOverloads constructor(
             withUIContext { Injekt.get<Application>().toast(message) }
         }
 
-        SubtitleSources.clear()
         _currentVideo.update { _ -> playable }
 
         qualityIndex = Pair(hosterIndex, videoIndex)
