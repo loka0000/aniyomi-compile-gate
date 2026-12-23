@@ -532,9 +532,13 @@ class ExternalIntents {
      * @param anime the anime of the episode.
      */
     private suspend fun deleteEpisodeIfNeeded(episode: Episode, anime: Anime) {
-        // Determine which episode should be deleted and enqueue
+        // Determine which episode should be deleted and enqueue.
+        // Ascending, in the order he watches: the slot below the episode he just watched is the one
+        // before it. The source order here was descending (newest first), so the slot was the NEXT
+        // episode - and with delete-after-watched on, a rewatch deleted the file of an episode he
+        // had not watched yet while a forward binge deleted nothing.
         val sortFunction: (Episode, Episode) -> Int = when (anime.sorting) {
-            Anime.EPISODE_SORTING_SOURCE -> { c1, c2 -> c2.sourceOrder.compareTo(c1.sourceOrder) }
+            Anime.EPISODE_SORTING_SOURCE -> { c1, c2 -> c1.sourceOrder.compareTo(c2.sourceOrder) }
             Anime.EPISODE_SORTING_NUMBER -> { c1, c2 -> c1.episodeNumber.compareTo(c2.episodeNumber) }
             Anime.EPISODE_SORTING_UPLOAD_DATE -> { c1, c2 -> c1.dateUpload.compareTo(c2.dateUpload) }
             else -> throw NotImplementedError("Unknown sorting method")
