@@ -125,6 +125,16 @@ class AnimeDownloader(
     val restoring: StateFlow<Boolean> = _restoring.asStateFlow()
 
     /**
+     * Set by [clearQueue] as its first statement, and read once by the init coroutine after [store.restore]
+     * returns. A clear that begins before that read wins whatever the restore saw in the store - the flag
+     * only ever moves in one direction during the window - and the restored rows are then dropped instead
+     * of being put back into the queue and onto disk. It is reset when it is consumed, so it cannot affect
+     * a later clear, and a clear that begins after the read is an ordinary clear.
+     */
+    @Volatile
+    private var clearedDuringRestore = false
+
+    /**
      * Queue where active downloads are kept.
      */
     private val _queueState = MutableStateFlow<List<AnimeDownload>>(emptyList())
@@ -183,7 +193,14 @@ class AnimeDownloader(
     init {
         scope.launch {
             val episodes = async { store.restore() }
-            addAllToQueue(episodes.await(), fromRestore = true)
+            val restored = episodes.await()
+            // A «Clear» that began while the restore was blocked owns the queue: drop the rows rather than
+            // putting them back, in memory and on disk.
+            if (clearedDuringRestore) {
+                clearedDuringRestore = false
+            } else {
+                addAllToQueue(restored)
+            }
             _restoring.value = false
             // The manga queue learned this the hard way: a queue that survives a restart and then does
             // not carry on reads as broken. The worker checks the wifi-only rule and the schedule gate
@@ -399,6 +416,9 @@ class AnimeDownloader(
      * Removes everything from the queue.
      */
     fun clearQueue() {
+        // First, before cancelling jobs or touching the queue: a restore that is still running must not put
+        // these rows back after the clear has emptied everything.
+        clearedDuringRestore = true
         cancelDownloaderJob()
 
         partials.clearAll()
@@ -1502,7 +1522,7 @@ class AnimeDownloader(
         }
     }
 
-    private fun addAllToQueue(downloads: List<AnimeDownload>, fromRestore: Boolean = false) {
+    private fun addAllToQueue(downloads: List<AnimeDownload>) {
         _queueState.update {
             // Deduped before the write: the write used to come first, so memory kept the old row and the
             // file got the new one - and two rows for one episode meant one never left QUEUE, so the job
@@ -1522,14 +1542,7 @@ class AnimeDownloader(
                     download.status = AnimeDownload.State.QUEUE
                 }
             }
-            if (fromRestore) {
-                // The store re-checks the clear-epoch at the write, under the same monitor clear() takes:
-                // a «Clear» that wins keeps the queue empty in memory as well as on disk, so the cleared
-                // episodes do not download in this session and the page does not show them again.
-                if (!store.addRestored(added)) return@update it
-            } else {
-                store.addAll(added)
-            }
+            store.addAll(added)
             it + added
         }
     }
