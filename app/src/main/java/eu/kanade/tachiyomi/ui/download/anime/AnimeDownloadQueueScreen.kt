@@ -82,8 +82,15 @@ fun AnimeDownloadQueueScreen(
         }
         // The store can hold rows the queue could not resolve this launch: the page said «no downloads»
         // while the overflow still offered «cancel all».
+        val storedRowCount by screenModel.storedRowCount.collectAsState()
+        val restoring by screenModel.restoring.collectAsState()
         if (downloadList.isEmpty()) {
-            if (!screenModel.hasStoredRows()) {
+            // The store has not finished restoring: rows may be about to appear, so say nothing and
+            // offer nothing to clear rather than call them unresolvable.
+            if (restoring) {
+                return@Scaffold
+            }
+            if (storedRowCount == 0) {
                 EmptyScreen(
                     stringRes = MR.strings.information_no_downloads,
                     modifier = Modifier.padding(contentPadding),
@@ -91,7 +98,7 @@ fun AnimeDownloadQueueScreen(
                 return@Scaffold
             }
             UnresolvedQueueNotice(
-                count = screenModel.storedRowCount(),
+                count = storedRowCount,
                 onClear = screenModel::clearQueue,
                 modifier = Modifier.padding(contentPadding),
             )

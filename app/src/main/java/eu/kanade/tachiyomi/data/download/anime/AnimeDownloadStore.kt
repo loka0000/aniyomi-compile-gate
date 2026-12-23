@@ -5,6 +5,9 @@ import androidx.core.content.edit
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
 import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -42,6 +45,18 @@ class AnimeDownloadStore(
     private var counter = 0
 
     /**
+     * How many rows the file holds, as a flow. The queue page explains an empty list from this, so it
+     * has to change when the store does: a plain function read at composition time never did, and the
+     * page kept its stale count after «Clear».
+     */
+    private val _count = MutableStateFlow(preferences.all.size)
+    val count: StateFlow<Int> = _count.asStateFlow()
+
+    private fun publishCount() {
+        _count.value = preferences.all.size
+    }
+
+    /**
      * Adds a list of downloads to the store.
      *
      * @param downloads the list of downloads to add.
@@ -50,6 +65,7 @@ class AnimeDownloadStore(
         preferences.edit {
             downloads.forEach { putString(getKey(it), serialize(it)) }
         }
+        publishCount()
     }
 
     /**
@@ -65,6 +81,7 @@ class AnimeDownloadStore(
             ?.order
             ?: counter++
         preferences.edit { putString(key, serialize(download, order)) }
+        publishCount()
     }
 
     /** Rewrites these entries where they already sit. */
@@ -81,6 +98,7 @@ class AnimeDownloadStore(
         preferences.edit {
             remove(getKey(download))
         }
+        publishCount()
     }
 
     /**
@@ -92,6 +110,7 @@ class AnimeDownloadStore(
         preferences.edit {
             downloads.forEach { remove(getKey(it)) }
         }
+        publishCount()
     }
 
     /**
@@ -108,6 +127,7 @@ class AnimeDownloadStore(
         preferences.edit {
             clear()
         }
+        publishCount()
     }
 
     /**
@@ -179,6 +199,7 @@ class AnimeDownloadStore(
         if (undecodable.isNotEmpty()) {
             preferences.edit { undecodable.forEach { remove(it) } }
         }
+        publishCount()
         return downloads
     }
 

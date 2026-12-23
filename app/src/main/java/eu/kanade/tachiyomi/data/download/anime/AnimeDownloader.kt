@@ -47,6 +47,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -111,9 +112,17 @@ class AnimeDownloader(
     val hasStoredRows: Boolean
         get() = store.hasEntries()
 
-    /** How many rows the store holds, including ones this launch could not resolve. */
-    val storedRowCount: Int
-        get() = store.entryCount()
+    /** How many rows the store holds, including ones this launch could not resolve, as a flow. */
+    val storedRowCount: StateFlow<Int> = store.count
+
+    /**
+     * Whether the store is still restoring. Rows may be about to appear, so the queue page must not
+     * claim an empty store while this is true: the restore waits up to thirty seconds for the source
+     * map, and at a cold start the page could otherwise say «their source is not installed» and offer
+     * to clear rows that were on their way in.
+     */
+    private val _restoring = MutableStateFlow(true)
+    val restoring: StateFlow<Boolean> = _restoring.asStateFlow()
 
     /**
      * Queue where active downloads are kept.
@@ -165,6 +174,7 @@ class AnimeDownloader(
         scope.launch {
             val episodes = async { store.restore() }
             addAllToQueue(episodes.await())
+            _restoring.value = false
             // The manga queue learned this the hard way: a queue that survives a restart and then does
             // not carry on reads as broken. The worker checks the wifi-only rule and the schedule gate
             // itself, so this only has to ask.

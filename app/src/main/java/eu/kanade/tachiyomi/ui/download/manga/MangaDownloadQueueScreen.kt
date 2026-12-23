@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -37,8 +38,15 @@ fun DownloadQueueScreen(
     Scaffold {
         // The store can hold rows the queue could not resolve this launch: the page says «no downloads»
         // and the overflow still offers «cancel all», which contradict each other.
+        val storedRowCount by screenModel.storedRowCount.collectAsState()
+        val restoring by screenModel.restoring.collectAsState()
         if (downloadList.isEmpty()) {
-            if (!screenModel.hasStoredRows()) {
+            // The store has not finished restoring: rows may be about to appear, so say nothing and
+            // offer nothing to clear rather than call them unresolvable.
+            if (restoring) {
+                return@Scaffold
+            }
+            if (storedRowCount == 0) {
                 EmptyScreen(
                     stringRes = MR.strings.information_no_downloads,
                     modifier = Modifier.padding(contentPadding),
@@ -46,7 +54,7 @@ fun DownloadQueueScreen(
                 return@Scaffold
             }
             UnresolvedQueueNotice(
-                count = screenModel.storedRowCount(),
+                count = storedRowCount,
                 onClear = screenModel::clearQueue,
                 modifier = Modifier.padding(contentPadding),
             )

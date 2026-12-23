@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.source.anime.isVideosFolder
 import eu.kanade.tachiyomi.util.size
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emitAll
@@ -74,8 +75,12 @@ class AnimeDownloadManager(
         get() = downloader.hasStoredRows
 
     /** How many rows the store holds, including ones this launch could not resolve. */
-    val storedRowCount: Int
+    val storedRowCount: StateFlow<Int>
         get() = downloader.storedRowCount
+
+    /** Whether the store is still restoring, so the queue page can hold off explaining an empty list. */
+    val restoring: StateFlow<Boolean>
+        get() = downloader.restoring
     fun downloaderStop(reason: String? = null) = downloader.stop(reason)
 
     val isDownloaderRunning
@@ -349,8 +354,13 @@ class AnimeDownloadManager(
      */
     fun refreshQueue() {
         if (!downloader.isRunning) return
+        // The downloader is stopped here, so the worker has to be what starts it again: startDownloads()
+        // enqueues it with ExistingWorkPolicy.REPLACE, which cancels the worker that is polling and
+        // leaves exactly one, and the new worker asks the gate and starts the transfer itself. Starting
+        // the downloader here instead left the old worker to see isRunning go false and true inside one
+        // of its polls and return success - the queue then ran with no foreground service and no gate.
         downloader.pause()
-        downloader.start()
+        startDownloads()
     }
 
     /**
@@ -544,7 +554,7 @@ class AnimeDownloadManager(
             if (queueState.value.isEmpty()) {
                 downloader.stop()
             } else if (queueState.value.isNotEmpty()) {
-                downloader.start()
+                startDownloads()
             }
         }
     }

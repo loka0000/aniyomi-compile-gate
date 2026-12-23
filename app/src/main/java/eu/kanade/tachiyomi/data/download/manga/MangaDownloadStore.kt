@@ -5,6 +5,9 @@ import androidx.core.content.edit
 import eu.kanade.tachiyomi.data.download.manga.model.MangaDownload
 import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
 import eu.kanade.tachiyomi.source.online.HttpSource
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -47,6 +50,18 @@ class MangaDownloadStore(
     private var counter = 0
 
     /**
+     * How many rows the file holds, as a flow. The queue page explains an empty list from this, so it
+     * has to change when the store does: a plain function read at composition time never did, and the
+     * page kept its stale count after «Clear».
+     */
+    private val _count = MutableStateFlow(preferences.all.size)
+    val count: StateFlow<Int> = _count.asStateFlow()
+
+    private fun publishCount() {
+        _count.value = preferences.all.size
+    }
+
+    /**
      * Adds a list of downloads to the store.
      *
      * @param downloads the list of downloads to add.
@@ -55,6 +70,7 @@ class MangaDownloadStore(
         preferences.edit {
             downloads.forEach { putString(getKey(it), serialize(it)) }
         }
+        publishCount()
     }
 
     /**
@@ -70,6 +86,7 @@ class MangaDownloadStore(
             ?.order
             ?: counter++
         preferences.edit { putString(key, serialize(download, order)) }
+        publishCount()
     }
 
     /** Rewrites these entries where they already sit. */
@@ -86,6 +103,7 @@ class MangaDownloadStore(
         preferences.edit {
             remove(getKey(download))
         }
+        publishCount()
     }
 
     /**
@@ -97,6 +115,7 @@ class MangaDownloadStore(
         preferences.edit {
             downloads.forEach { remove(getKey(it)) }
         }
+        publishCount()
     }
 
     /** Whether the file holds any row at all, including ones this launch could not resolve. */
@@ -112,6 +131,7 @@ class MangaDownloadStore(
         preferences.edit {
             clear()
         }
+        publishCount()
     }
 
     /**
@@ -190,6 +210,7 @@ class MangaDownloadStore(
         if (undecodable.isNotEmpty()) {
             preferences.edit { undecodable.forEach { remove(it) } }
         }
+        publishCount()
         return downloads
     }
 

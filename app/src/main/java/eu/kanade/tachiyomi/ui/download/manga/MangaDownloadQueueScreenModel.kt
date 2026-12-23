@@ -12,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -145,8 +146,17 @@ class MangaDownloadQueueScreenModel(
     /** Whether the store still holds rows, so «Clear queue» can be offered even with nothing shown. */
     fun hasStoredRows(): Boolean = downloadManager.hasStoredRows
 
-    /** How many queued rows cannot be shown because their source is not installed. */
-    fun storedRowCount(): Int = downloadManager.storedRowCount
+    /**
+     * How many queued rows cannot be shown because their source is not installed, as a flow: the page
+     * has to drop the notice when the queue is cleared, and clearing sets the queue to a list equal to
+     * the current one, which MutableStateFlow does not emit.
+     */
+    val storedRowCount: StateFlow<Int> = downloadManager.storedRowCount
+        .stateIn(screenModelScope, SharingStarted.WhileSubscribed(5000), downloadManager.storedRowCount.value)
+
+    /** Whether the store is still restoring: rows may be about to appear, so the notice must wait. */
+    val restoring: StateFlow<Boolean> = downloadManager.restoring
+        .stateIn(screenModelScope, SharingStarted.WhileSubscribed(5000), true)
 
     fun getDownloadStatusFlow() = downloadManager.statusFlow()
     fun getDownloadProgressFlow() = downloadManager.progressFlow()

@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.util.size
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emitAll
@@ -86,8 +87,12 @@ class MangaDownloadManager(
         get() = downloader.hasStoredRows
 
     /** How many rows the store holds, including ones this launch could not resolve. */
-    val storedRowCount: Int
+    val storedRowCount: StateFlow<Int>
         get() = downloader.storedRowCount
+
+    /** Whether the store is still restoring, so the queue page can hold off explaining an empty list. */
+    val restoring: StateFlow<Boolean>
+        get() = downloader.restoring
     fun downloaderStop(reason: String? = null, failed: Boolean = false) = downloader.stop(reason, failed)
 
     val isDownloaderRunning
