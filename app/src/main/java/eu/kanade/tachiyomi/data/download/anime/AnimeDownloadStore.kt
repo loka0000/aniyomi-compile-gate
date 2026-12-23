@@ -67,6 +67,10 @@ class AnimeDownloadStore(
      */
     private val clearEpoch = AtomicLong(0)
 
+    /** The epoch the rows returned by the last [restore] belong to. */
+    @Volatile
+    private var lastSnapshotEpoch = -1L
+
     private fun publishCount() {
         // Inside the flow's CAS retry loop: a plain read-then-assign is not atomic with the mutation, and
         // two threads do mutate this store - the downloader job on IO finishing a row, the UI clearing or
@@ -236,8 +240,21 @@ class AnimeDownloadStore(
             publishCount()
             return emptyList()
         }
+        lastSnapshotEpoch = epoch
         publishCount()
         return downloads
+    }
+
+    /**
+     * Writes the rows a restore produced, re-checking the clear-epoch at the write itself.
+     *
+     * The restore's own check is not enough: a «Clear» that lands between that check and this write is
+     * never seen, the caller puts the cleared rows straight back into the file, and the next launch
+     * restores and downloads them again.
+     */
+    fun addRestored(downloads: List<AnimeDownload>) {
+        if (clearEpoch.get() != lastSnapshotEpoch) return
+        addAll(downloads)
     }
 
     /**

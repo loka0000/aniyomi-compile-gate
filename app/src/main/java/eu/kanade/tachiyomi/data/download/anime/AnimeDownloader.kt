@@ -39,6 +39,7 @@ import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.storage.toFFmpegString
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.isOnline
+import eu.kanade.tachiyomi.util.system.networkStateFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -155,9 +156,16 @@ class AnimeDownloader(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
-     * Job object for download queue management
+     * Jobs that have been launched and have not finished, oldest first. The oldest owns the queue and the
+     * <name>_tmp folder: it can be inside a blocking write that is not a cancellation point, and a job
+     * created to follow it joins it instead of writing beside it. A list rather than one reference: a
+     * second pause cancelled the follower - which was only suspended in join() - and dropped the writer
+     * from the reference while it was still writing.
      */
-    private var downloaderJob: Job? = null
+    private val liveDownloaderJobs = mutableListOf<Job>()
+
+    /** Guards [liveDownloaderJobs]. Launching is a check-then-act and two starts can land together. */
+    private val launchLock = Any()
 
     /**
      * Preference for user's choice of external downloader
@@ -169,14 +177,14 @@ class AnimeDownloader(
      */
     val isRunning: Boolean
         // A job that has been asked to stop is not running any more as far as the caller is concerned,
-        // but it is still alive and may still be inside a blocking write: the launch below waits for it
-        // rather than writing the same rows beside it.
-        get() = downloaderJob?.let { it.isActive && !it.isCancelled } ?: false
+        // but it may still be alive inside a blocking write: the launch below waits for it rather than
+        // writing the same rows beside it. The lock makes the read see a complete list.
+        get() = synchronized(launchLock) { liveDownloaderJobs.any { it.isActive && !it.isCancelled } }
 
     init {
         scope.launch {
             val episodes = async { store.restore() }
-            addAllToQueue(episodes.await())
+            addAllToQueue(episodes.await(), fromRestore = true)
             _restoring.value = false
             // The manga queue learned this the hard way: a queue that survives a restart and then does
             // not carry on reads as broken. The worker checks the wifi-only rule and the schedule gate
@@ -188,6 +196,31 @@ class AnimeDownloader(
             // Enqueuing while a worker is live cancels it (REPLACE) and the replacement exits at once.
             if (runnable && !isRunning) AnimeDownloadJob.start(context)
         }
+
+        // A queue waiting on the network is woken here rather than by WorkManager's retry backoff. On
+        // mobile data with the wifi-only rule on, the worker's CONNECTED constraint is satisfied, so a
+        // retry really runs the worker on every attempt - each time a little later - and posts the same
+        // warning each time. This enqueues one worker the moment the connection (and the rule) allows, and
+        // does nothing at all while it does not. It cannot strand the queue: a row waiting on the network
+        // is QUEUE, the worker is enqueued on this change, and the app's own start enqueues it as well.
+        scope.launch {
+            combine(
+                context.networkStateFlow(),
+                downloadPreferences.downloadOnlyOverWifi().changes(),
+            ) { state, onlyWifi -> state.isOnline && (!onlyWifi || state.isWifi) }
+                .distinctUntilChanged()
+                .collect { usable ->
+                    if (usable && !isRunning && hasResumableDownloads()) {
+                        AnimeDownloadJob.start(context)
+                    }
+                }
+        }
+    }
+
+    /** Rows still waiting on the world: queued ones, and ones the world paused rather than him. */
+    private fun hasResumableDownloads(): Boolean = queueState.value.any {
+        it.status == AnimeDownload.State.QUEUE ||
+            (it.status == AnimeDownload.State.PAUSED && !it.pausedByUser)
     }
 
     /**
@@ -405,84 +438,85 @@ class AnimeDownloader(
      * Prepares the jobs to start downloading.
      */
     private fun launchDownloaderJob() {
-        if (isRunning) return
+        // Check and act under one lock: the player closing while the queue page's resume-all runs used to
+        // let both read «not running» and both launch, and the join alone only fixed the sequential case.
+        synchronized(launchLock) {
+            if (liveDownloaderJobs.any { it.isActive && !it.isCancelled }) return
+            // The oldest job that has not finished still owns the queue and the same <name>_tmp folder,
+            // even when it was cancelled: cancel() only asks, and it can be inside a blocking write that is
+            // not a cancellation point. Join it rather than writing beside it.
+            val previous = liveDownloaderJobs.firstOrNull { !it.isCompleted }
+            val job = scope.launch {
+                previous?.join()
+                val slots = downloadPreferences.downloadSlots().get()
+                val activeDownloadsFlow = combine(queueState, queueRevision) { queue, _ -> queue }
+                    .transformLatest { queue ->
+                        while (true) {
+                            val activeDownloads = queue.asSequence()
+                                .filter {
+                                    it.status.value <= AnimeDownload.State.DOWNLOADING.value
+                                } // Ignore completed downloads, leave them in the queue
+                                .groupBy { it.source }
+                                // One episode per source, and as many sources at once as he asked for. The
+                                // number is read here, so changing it takes effect the next time the queue
+                                // is looked at instead of at the next start of the app.
+                                .toList().take(slots.coerceIn(1, MAX_SLOTS))
+                                .map { (_, downloads) -> downloads.first() }
+                            emit(activeDownloads)
 
-        // The previous job may have been cancelled without having finished yet - cancel() only asks, and
-        // the coroutine can be inside a blocking write that is not a cancellation point. It still owns
-        // the queue and the same <name>_tmp folder, so this job waits for it before touching either.
-        val previous = downloaderJob
-        val job = scope.launch {
-            previous?.join()
-            val slots = downloadPreferences.downloadSlots().get()
-            val activeDownloadsFlow = combine(queueState, queueRevision) { queue, _ -> queue }
-                .transformLatest { queue ->
-                    while (true) {
-                        val activeDownloads = queue.asSequence()
-                            .filter {
-                                it.status.value <= AnimeDownload.State.DOWNLOADING.value
-                            } // Ignore completed downloads, leave them in the queue
-                            .groupBy { it.source }
-                            // One episode per source, and as many sources at once as he asked for. The
-                            // number is read here, so changing it takes effect the next time the queue
-                            // is looked at instead of at the next start of the app.
-                            .toList().take(slots.coerceIn(1, MAX_SLOTS))
-                            .map { (_, downloads) -> downloads.first() }
-                        emit(activeDownloads)
+                            if (activeDownloads.isEmpty()) break
 
-                        if (activeDownloads.isEmpty()) break
+                            // Suspend until a download enters the ERROR state
+                            val activeDownloadsErroredFlow =
+                                combine(activeDownloads.map(AnimeDownload::statusFlow)) { states ->
+                                    states.contains(AnimeDownload.State.ERROR)
+                                }.filter { it }
+                            activeDownloadsErroredFlow.first()
+                        }
 
-                        // Suspend until a download enters the ERROR state
-                        val activeDownloadsErroredFlow =
-                            combine(activeDownloads.map(AnimeDownload::statusFlow)) { states ->
-                                states.contains(AnimeDownload.State.ERROR)
-                            }.filter { it }
-                        activeDownloadsErroredFlow.first()
-                    }
+                        if (areAllAnimeDownloadsFinished()) {
+                            // A run that ended with a failed row is not a pause. downloadEpisode catches
+                            // its own failure, so stop(failed = true) below is never reached from there;
+                            // with no reason this call posted «Download paused» and offered a Resume that
+                            // lifts only PAUSED rows - every tap started the worker, found nothing
+                            // runnable and re-posted the same card. The ERROR row keeps its meaning: it is
+                            // still ERROR, and the error notification is the one that names it.
+                            stop(failed = queueState.value.any { it.status == AnimeDownload.State.ERROR })
+                        }
+                    }.distinctUntilChanged()
 
-                    if (areAllAnimeDownloadsFinished()) {
-                        // A run that ended with a failed row is not a pause. downloadEpisode catches
-                        // its own failure, so stop(failed = true) below is never reached from there;
-                        // with no reason this call posted «Download paused» and offered a Resume that
-                        // lifts only PAUSED rows - every tap started the worker, found nothing
-                        // runnable and re-posted the same card. The ERROR row keeps its meaning: it is
-                        // still ERROR, and the error notification is the one that names it.
-                        stop(failed = queueState.value.any { it.status == AnimeDownload.State.ERROR })
-                    }
-                }.distinctUntilChanged()
+                // Use supervisorScope to cancel child jobs when the downloader job is cancelled
+                supervisorScope {
+                    // Keyed by the episode, not by the download object: AnimeDownload is a data class
+                    // with `var video` in its constructor, so its hashCode changes the moment a fresh
+                    // link replaces the video - the next emission then failed to find the row and a
+                    // second transfer for the same episode ran beside the first.
+                    val downloadJobs = mutableMapOf<Long, Job>()
 
-            // Use supervisorScope to cancel child jobs when the downloader job is cancelled
-            supervisorScope {
-                // Keyed by the episode, not by the download object: AnimeDownload is a data class
-                // with `var video` in its constructor, so its hashCode changes the moment a fresh
-                // link replaces the video - the next emission then failed to find the row and a
-                // second transfer for the same episode ran beside the first.
-                val downloadJobs = mutableMapOf<Long, Job>()
+                    activeDownloadsFlow.collectLatest { activeDownloads ->
+                        val activeIds = activeDownloads.mapTo(mutableSetOf()) { it.episode.id }
+                        val downloadJobsToStop = downloadJobs.filter { it.key !in activeIds }
+                        downloadJobsToStop.forEach { (episodeId, job) ->
+                            job.cancel()
+                            downloadJobs.remove(episodeId)
+                        }
 
-                activeDownloadsFlow.collectLatest { activeDownloads ->
-                    val activeIds = activeDownloads.mapTo(mutableSetOf()) { it.episode.id }
-                    val downloadJobsToStop = downloadJobs.filter { it.key !in activeIds }
-                    downloadJobsToStop.forEach { (episodeId, job) ->
-                        job.cancel()
-                        downloadJobs.remove(episodeId)
-                    }
-
-                    val downloadsToStart = activeDownloads.filter { it.episode.id !in downloadJobs }
-                    downloadsToStart.forEach { download ->
-                        downloadJobs[download.episode.id] = launchDownloadJob(download)
+                        val downloadsToStart = activeDownloads.filter { it.episode.id !in downloadJobs }
+                        downloadsToStart.forEach { download ->
+                            downloadJobs[download.episode.id] = launchDownloadJob(download)
+                        }
                     }
                 }
             }
-        }
-        job.invokeOnCompletion {
-            // Only this job clears the reference, so an older one finishing late does not forget a
-            // newer one.
-            if (downloaderJob === job) {
-                downloaderJob = null
+            liveDownloaderJobs += job
+            job.invokeOnCompletion {
+                synchronized(launchLock) { liveDownloaderJobs.remove(job) }
             }
-        }
-        downloaderJob = job
-        if (job.isCompleted && downloaderJob === job) {
-            downloaderJob = null
+            // Registered after the add: a job that finished before the handler was attached is removed
+            // here, so the list cannot keep a dead job and make the next launch join nothing.
+            if (job.isCompleted) {
+                liveDownloaderJobs.remove(job)
+            }
         }
     }
 
@@ -516,7 +550,10 @@ class AnimeDownloader(
         // The reference is not dropped here: cancel() only asks, and the job's own completion clears it.
         // Keeping it lets the next launch wait for this job to really finish, so a start() in the window
         // after a pause cannot put a second job on the same queue and the same temp folder.
-        downloaderJob?.cancel()
+        // Every live job, not only the newest: the oldest owns the queue and the temp folder, and
+        // cancelling only the newest left the writer running with nothing watching it.
+        val live = synchronized(launchLock) { liveDownloaderJobs.toList() }
+        live.forEach { it.cancel() }
     }
 
     /**
@@ -1491,7 +1528,7 @@ class AnimeDownloader(
         }
     }
 
-    private fun addAllToQueue(downloads: List<AnimeDownload>) {
+    private fun addAllToQueue(downloads: List<AnimeDownload>, fromRestore: Boolean = false) {
         _queueState.update {
             // Deduped before the write: the write used to come first, so memory kept the old row and the
             // file got the new one - and two rows for one episode meant one never left QUEUE, so the job
@@ -1511,7 +1548,13 @@ class AnimeDownloader(
                     download.status = AnimeDownload.State.QUEUE
                 }
             }
-            store.addAll(added)
+            if (fromRestore) {
+                // The store re-checks the clear-epoch at the write: a «Clear» between the restore's own
+                // check and this line is otherwise never seen, and the cleared rows go straight back.
+                store.addRestored(added)
+            } else {
+                store.addAll(added)
+            }
             it + added
         }
     }
