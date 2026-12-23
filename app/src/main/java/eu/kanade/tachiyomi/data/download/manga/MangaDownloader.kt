@@ -146,8 +146,25 @@ class MangaDownloader(
             return false
         }
 
-        val pending = queueState.value.filter { it.status != MangaDownload.State.DOWNLOADED }
-        pending.forEach { if (it.status != MangaDownload.State.QUEUE) it.status = MangaDownload.State.QUEUE }
+        // A row the downloader gave up on is an error, not a pause, and starting everything again is
+        // not the way back for it: it would fail the same way. A row paused by hand is not this
+        // call's either: a drag, a cancel or a new chapter found by the library update used to
+        // resume it, because everything here ran start(). It waits for «resume all», which is
+        // [resumeAll] and the button that says so.
+        val pending = queueState.value.filter {
+            it.status != MangaDownload.State.DOWNLOADED &&
+                it.status != MangaDownload.State.ERROR &&
+                // A pause he made stays; one the network or the schedule made carries on by itself
+                // the next time anything starts the downloader, which is what the reconnect does.
+                (it.status != MangaDownload.State.PAUSED || !it.pausedByUser)
+        }
+        pending.forEach {
+            if (it.status != MangaDownload.State.QUEUE) it.status = MangaDownload.State.QUEUE
+            it.pausedByUser = false
+        }
+        // The rows this start queued are written down, or they come back in their old state the next
+        // time the app starts.
+        if (pending.isNotEmpty()) store.update(pending)
 
         isPaused = false
 
@@ -173,9 +190,16 @@ class MangaDownloader(
             reason == null -> listOf(MangaDownload.State.DOWNLOADING, MangaDownload.State.QUEUE)
             else -> listOf(MangaDownload.State.DOWNLOADING)
         }
-        queueState.value
+        val changed = queueState.value
             .filter { it.status in toStop }
-            .forEach { it.status = if (failed) MangaDownload.State.ERROR else MangaDownload.State.PAUSED }
+            .onEach { it.status = if (failed) MangaDownload.State.ERROR else MangaDownload.State.PAUSED }
+            // A stop with a reason is the world's: the network went, the wifi-only rule, or the
+            // schedule's gate. Those rows carry on by themselves when the condition comes back. A
+            // stop with no reason is his own pause-all, and stays until he says otherwise.
+            .onEach { it.pausedByUser = it.status == MangaDownload.State.PAUSED && reason == null }
+        // Written down where the rows are, so a stop that only lived in memory does not come back
+        // queued after a restart.
+        if (changed.isNotEmpty()) store.update(changed)
 
         if (reason != null) {
             notifier.onWarning(reason)
@@ -199,13 +223,36 @@ class MangaDownloader(
 
     /**
      * Pauses the downloader
+     *
+     * The rows stay where they are as pauses of his: they keep their place and their bytes, and the
+     * next start trigger leaves them alone until he asks for them.
      */
     fun pause() {
         cancelDownloaderJob()
-        queueState.value
+        val paused = queueState.value
             .filter { it.status == MangaDownload.State.DOWNLOADING }
-            .forEach { it.status = MangaDownload.State.QUEUE }
+            .onEach {
+                it.status = MangaDownload.State.PAUSED
+                it.pausedByUser = true
+            }
+        if (paused.isNotEmpty()) store.update(paused)
         isPaused = true
+    }
+
+    /**
+     * Carries on with every row he paused: «resume all» and nothing else.
+     *
+     * Kept apart from [start] so that a pause is only undone by the action that says so - the
+     * queue's own start button - and not by a library update or a new chapter finding it.
+     */
+    fun resumeAll() {
+        val paused = queueState.value.filter { it.status == MangaDownload.State.PAUSED }
+        if (paused.isEmpty()) return
+        paused.forEach {
+            it.status = MangaDownload.State.QUEUE
+            it.pausedByUser = false
+        }
+        store.update(paused)
     }
 
     /**

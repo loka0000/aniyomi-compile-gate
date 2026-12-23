@@ -43,6 +43,12 @@ data class MangaDownload(
             _statusFlow.value = status
         }
 
+    /**
+     * Whether the pause on this row is his, rather than the network's or the schedule's. Kept out of
+     * the constructor on purpose - a field in the data class would join equals/hashCode.
+     */
+    var pausedByUser: Boolean = false
+
     @Transient
     val progressFlow = flow {
         if (pages == null) {

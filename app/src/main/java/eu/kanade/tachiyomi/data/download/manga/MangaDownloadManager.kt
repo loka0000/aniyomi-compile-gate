@@ -76,7 +76,7 @@ class MangaDownloadManager(
     val hasResumableDownloads: Boolean
         get() = downloader.queueState.value.any {
             it.status == MangaDownload.State.QUEUE ||
-                it.status == MangaDownload.State.PAUSED
+                (it.status == MangaDownload.State.PAUSED && !it.pausedByUser)
         }
 
     fun downloaderStart() = downloader.start()
@@ -89,6 +89,9 @@ class MangaDownloadManager(
      * Tells the downloader to begin downloads.
      */
     fun startDownloads() {
+        // His own start is the one action that lifts a pause he made; everything else that starts
+        // the downloader - a new chapter, the library update - leaves those rows alone.
+        downloader.resumeAll()
         if (downloader.isRunning) return
 
         if (MangaDownloadJob.isRunning(context)) {

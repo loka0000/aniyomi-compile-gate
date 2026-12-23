@@ -48,6 +48,26 @@ class MangaDownloadStore(
     }
 
     /**
+     * Rewrites one entry where it already sits.
+     *
+     * Pausing and resuming used to be written back through [addAll], which numbers the entry again
+     * and therefore moved a paused download to the end of the queue after a restart.
+     */
+    fun update(download: MangaDownload) {
+        val key = getKey(download)
+        val order = preferences.getString(key, null)
+            ?.let { deserialize(it) }
+            ?.order
+            ?: counter++
+        preferences.edit { putString(key, serialize(download, order)) }
+    }
+
+    /** Rewrites these entries where they already sit. */
+    fun update(downloads: List<MangaDownload>) {
+        downloads.forEach { update(it) }
+    }
+
+    /**
      * Removes a download from the store.
      *
      * @param download the download to remove.
@@ -99,13 +119,26 @@ class MangaDownloadStore(
         val downloads = mutableListOf<MangaDownload>()
         if (objs.isNotEmpty()) {
             val cachedManga = mutableMapOf<Long, Manga?>()
-            for ((mangaId, chapterId) in objs) {
-                val manga = cachedManga.getOrPut(mangaId) {
-                    runBlocking { getManga.await(mangaId) }
+            for (obj in objs) {
+                val manga = cachedManga.getOrPut(obj.mangaId) {
+                    runBlocking { getManga.await(obj.mangaId) }
                 } ?: continue
                 val source = sourceManager.get(manga.source) as? HttpSource ?: continue
-                val chapter = runBlocking { getChapter.await(chapterId) } ?: continue
-                downloads.add(MangaDownload(source, manga, chapter))
+                val chapter = runBlocking { getChapter.await(obj.chapterId) } ?: continue
+                val download = MangaDownload(source, manga, chapter)
+                // A download he paused before closing the app comes back paused, not queued: the
+                // queue being restored is not him asking it to carry on.
+                // A row the downloader gave up on comes back given up on. Stored as «not paused», it
+                // came back QUEUE and was tried again on every start, which is what ERROR exists to
+                // stop.
+                if (obj.failed) download.status = MangaDownload.State.ERROR
+                if (obj.paused) {
+                    download.status = MangaDownload.State.PAUSED
+                    // A pause the network made comes back as one the downloader may lift; his own
+                    // comes back as his.
+                    download.pausedByUser = obj.pausedByUser
+                }
+                downloads.add(download)
             }
         }
 
@@ -119,8 +152,15 @@ class MangaDownloadStore(
      *
      * @param download the download to serialize.
      */
-    private fun serialize(download: MangaDownload): String {
-        val obj = DownloadObject(download.manga.id, download.chapter.id, counter++)
+    private fun serialize(download: MangaDownload, order: Int = counter++): String {
+        val obj = DownloadObject(
+            mangaId = download.manga.id,
+            chapterId = download.chapter.id,
+            order = order,
+            paused = download.status == MangaDownload.State.PAUSED,
+            pausedByUser = download.pausedByUser,
+            failed = download.status == MangaDownload.State.ERROR,
+        )
         return json.encodeToString(obj)
     }
 
@@ -146,4 +186,14 @@ class MangaDownloadStore(
  * @param order the order of the download in the queue.
  */
 @Serializable
-private data class DownloadObject(val mangaId: Long, val chapterId: Long, val order: Int)
+private data class DownloadObject(
+    val mangaId: Long,
+    val chapterId: Long,
+    val order: Int,
+    /** Whether it was paused, so it comes back paused. */
+    val paused: Boolean = false,
+    /** Whether that pause was his, so it is not lifted on the next start. */
+    val pausedByUser: Boolean = false,
+    /** Whether the downloader had given up on it, so it comes back in ERROR rather than QUEUE. */
+    val failed: Boolean = false,
+)
