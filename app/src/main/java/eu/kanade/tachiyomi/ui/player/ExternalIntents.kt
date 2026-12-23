@@ -550,7 +550,11 @@ class ExternalIntents {
         val episodes = getEpisodesByAnimeId.await(anime.id)
             .sortedWith { e1, e2 -> sortFunction(e1, e2) }
 
-        val currentEpisodePosition = episodes.indexOf(episode)
+        // By id, not by the whole object: the list is read again after the seen and progress write,
+        // so the object from before it no longer equals any row - the index came back -1, the
+        // getOrNull below found nothing, and an episode watched in the external player kept its file
+        // for ever with delete-after-watched on.
+        val currentEpisodePosition = episodes.indexOfFirst { it.id == episode.id }
         val removeAfterSeenSlots = downloadPreferences.removeAfterReadSlots().get()
         val episodeToDelete = episodes.getOrNull(currentEpisodePosition - removeAfterSeenSlots)
 
