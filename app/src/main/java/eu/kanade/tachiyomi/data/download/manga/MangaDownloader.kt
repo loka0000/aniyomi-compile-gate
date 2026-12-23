@@ -320,6 +320,9 @@ class MangaDownloader(
         cancelDownloaderJob()
 
         internalClearQueue()
+        // «Clear queue» is the one that really means everything goes, including rows the app could not
+        // resolve this launch.
+        store.clear()
         notifier.dismissProgress()
     }
 
@@ -839,7 +842,10 @@ class MangaDownloader(
                 // ERROR row back to QUEUE rewrote failed=false and retried it on the next start -
                 // which is what made everything the store now keeps pointless.
                 if (download.status != MangaDownload.State.PAUSED &&
-                    download.status != MangaDownload.State.ERROR
+                    download.status != MangaDownload.State.ERROR &&
+                    // A finished row is not work: a reorder racing removeFromQueue used to bring a
+                    // downloaded chapter back as queued, download it again and write that down.
+                    download.status != MangaDownload.State.DOWNLOADED
                 ) {
                     download.status = MangaDownload.State.QUEUE
                 }
@@ -892,7 +898,10 @@ class MangaDownloader(
                     download.status = MangaDownload.State.NOT_DOWNLOADED
                 }
             }
-            store.clear()
+            // Only the rows that are leaving are removed. A row that decoded but could not be
+            // resolved is not in this list, and clearing the whole file destroyed it on any reorder -
+            // before it had ever been visible.
+            store.removeAll(it)
             emptyList()
         }
     }
