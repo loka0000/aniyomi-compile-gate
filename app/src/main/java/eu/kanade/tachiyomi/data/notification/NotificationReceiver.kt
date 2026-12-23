@@ -324,7 +324,12 @@ class NotificationReceiver : BroadcastReceiver() {
                         if (anime != null) {
                             val source = sourceManager.get(anime.source)
                             if (source != null) {
-                                animeDownloadManager.deleteEpisodes(listOf(it), anime, source, onRead = true)
+                                // The copy, not the row: the row still says seen = false, and a
+                                // deletion that reads the state as it was keeps a file in a category
+                                // excluded from delete-on-read. This was the only one of the six
+                                // entry points that handed the deletion the state before the write,
+                                // and the only one where nothing on screen shows it happened.
+                                animeDownloadManager.deleteEpisodes(listOf(episode), anime, source, onRead = true)
                             }
                         }
                     }
