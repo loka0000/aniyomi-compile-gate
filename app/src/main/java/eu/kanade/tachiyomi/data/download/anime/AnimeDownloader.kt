@@ -381,7 +381,15 @@ class AnimeDownloader(
                         activeDownloadsErroredFlow.first()
                     }
 
-                    if (areAllAnimeDownloadsFinished()) stop()
+                    if (areAllAnimeDownloadsFinished()) {
+                        // A run that ended with a failed row is not a pause. downloadEpisode catches
+                        // its own failure, so stop(failed = true) below is never reached from there;
+                        // with no reason this call posted «Download paused» and offered a Resume that
+                        // lifts only PAUSED rows - every tap started the worker, found nothing
+                        // runnable and re-posted the same card. The ERROR row keeps its meaning: it is
+                        // still ERROR, and the error notification is the one that names it.
+                        stop(failed = queueState.value.any { it.status == AnimeDownload.State.ERROR })
+                    }
                 }.distinctUntilChanged()
 
             // Use supervisorScope to cancel child jobs when the downloader job is cancelled
