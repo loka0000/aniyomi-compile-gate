@@ -10,7 +10,16 @@ class DelayedAnimeTrackingStore(context: Context) {
     /**
      * Preference file where queued tracking updates are stored.
      */
-    private val preferences = context.getSharedPreferences("tracking_queue", Context.MODE_PRIVATE)
+    private val preferences = context.getSharedPreferences("anime_tracking_queue", Context.MODE_PRIVATE)
+
+    /**
+     * The file this queue shared with the manga one before it had a file of its own.
+     *
+     * Read, never written: an episode queued before the split is still in there under a plain row
+     * id, and it has to drain. Nothing is moved out of it - a plain number in that file could be a
+     * manga chapter's and moving it would take the chapter with it.
+     */
+    private val legacyPreferences = context.getSharedPreferences("tracking_queue", Context.MODE_PRIVATE)
 
     /**
      * Queues one episode for one row.
@@ -33,7 +42,11 @@ class DelayedAnimeTrackingStore(context: Context) {
 
     /** A row queued by its id before the key changed: still removable that way. */
     fun removeAnimeItem(trackId: Long) {
+        // Both files: a row queued before the split lives in the old one.
         preferences.edit {
+            remove(trackId.toString())
+        }
+        legacyPreferences.edit {
             remove(trackId.toString())
         }
     }
@@ -45,7 +58,7 @@ class DelayedAnimeTrackingStore(context: Context) {
     }
 
     fun getAnimeItems(): List<DelayedAnimeTrackingItem> {
-        return preferences.all.mapNotNull {
+        return (preferences.all.asSequence() + legacyPreferences.all.asSequence()).mapNotNull {
             val key = it.key
             // The entries linked beside the rows are queued under a negative key and are read by
             // [getExtraAnimeItems] only. Taken for a row here, a negative id would not resolve to a
@@ -78,10 +91,17 @@ class DelayedAnimeTrackingStore(context: Context) {
         preferences.edit {
             putString(extraKey(animeId), encodeExtra(lastEpisodeSeen, current?.attempts ?: 0))
         }
+        // Moved out of the shared file as it is written: the manga queue must never see it again.
+        legacyPreferences.edit {
+            remove(extraKey(animeId))
+        }
     }
 
     fun removeAnimeExtra(animeId: Long) {
         preferences.edit {
+            remove(extraKey(animeId))
+        }
+        legacyPreferences.edit {
             remove(extraKey(animeId))
         }
     }
@@ -111,11 +131,16 @@ class DelayedAnimeTrackingStore(context: Context) {
     }
 
     fun getExtraAnimeItems(): List<DelayedExtraAnimeTrackingItem> {
-        return preferences.all.mapNotNull { decodeExtra(it.key, it.value) }
+        // Both files: an entry queued before the split is still in the old one.
+        return (preferences.all.asSequence() + legacyPreferences.all.asSequence())
+            .mapNotNull { decodeExtra(it.key, it.value) }
+            .toList()
     }
 
     fun getExtraAnimeItem(animeId: Long): DelayedExtraAnimeTrackingItem? {
-        return decodeExtra(extraKey(animeId), preferences.getString(extraKey(animeId), null))
+        val key = extraKey(animeId)
+        return decodeExtra(key, preferences.getString(key, null))
+            ?: decodeExtra(key, legacyPreferences.getString(key, null))
     }
 
     /** A row id is positive, so the entries are keyed by the negated series id. */

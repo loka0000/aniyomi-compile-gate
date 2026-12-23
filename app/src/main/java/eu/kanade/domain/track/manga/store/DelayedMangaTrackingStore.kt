@@ -30,9 +30,16 @@ class DelayedMangaTrackingStore(context: Context) {
 
     fun getMangaItems(): List<DelayedTrackingItem> {
         return preferences.all.mapNotNull {
+            // Only a plain row id with a plain number is a manga chapter. The file is shared with
+            // the anime queue, which writes "r:<animeId>:<trackerId>" keys and "<episode>|<remoteId>"
+            // values for its rows and negative keys for the entries he linked: unguarded, the first
+            // anime item queued made every manga drain throw and no chapter read offline ever
+            // reached the service again.
+            val trackId = it.key.toLongOrNull() ?: return@mapNotNull null
+            if (trackId <= 0L) return@mapNotNull null
             DelayedTrackingItem(
-                trackId = it.key.toLong(),
-                lastChapterRead = it.value.toString().toFloat(),
+                trackId = trackId,
+                lastChapterRead = it.value.toString().toFloatOrNull() ?: return@mapNotNull null,
             )
         }
     }
