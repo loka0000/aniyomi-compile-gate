@@ -422,7 +422,9 @@ class AnimeDownloadManager(
             )
             // A folder that is there and will not go keeps the record, so the next try takes it.
             val deleted = episodeDirs.all { dir -> !dir.exists() || dir.delete() }
-            cache.removeEpisodes(filteredEpisodes, anime)
+            // And it keeps its cache entry too: the cache is what says a file is downloaded, and
+            // clearing it for a folder that would not delete hid the file instead of removing it.
+            if (deleted) cache.removeEpisodes(filteredEpisodes, anime)
 
             // Delete anime directory if empty
             if (animeDir?.listFiles()?.isEmpty() == true) {
