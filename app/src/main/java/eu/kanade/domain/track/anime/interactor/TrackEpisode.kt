@@ -78,7 +78,14 @@ class TrackEpisode(
                         delayedTrackingStore.addAnime(track.id, episodeNumber)
                     }
                 }
-                if (tracks.isNotEmpty() && setupJobOnFailure) {
+                // A series whose only link is an entry has no row to key the queue by, so the
+                // series itself is queued: the drain replays this same function for it, where the
+                // rows are empty and the entries move. Without this the episode was dropped on the
+                // floor and the entry stayed where it was until he watched something online.
+                if (tracks.isEmpty() && entryBehind) {
+                    delayedTrackingStore.addAnimeExtra(animeId, episodeNumber)
+                }
+                if ((tracks.isNotEmpty() || entryBehind) && setupJobOnFailure) {
                     DelayedAnimeTrackingUpdateJob.setupTask(context)
                 }
             }
@@ -89,7 +96,7 @@ class TrackEpisode(
                     episodeNumber,
                 )
 
-                due.mapNotNull { (entry, number) ->
+                val failures = due.mapNotNull { (entry, number) ->
                     val service = trackerManager.get(entry.trackerId)
                     if (service == null || !service.isLoggedIn) return@mapNotNull null
 
@@ -118,7 +125,12 @@ class TrackEpisode(
                 }
                     .awaitAll()
                     .mapNotNull { it.exceptionOrNull() }
-                    .forEach { logcat(LogPriority.INFO, it) }
+                failures.forEach { logcat(LogPriority.INFO, it) }
+                // The queued number is spent once no entry is behind it any more. What failed above
+                // stays queued, and the drain retries it; one that never lands is given up on there.
+                if (failures.isEmpty() && ExtraTrackLink.get(animeId).none { episodeNumber > it.lastEpisodeSeen }) {
+                    delayedTrackingStore.removeAnimeExtra(animeId)
+                }
             }
         }
     }
