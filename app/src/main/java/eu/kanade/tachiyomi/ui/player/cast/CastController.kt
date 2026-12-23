@@ -609,8 +609,20 @@ object CastController : SessionManagerListener<CastSession> {
                     CastStatusHolder.state.value?.gainMode ?: "OFF",
                 )
             }
-            rememberCast(newItem, castQueue, fromPlayer)
-            scope.launch { sendToDlna(dlna, newItem, previous) }
+            // rememberCast after the set has been moved, not before. It points item at the new
+            // episode and clears the poll's own state, while DlnaSession.start only sets switching
+            // part-way through - so between the two, the poll from the previous cast was still
+            // running, saw switching == false, read the OLD episode's position and length off the
+            // set, wrote them into the new episode (watched tick included, since lastProgressSavedAt
+            // had just been zeroed) and could reach advance() at an episode end. sendToConnected's
+            // DLNA branch already starts first and remembers after.
+            scope.launch {
+                try {
+                    sendToDlna(dlna, newItem, previous)
+                } finally {
+                    rememberCast(newItem, castQueue, fromPlayer)
+                }
+            }
             return true
         }
         val client = session.remoteMediaClient ?: return false
