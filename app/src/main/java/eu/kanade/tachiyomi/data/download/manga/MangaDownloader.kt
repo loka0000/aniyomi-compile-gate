@@ -330,7 +330,7 @@ class MangaDownloader(
     fun clearQueue() {
         cancelDownloaderJob()
 
-        internalClearQueue()
+        internalClearQueue(queueState.value)
         // «Clear queue» is the one that really means everything goes, including rows the app could not
         // resolve this launch.
         store.clear()
@@ -867,7 +867,11 @@ class MangaDownloader(
                 }
             }
             store.addAll(downloads)
-            it + downloads
+            // A chapter tapped while the restore was running was added by queueChapters against a queue
+            // that did not hold the restored rows yet, and then arrived again with them - twice in the
+            // queue, fetched twice.
+            val known = it.mapTo(mutableSetOf()) { download -> download.chapter.id }
+            it + downloads.filterNot { download -> download.chapter.id in known }
         }
     }
 
@@ -905,7 +909,7 @@ class MangaDownloader(
         removeFromQueueIf { it.manga.id == manga.id }
     }
 
-    private fun internalClearQueue() {
+    private fun internalClearQueue(leaving: List<MangaDownload>) {
         _queueState.update {
             it.forEach { download ->
                 if (download.status == MangaDownload.State.DOWNLOADING ||
@@ -914,10 +918,11 @@ class MangaDownloader(
                     download.status = MangaDownload.State.NOT_DOWNLOADED
                 }
             }
-            // Only the rows that are leaving are removed. A row that decoded but could not be
-            // resolved is not in this list, and clearing the whole file destroyed it on any reorder -
-            // before it had ever been visible.
-            store.removeAll(it)
+            // Only the rows that actually left are removed, worked out against the queue at the moment
+            // of the write. Removing the keys of the whole in-memory list deleted rows that had been
+            // added since the caller built its list - the restore or queueChapters on IO - because
+            // only the caller's list is rewritten afterwards.
+            store.removeAll(leaving)
             emptyList()
         }
     }
@@ -936,8 +941,10 @@ class MangaDownloader(
             return
         }
 
+        // What is not in the new list is what is leaving.
+        val leaving = queueState.value.filter { old -> downloads.none { it.chapter.id == old.chapter.id } }
         pause()
-        internalClearQueue()
+        internalClearQueue(leaving)
         addAllToQueue(downloads)
 
         if (wasRunning) {
