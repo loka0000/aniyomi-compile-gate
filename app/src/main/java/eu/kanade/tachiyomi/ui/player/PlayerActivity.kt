@@ -1070,7 +1070,9 @@ class PlayerActivity : BaseActivity() {
         when (property) {
             "chapter-list" -> {
                 viewModel.loadChapters()
-                viewModel.updateChapter(0)
+                // Not chapter 0: that put the first chapter's name on the line until the next
+                // time-pos tick, whatever was playing. The list is re-read against the position.
+                viewModel.setChapter(viewModel.pos.value)
             }
             "track-list" -> viewModel.loadTracks()
         }
