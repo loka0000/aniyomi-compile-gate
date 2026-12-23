@@ -7,10 +7,16 @@ name: screenshots
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   tracker-link-all-screens:
     name: Render the tracker link-all screens
-    runs-on: ubuntu-latest
+    # Pinned on purpose: Robolectric's native graphics runtime is built against an older glibc than
+    # the newest runner image ships, and on that image it fails to load its .so with an
+    # UnsatisfiedLinkError before any test runs.
+    runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
       - name: Check out the tree
@@ -25,20 +31,26 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      # Same two environment steps every other workflow in this tree needs: the wrapper's
-      # executable bit does not survive the export, and FlexibleAdapter is built from source
-      # into mavenLocal because the published artifact is not resolvable.
-      - name: Ensure the wrapper is executable
+      # The same two commands the tree's other workflows run before Gradle does anything.
+      - name: Make the wrapper runnable
         run: chmod +x gradlew
 
       - name: Build FlexibleAdapter from source
         run: bash .github/scripts/build-flexible-adapter.sh
 
+      # So a failure says which combination of Robolectric and its native runtime is in play, instead
+      # of leaving it to be guessed at.
+      - name: Print the render toolchain versions
+        run: |
+          ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:dependencies \
+            --configuration debugUnitTestRuntimeClasspath \
+            | grep -Ei "robolectric|nativeruntime|roborazzi" | sort -u
+
       - name: Render the six states
         run: >
-          ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:testDebugUnitTest
+          ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts
+          :app:testDebugUnitTest
           --tests "eu.kanade.presentation.track.anime.AnimeLinkAllScreenshotTest"
-          -Proborazzi.test.record=true
 
       - name: Upload the pictures
         if: always()
