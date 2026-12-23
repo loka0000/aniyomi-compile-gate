@@ -163,8 +163,11 @@ class MangaDownloadQueueScreenModel(
     }
 
     fun reorder(downloads: List<MangaDownload>) {
-        downloadManager.reorderQueue(downloads)
+        downloadManager.reorderQueue(downloads, queueSnapshot)
     }
+
+    /** The queue as the page saw it when it built the list being reordered. */
+    private var queueSnapshot: List<MangaDownload> = emptyList()
 
     fun cancel(downloads: List<MangaDownload>) {
         downloadManager.cancelQueuedDownloads(downloads)
@@ -197,7 +200,8 @@ class MangaDownloadQueueScreenModel(
      * finished. The queue is the truth about what is in it, not the adapter.
      */
     private fun queuedOnly(downloads: List<MangaDownload>): List<MangaDownload> {
-        val queued = downloadManager.queueState.value.mapTo(mutableSetOf()) { it.chapter.id }
+        queueSnapshot = downloadManager.queueState.value
+        val queued = queueSnapshot.mapTo(mutableSetOf()) { it.chapter.id }
         return downloads.filter { it.chapter.id in queued }
     }
 

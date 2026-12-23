@@ -1540,7 +1540,7 @@ class AnimeDownloader(
         }
     }
 
-    fun updateQueue(downloads: List<AnimeDownload>) {
+    fun updateQueue(downloads: List<AnimeDownload>, snapshot: List<AnimeDownload> = queueState.value) {
         // The state flow, not the flow itself: `queueState == downloads` compared a StateFlow with a
         // list, which is never true, so every reorder paused the queue, cleared it and refilled it -
         // killing the transfer in flight even when nothing had moved.
@@ -1555,9 +1555,8 @@ class AnimeDownloader(
 
         val wasRunning = isRunning
 
-        // Taken before pause(), and it is the snapshot the caller's list is compared against.
-        val before = queueState.value
-        val removed = before.filter { old -> downloads.none { it.episode.id == old.episode.id } }
+        // The snapshot the caller built its list from, handed in.
+        val removed = snapshot.filter { old -> downloads.none { it.episode.id == old.episode.id } }
         pause()
         internalClearQueue(removed)
         addAllToQueue(downloads)

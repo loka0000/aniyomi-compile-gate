@@ -237,8 +237,11 @@ class AnimeDownloadQueueScreenModel(
     }
 
     fun reorder(downloads: List<AnimeDownload>) {
-        downloadManager.reorderQueue(downloads)
+        downloadManager.reorderQueue(downloads, queueSnapshot)
     }
+
+    /** The queue as the page saw it when it built the list being reordered. */
+    private var queueSnapshot: List<AnimeDownload> = emptyList()
 
     fun cancel(downloads: List<AnimeDownload>) {
         downloadManager.cancelQueuedDownloads(downloads)
@@ -251,7 +254,8 @@ class AnimeDownloadQueueScreenModel(
      * handing it back as the new queue put it back as QUEUE and rewrote its key.
      */
     private fun queuedOnly(downloads: List<AnimeDownload>): List<AnimeDownload> {
-        val queued = downloadManager.queueState.value.mapTo(mutableSetOf()) { it.episode.id }
+        queueSnapshot = downloadManager.queueState.value
+        val queued = queueSnapshot.mapTo(mutableSetOf()) { it.episode.id }
         return downloads.filter { it.episode.id in queued }
     }
 

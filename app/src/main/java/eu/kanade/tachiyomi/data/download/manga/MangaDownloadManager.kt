@@ -173,8 +173,8 @@ class MangaDownloadManager(
      *
      * @param downloads value to set the download queue to
      */
-    fun reorderQueue(downloads: List<MangaDownload>) {
-        downloader.updateQueue(downloads)
+    fun reorderQueue(downloads: List<MangaDownload>, snapshot: List<MangaDownload> = queueState.value) {
+        downloader.updateQueue(downloads, snapshot)
     }
 
     /**
