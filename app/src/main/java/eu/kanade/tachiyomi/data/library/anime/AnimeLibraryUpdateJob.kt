@@ -297,6 +297,11 @@ class AnimeLibraryUpdateJob(private val context: Context, workerParams: WorkerPa
                                             val episodesToDownload = filterEpisodesForDownload.await(anime, newEpisodes)
 
                                             if (episodesToDownload.isNotEmpty()) {
+                                                // The queue was never given them: the flag below was
+                                                // the only thing this branch did, so «download new
+                                                // episodes» listed the episode in the notification and
+                                                // left the queue empty. The manga job makes its call.
+                                                downloadEpisodes(anime, episodesToDownload)
                                                 hasDownloads.set(true)
                                             }
 
