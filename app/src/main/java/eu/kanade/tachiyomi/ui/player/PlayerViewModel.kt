@@ -1283,9 +1283,13 @@ class PlayerViewModel @JvmOverloads constructor(
      */
     private fun restoreAddedTracks() {
         // What he had chosen goes back on, so the preferred language must not pick over it when the
-        // engine's list arrives a moment later: the restore is the answer for this item.
-        if (addedTracks.isNotEmpty() || restoreSubtitleLabel != null || restoreAudioLabel != null) {
+        // engine's list arrives a moment later: the restore is the answer for this item. Each kind
+        // settles only its own pick - an added sound file used to suppress the preferred subtitle
+        // for the whole item.
+        if (addedTracks.any { !it.isAudio } || restoreSubtitleLabel != null) {
             subtitlePickPending = false
+        }
+        if (addedTracks.any { it.isAudio } || restoreAudioLabel != null) {
             audioPickPending = false
         }
         addedTracks.forEach { track ->
