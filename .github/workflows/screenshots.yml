@@ -1,18 +1,21 @@
 name: screenshots
 
-# The pictures of the tracker «اربط الكل» flow, rendered from the real composables.
-#
-# Its own file, its own trigger: it runs nothing but the screenshot test, it never runs on a push or
-# a release, and it cannot affect the build workflow or a release artifact.
+# Renders one screenshot test class to PNGs. The class is an input, so the same workflow covers
+# every visual harness in the tree without a new file each time.
 on:
   workflow_dispatch:
+    inputs:
+      test_class:
+        description: 'Fully qualified test class to run'
+        required: true
+        default: 'eu.kanade.presentation.track.anime.AnimeLinkAllScreenshotTest'
 
 permissions:
   contents: read
 
 jobs:
-  tracker-link-all-screens:
-    name: Render the tracker link-all screens
+  render:
+    name: Render the screenshots
     # Pinned on purpose: Robolectric's native graphics runtime is built against an older glibc than
     # the newest runner image ships, and on that image it fails to load its .so with an
     # UnsatisfiedLinkError before any test runs.
@@ -28,34 +31,62 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Restore the dependency cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: shots-deps-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml', 'settings.gradle.kts', 'build.gradle.kts', 'app/build.gradle.kts', 'gradle.properties') }}
+          restore-keys: |
+            shots-deps-${{ runner.os }}-
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache: false
 
-      # The same two commands the tree's other workflows run before Gradle does anything.
       - name: Make the wrapper runnable
         run: chmod +x gradlew
 
       - name: Build FlexibleAdapter from source
         run: bash .github/scripts/build-flexible-adapter.sh
 
-      # So a failure says which combination of Robolectric and its native runtime is in play, instead
-      # of leaving it to be guessed at.
       - name: Print the render toolchain versions
         run: |
           ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:dependencies \
             --configuration debugUnitTestRuntimeClasspath \
             | grep -Ei "robolectric|nativeruntime|roborazzi" | sort -u
 
-      - name: Render the six states
-        run: >
-          ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts
-          :app:testDebugUnitTest
-          --tests "eu.kanade.presentation.track.anime.AnimeLinkAllScreenshotTest"
+      - name: Render the screenshots
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:testDebugUnitTest \
+                 --tests "${{ inputs.test_class }}" --console=plain --stacktrace 2>&1 | tee /tmp/shots.log; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ] && grep -qE '429|Too Many Requests|Could not GET|Could not resolve' /tmp/shots.log; then
+              echo "::warning::dependency fetch failed on attempt $attempt, retrying in 30s"
+              sleep 30
+            else
+              exit 1
+            fi
+          done
 
       - name: Upload the pictures
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tracker-link-all-screens
+          name: screenshots
           path: app/build/outputs/roborazzi/*.png
           if-no-files-found: error
+
+      - name: Upload the test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-test-report
+          path: app/build/reports/tests/testDebugUnitTest/**
+          if-no-files-found: ignore
