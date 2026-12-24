@@ -15,23 +15,85 @@ jobs:
         with:
           java-version: 17
           distribution: temurin
+
+      # One cache for both dependency homes, because they are two different things and only one of
+      # them was ever cached. Gradle keeps its own artifacts in ~/.gradle; Robolectric downloads
+      # android-all into ~/.m2/repository itself, and that is the download that came back 429 twice
+      # in one night. The key is the build files plus the version catalog, so a dependency change
+      # invalidates it - a cache that outlived a version change and served the old artifact would be
+      # worse than the rate limit it is there to avoid.
+      - name: Restore the dependency cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: gate-deps-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml', 'settings.gradle.kts', 'build.gradle.kts', 'app/build.gradle.kts', 'gradle.properties') }}
+          restore-keys: |
+            gate-deps-${{ runner.os }}-
+
+      # Its own cache is off: the entry above covers the same directories plus ~/.m2, and two caches
+      # writing the same paths is a way to get neither of them right.
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache: false
+
       - name: Build FlexibleAdapter from source
         run: bash .github/scripts/build-flexible-adapter.sh
+
       # Main sources first: this is the compile that has caught the real errors, and its failure is
-      # the one that matters.
+      # the one that matters. A dependency fetch that comes back 429 is retried rather than failed:
+      # a rate limit on a cold cache is exactly the case a retry solves, and it is not a red gate.
       - name: Compile app Kotlin (release)
-        run: ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:compileReleaseKotlin --console=plain --stacktrace
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:compileReleaseKotlin --console=plain --stacktrace 2>&1 | tee /tmp/compile-release.log; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ] && grep -qE '429|Too Many Requests|Could not GET|Could not resolve' /tmp/compile-release.log; then
+              echo "::warning::dependency fetch failed on attempt $attempt, retrying in 30s"
+              sleep 30
+            else
+              exit 1
+            fi
+          done
+
       # Then the unit-test source set, which the release compile does not touch. Without this step a
       # test file that does not compile is invisible to the gate and only shows up when the
       # screenshot workflow tries to run it - a whole round trip for something a compiler catches in
       # under a minute. Its own step, so a red run says which of the two failed.
       - name: Compile unit test Kotlin
-        run: ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:compileDebugUnitTestKotlin --console=plain --stacktrace
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:compileDebugUnitTestKotlin --console=plain --stacktrace 2>&1 | tee /tmp/compile-test.log; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ] && grep -qE '429|Too Many Requests|Could not GET|Could not resolve' /tmp/compile-test.log; then
+              echo "::warning::dependency fetch failed on attempt $attempt, retrying in 30s"
+              sleep 30
+            else
+              exit 1
+            fi
+          done
 
       # Compiling a test is not running it. The release build runs testReleaseUnitTest, and a test
       # that compiles but fails at runtime is invisible to both steps above - it surfaced once only
       # nine minutes into a release build. This is the debug variant, the same task the screenshot
       # workflow runs, and its own step so a red run says which of the three failed.
       - name: Run unit tests
-        run: ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:testDebugUnitTest --console=plain --stacktrace
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:testDebugUnitTest --console=plain --stacktrace 2>&1 | tee /tmp/test-debug.log; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ] && grep -qE '429|Too Many Requests|Could not GET|Could not resolve' /tmp/test-debug.log; then
+              echo "::warning::dependency fetch failed on attempt $attempt, retrying in 30s"
+              sleep 30
+            else
+              exit 1
+            fi
+          done
