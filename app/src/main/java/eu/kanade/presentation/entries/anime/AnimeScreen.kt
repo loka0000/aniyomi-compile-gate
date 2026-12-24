@@ -1,0 +1,2212 @@
+package eu.kanade.presentation.entries.anime
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
+import androidx.compose.ui.util.fastAll
+import androidx.compose.ui.util.fastAny
+import androidx.compose.ui.util.fastMap
+import androidx.core.os.ConfigurationCompat
+import aniyomi.domain.anime.SeasonAnime
+import aniyomi.domain.anime.SeasonDisplayMode
+import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.currentOrThrow
+import eu.kanade.domain.entries.anime.model.episodesFiltered
+import eu.kanade.domain.entries.anime.model.seasonsFiltered
+import eu.kanade.presentation.cast.CastBar
+import eu.kanade.presentation.components.relativeDateTimeText
+import eu.kanade.presentation.entries.DownloadAction
+import eu.kanade.presentation.entries.EntryScreenItem
+import eu.kanade.presentation.entries.anime.PartLineText
+import eu.kanade.presentation.entries.anime.asPartLines
+import eu.kanade.presentation.entries.anime.components.AnimeActionRow
+import eu.kanade.presentation.entries.anime.components.AnimeEpisodeGridItem
+import eu.kanade.presentation.entries.anime.components.AnimeEpisodeListItem
+import eu.kanade.presentation.entries.anime.components.AnimeInfoBox
+import eu.kanade.presentation.entries.anime.components.AnimeSeasonListItem
+import eu.kanade.presentation.entries.anime.components.ContinueWatchingBar
+import eu.kanade.presentation.entries.anime.components.EpisodeAvailabilityCard
+import eu.kanade.presentation.entries.anime.components.EpisodeDownloadAction
+import eu.kanade.presentation.entries.anime.components.EpisodeTotal
+import eu.kanade.presentation.entries.anime.components.ExpandableAnimeDescription
+import eu.kanade.presentation.entries.anime.guideSourceNamesOf
+import eu.kanade.presentation.entries.anime.rememberGuidePartLines
+import eu.kanade.presentation.entries.components.EntryBottomActionMenu
+import eu.kanade.presentation.entries.components.EntryToolbar
+import eu.kanade.presentation.entries.components.ItemHeader
+import eu.kanade.presentation.entries.components.MissingItemCountListItem
+import eu.kanade.presentation.theme.InstinctColors
+import eu.kanade.presentation.util.formatEpisodeNumber
+import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
+import eu.kanade.tachiyomi.animesource.model.FetchType
+import eu.kanade.tachiyomi.animesource.model.SAnime
+import eu.kanade.tachiyomi.data.anime.AnimeParts
+import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
+import eu.kanade.tachiyomi.data.episode.EpisodeFrameCache
+import eu.kanade.tachiyomi.data.tmdb.TmdbClient
+import eu.kanade.tachiyomi.data.tmdb.TmdbLink
+import eu.kanade.tachiyomi.data.track.ExtraTrackLink
+import eu.kanade.tachiyomi.source.anime.getNameForAnimeInfo
+import eu.kanade.tachiyomi.source.anime.isVideosFolder
+import eu.kanade.tachiyomi.ui.browse.anime.extension.details.AnimeSourcePreferencesScreen
+import eu.kanade.tachiyomi.ui.entries.anime.AnimeScreenModel
+import eu.kanade.tachiyomi.ui.entries.anime.AnimeSeasonItem
+import eu.kanade.tachiyomi.ui.entries.anime.EpisodeList
+import eu.kanade.tachiyomi.ui.entries.anime.track.AnimeTrackItem
+import eu.kanade.tachiyomi.ui.player.cast.CastController
+import eu.kanade.tachiyomi.ui.player.controls.CastStatusHolder
+import eu.kanade.tachiyomi.util.system.copyToClipboard
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import tachiyomi.domain.entries.anime.model.Anime
+import tachiyomi.domain.feature.service.FeaturePreferences
+import tachiyomi.domain.items.episode.model.Episode
+import tachiyomi.domain.items.episode.model.lengthSeconds
+import tachiyomi.domain.items.episode.model.watchedSeconds
+import tachiyomi.domain.library.model.LibraryDisplayMode
+import tachiyomi.domain.library.service.LibraryPreferences
+import tachiyomi.domain.source.anime.model.StubAnimeSource
+import tachiyomi.domain.tmdb.service.TmdbPreferences
+import tachiyomi.domain.track.anime.interactor.GetAnimeTracks
+import tachiyomi.i18n.MR
+import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.components.FastScrollLazyVerticalGrid
+import tachiyomi.presentation.core.components.TwoPanelBox
+import tachiyomi.presentation.core.components.material.ExtendedFloatingActionButton
+import tachiyomi.presentation.core.components.material.PullRefresh
+import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.util.collectAsState
+import tachiyomi.presentation.core.util.shouldExpandFAB
+import tachiyomi.source.local.entries.anime.isLocal
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+
+@Composable
+fun AnimeScreen(
+    state: AnimeScreenModel.State.Success,
+    snackbarHostState: SnackbarHostState,
+    nextUpdate: Instant?,
+    isTabletUi: Boolean,
+    episodeSwipeStartAction: LibraryPreferences.EpisodeSwipeAction,
+    episodeSwipeEndAction: LibraryPreferences.EpisodeSwipeAction,
+    showNextEpisodeAirTime: Boolean,
+    alwaysUseExternalPlayer: Boolean,
+    navigateUp: () -> Unit,
+    onEpisodeClicked: (episode: Episode, alt: Boolean) -> Unit,
+    // The selection bar's «play inside the app» button names the player it wants. It cannot be
+    // derived from a preference: the button only exists when the preference says «external», so
+    // re-reading it there always answered «external» and the internal player was unreachable.
+    onPlayInternally: (episode: Episode) -> Unit,
+    onDownloadEpisode: ((List<EpisodeList.Item>, EpisodeDownloadAction) -> Unit)?,
+    onAddToLibraryClicked: () -> Unit,
+    onWebViewClicked: (() -> Unit)?,
+    onWebViewLongClicked: (() -> Unit)?,
+    onTrackingClicked: (() -> Unit)?,
+
+    // For tags menu
+    onTagSearch: (String) -> Unit,
+
+    onFilterButtonClicked: () -> Unit,
+    onRefresh: () -> Unit,
+    onContinueWatching: () -> Unit,
+    onSearch: (query: String, global: Boolean) -> Unit,
+
+    // For cover dialog
+    onCoverClicked: () -> Unit,
+
+    // For top action menu
+    onShareClicked: (() -> Unit)?,
+    onDownloadActionClicked: ((DownloadAction) -> Unit)?,
+    onClickCast: (() -> Unit)?,
+    onEditCategoryClicked: (() -> Unit)?,
+    onClearVideos: (() -> Unit)? = null,
+    onEditFetchIntervalClicked: (() -> Unit)?,
+    onMigrateClicked: (() -> Unit)?,
+    changeAnimeSkipIntro: (() -> Unit)?,
+
+    // For bottom action menu
+    onMultiBookmarkClicked: (List<Episode>, bookmarked: Boolean) -> Unit,
+    onMultiFillermarkClicked: (List<Episode>, fillermarked: Boolean) -> Unit,
+    onMultiMarkAsSeenClicked: (List<Episode>, markAsSeen: Boolean) -> Unit,
+    onMarkPreviousAsSeenClicked: (Episode) -> Unit,
+    onMultiDeleteClicked: (List<Episode>) -> Unit,
+    onCastEpisode: ((Episode) -> Unit)?,
+
+    // For episode swipe
+    onEpisodeSwipe: (EpisodeList.Item, LibraryPreferences.EpisodeSwipeAction) -> Unit,
+
+    // Episode selection
+    onEpisodeSelected: (EpisodeList.Item, Boolean, Boolean, Boolean) -> Unit,
+    onAllEpisodeSelected: (Boolean) -> Unit,
+    onInvertSelection: () -> Unit,
+
+    // Season clicked
+    onSeasonClicked: (SeasonAnime) -> Unit,
+    onSeasonLongClicked: (SeasonAnime) -> Unit,
+    onContinueWatchingClicked: ((SeasonAnime) -> Unit)?,
+
+    // Related anime clicked
+    onRelatedAnimeClicked: (Anime) -> Unit,
+    onRelatedAnimeLongClicked: (Anime) -> Unit,
+    relatedAnimeDisplayMode: LibraryDisplayMode,
+) {
+    val context = LocalContext.current
+    val onCopyTagToClipboard: (tag: String) -> Unit = {
+        if (it.isNotEmpty()) {
+            context.copyToClipboard(it, it)
+        }
+    }
+
+    val navigator = LocalNavigator.currentOrThrow
+    val onSettingsClicked: (() -> Unit)? = {
+        navigator.push(AnimeSourcePreferencesScreen(state.source.id))
+    }.takeIf { state.source is ConfigurableAnimeSource }
+
+    if (!isTabletUi) {
+        AnimeScreenSmallImpl(
+            state = state,
+            snackbarHostState = snackbarHostState,
+            nextUpdate = nextUpdate,
+            episodeSwipeStartAction = episodeSwipeStartAction,
+            episodeSwipeEndAction = episodeSwipeEndAction,
+            showNextEpisodeAirTime = showNextEpisodeAirTime,
+            alwaysUseExternalPlayer = alwaysUseExternalPlayer,
+            navigateUp = navigateUp,
+            onEpisodeClicked = onEpisodeClicked,
+            onPlayInternally = onPlayInternally,
+            onDownloadEpisode = onDownloadEpisode,
+            onAddToLibraryClicked = onAddToLibraryClicked,
+            onWebViewClicked = onWebViewClicked,
+            onWebViewLongClicked = onWebViewLongClicked,
+            onTrackingClicked = onTrackingClicked,
+            onTagSearch = onTagSearch,
+            onCopyTagToClipboard = onCopyTagToClipboard,
+            onFilterClicked = onFilterButtonClicked,
+            onClearVideos = onClearVideos,
+            onRefresh = onRefresh,
+            onContinueWatching = onContinueWatching,
+            onSearch = onSearch,
+            onCoverClicked = onCoverClicked,
+            onShareClicked = onShareClicked,
+            onDownloadActionClicked = onDownloadActionClicked,
+            onClickCast = onClickCast,
+            onEditCategoryClicked = onEditCategoryClicked,
+            onEditIntervalClicked = onEditFetchIntervalClicked,
+            onMigrateClicked = onMigrateClicked,
+            changeAnimeSkipIntro = changeAnimeSkipIntro,
+            onMultiBookmarkClicked = onMultiBookmarkClicked,
+            onMultiFillermarkClicked = onMultiFillermarkClicked,
+            onMultiMarkAsSeenClicked = onMultiMarkAsSeenClicked,
+            onMarkPreviousAsSeenClicked = onMarkPreviousAsSeenClicked,
+            onMultiDeleteClicked = onMultiDeleteClicked,
+            onCastEpisode = onCastEpisode,
+            onEpisodeSwipe = onEpisodeSwipe,
+            onEpisodeSelected = onEpisodeSelected,
+            onAllEpisodeSelected = onAllEpisodeSelected,
+            onInvertSelection = onInvertSelection,
+            onSettingsClicked = onSettingsClicked,
+            onSeasonClicked = onSeasonClicked,
+            onSeasonLongClicked = onSeasonLongClicked,
+            onClickContinueWatching = onContinueWatchingClicked,
+            onRelatedAnimeClicked = onRelatedAnimeClicked,
+            onRelatedAnimeLongClicked = onRelatedAnimeLongClicked,
+            relatedAnimeDisplayMode = relatedAnimeDisplayMode,
+        )
+    } else {
+        AnimeScreenLargeImpl(
+            state = state,
+            snackbarHostState = snackbarHostState,
+            nextUpdate = nextUpdate,
+            episodeSwipeStartAction = episodeSwipeStartAction,
+            episodeSwipeEndAction = episodeSwipeEndAction,
+            showNextEpisodeAirTime = showNextEpisodeAirTime,
+            alwaysUseExternalPlayer = alwaysUseExternalPlayer,
+            navigateUp = navigateUp,
+            onEpisodeClicked = onEpisodeClicked,
+            onPlayInternally = onPlayInternally,
+            onDownloadEpisode = onDownloadEpisode,
+            onAddToLibraryClicked = onAddToLibraryClicked,
+            onWebViewClicked = onWebViewClicked,
+            onWebViewLongClicked = onWebViewLongClicked,
+            onTrackingClicked = onTrackingClicked,
+            onTagSearch = onTagSearch,
+            onCopyTagToClipboard = onCopyTagToClipboard,
+            onFilterButtonClicked = onFilterButtonClicked,
+            onClearVideos = onClearVideos,
+            onRefresh = onRefresh,
+            onContinueWatching = onContinueWatching,
+            onSearch = onSearch,
+            onCoverClicked = onCoverClicked,
+            onShareClicked = onShareClicked,
+            onDownloadActionClicked = onDownloadActionClicked,
+            onClickCast = onClickCast,
+            onEditCategoryClicked = onEditCategoryClicked,
+            onEditIntervalClicked = onEditFetchIntervalClicked,
+            changeAnimeSkipIntro = changeAnimeSkipIntro,
+            onMigrateClicked = onMigrateClicked,
+            onMultiBookmarkClicked = onMultiBookmarkClicked,
+            onMultiFillermarkClicked = onMultiFillermarkClicked,
+            onMultiMarkAsSeenClicked = onMultiMarkAsSeenClicked,
+            onMarkPreviousAsSeenClicked = onMarkPreviousAsSeenClicked,
+            onMultiDeleteClicked = onMultiDeleteClicked,
+            onCastEpisode = onCastEpisode,
+            onEpisodeSwipe = onEpisodeSwipe,
+            onEpisodeSelected = onEpisodeSelected,
+            onAllEpisodeSelected = onAllEpisodeSelected,
+            onInvertSelection = onInvertSelection,
+            onSettingsClicked = onSettingsClicked,
+            onSeasonClicked = onSeasonClicked,
+            onSeasonLongClicked = onSeasonLongClicked,
+            onClickContinueWatching = onContinueWatchingClicked,
+            onRelatedAnimeClicked = onRelatedAnimeClicked,
+            onRelatedAnimeLongClicked = onRelatedAnimeLongClicked,
+            relatedAnimeDisplayMode = relatedAnimeDisplayMode,
+        )
+    }
+}
+
+/** The series-page switches, each one observed so a change shows without reopening the screen. */
+private data class FeatureSwitches(
+    val continueWatching: Boolean,
+    val seasonCard: Boolean,
+    val episodeProgress: Boolean,
+    val episodeGrid: Boolean,
+)
+
+@Composable
+private fun rememberFeatureSwitches(): FeatureSwitches {
+    val preferences = remember { Injekt.get<FeaturePreferences>() }
+    val continueWatching by preferences.continueWatching().collectAsState()
+    val seasonCard by preferences.seasonCard().collectAsState()
+    val episodeProgress by preferences.episodeProgress().collectAsState()
+    val episodeGrid by preferences.episodeGrid().collectAsState()
+    return FeatureSwitches(
+        continueWatching = continueWatching,
+        seasonCard = seasonCard,
+        episodeProgress = episodeProgress,
+        episodeGrid = episodeGrid,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AnimeScreenSmallImpl(
+    state: AnimeScreenModel.State.Success,
+    snackbarHostState: SnackbarHostState,
+    nextUpdate: Instant?,
+    episodeSwipeStartAction: LibraryPreferences.EpisodeSwipeAction,
+    episodeSwipeEndAction: LibraryPreferences.EpisodeSwipeAction,
+    showNextEpisodeAirTime: Boolean,
+    alwaysUseExternalPlayer: Boolean,
+    navigateUp: () -> Unit,
+    onEpisodeClicked: (Episode, Boolean) -> Unit,
+    onPlayInternally: (Episode) -> Unit,
+    onDownloadEpisode: ((List<EpisodeList.Item>, EpisodeDownloadAction) -> Unit)?,
+    onAddToLibraryClicked: () -> Unit,
+    onWebViewClicked: (() -> Unit)?,
+    onWebViewLongClicked: (() -> Unit)?,
+    onTrackingClicked: (() -> Unit)?,
+
+    // For tags menu
+    onTagSearch: (String) -> Unit,
+    onCopyTagToClipboard: (tag: String) -> Unit,
+
+    onFilterClicked: () -> Unit,
+    onRefresh: () -> Unit,
+    onContinueWatching: () -> Unit,
+    onSearch: (query: String, global: Boolean) -> Unit,
+
+    // For cover dialog
+    onCoverClicked: () -> Unit,
+
+    // For top action menu
+    onShareClicked: (() -> Unit)?,
+    onDownloadActionClicked: ((DownloadAction) -> Unit)?,
+    onClickCast: (() -> Unit)?,
+    onEditCategoryClicked: (() -> Unit)?,
+    onClearVideos: (() -> Unit)? = null,
+    onEditIntervalClicked: (() -> Unit)?,
+    onMigrateClicked: (() -> Unit)?,
+    changeAnimeSkipIntro: (() -> Unit)?,
+    onSettingsClicked: (() -> Unit)?,
+
+    // For bottom action menu
+    onMultiBookmarkClicked: (List<Episode>, bookmarked: Boolean) -> Unit,
+    onMultiFillermarkClicked: (List<Episode>, fillermarked: Boolean) -> Unit,
+    onMultiMarkAsSeenClicked: (List<Episode>, markAsSeen: Boolean) -> Unit,
+    onMarkPreviousAsSeenClicked: (Episode) -> Unit,
+    onMultiDeleteClicked: (List<Episode>) -> Unit,
+    onCastEpisode: ((Episode) -> Unit)?,
+
+    // For episode swipe
+    onEpisodeSwipe: (EpisodeList.Item, LibraryPreferences.EpisodeSwipeAction) -> Unit,
+
+    // Episode selection
+    onEpisodeSelected: (EpisodeList.Item, Boolean, Boolean, Boolean) -> Unit,
+    onAllEpisodeSelected: (Boolean) -> Unit,
+    onInvertSelection: () -> Unit,
+
+    // Season clicked
+    onSeasonClicked: (SeasonAnime) -> Unit,
+    onSeasonLongClicked: (SeasonAnime) -> Unit,
+    onClickContinueWatching: ((SeasonAnime) -> Unit)?,
+
+    // Related anime clicked
+    onRelatedAnimeClicked: (Anime) -> Unit,
+    onRelatedAnimeLongClicked: (Anime) -> Unit,
+    relatedAnimeDisplayMode: LibraryDisplayMode,
+) {
+    val featureSwitches = rememberFeatureSwitches()
+    val density = LocalDensity.current
+    val offsetGridPaddingPx = with(density) { GRID_PADDING.roundToPx() }
+    val gridSize = remember(state.anime) { state.anime.seasonDisplayGridSize }
+    val episodesAsGrid = featureSwitches.episodeGrid && state.anime.showEpisodesAsGrid()
+    val episodeGridSize = remember(state.anime) { state.anime.episodeGridSize }
+
+    // What the cast bar is showing, when it is this series: the episode row and the continue card
+    // both read the TV's own second from here, so they never disagree with the bar.
+    val castStatus by CastStatusHolder.state.collectAsState()
+    val castingItem = CastController.castingItem()?.takeIf { it.animeId == state.anime.id }
+    val castingEpisodeId = castingItem?.episodeId
+    val castingPositionMs = castStatus?.positionMs ?: 0L
+    val castingDurationMs = castStatus?.durationMs ?: 0L
+
+    val itemListState = rememberLazyGridState()
+
+    val seasons = remember(state) { state.processedSeasons }
+    val episodes = remember(state) { state.processedEpisodes }
+    // The gold strip and the count under it say how many episodes the entry has, so they count
+    // every episode, never the ones a display filter left on screen.
+    val sourceEpisodeCount = remember(state) { state.episodes.size }
+    // «Missing N items» is gone for good: the gap rows are never drawn, on any series, whatever
+    // the setting says. Nothing is deleted - those episodes never existed as rows.
+    val listItem = remember(state) {
+        state.episodeListItems.filterNot { it is EpisodeList.MissingCount }
+    }
+    // The pictures of the whole series start being made here, not when each row is scrolled to.
+    EpisodeFrameWarm(state.anime, listItem, state.showPreviews)
+    // The continue card and the availability strip name the same season, so it is worked out once
+    // here for both: the season he linked in TMDB, otherwise the season the entry itself carries.
+    val availabilityCard = if (featureSwitches.continueWatching || featureSwitches.seasonCard) {
+        availability(state)
+    } else {
+        null
+    }
+
+    val hasFilters = remember(state) {
+        when (state.anime.fetchType) {
+            FetchType.Seasons -> state.anime.seasonsFiltered()
+            FetchType.Episodes -> state.anime.episodesFiltered()
+        }
+    }
+
+    var toolbarHeight by remember { mutableIntStateOf(0) }
+
+    // Keyed on the list: remember with no keys kept the first composition's lambda, which captured
+    // the first episodes list and reads no snapshot state, so the flag froze at false - Back then
+    // popped the page instead of cancelling the selection.
+    val isAnySelected by remember(episodes) {
+        derivedStateOf {
+            episodes.fastAny { it.selected }
+        }
+    }
+
+    BackHandler(onBack = {
+        if (isAnySelected) {
+            onAllEpisodeSelected(false)
+        } else {
+            navigateUp()
+        }
+    })
+
+    BoxWithConstraints {
+        val density = LocalDensity.current
+        val containerHeightPx = with(density) { this@BoxWithConstraints.maxHeight.roundToPx() }
+        Scaffold(
+            topBar = {
+                val selectedEpisodeCount: Int = remember(episodes) {
+                    episodes.count { it.selected }
+                }
+                val isFirstItemVisible by remember {
+                    derivedStateOf { itemListState.firstVisibleItemIndex == 0 }
+                }
+                val isFirstItemScrolled by remember {
+                    derivedStateOf { itemListState.firstVisibleItemScrollOffset > 0 }
+                }
+                val titleAlpha by animateFloatAsState(
+                    if (!isFirstItemVisible) 1f else 0f,
+                    label = "Top Bar Title",
+                )
+                val backgroundAlpha by animateFloatAsState(
+                    if (!isFirstItemVisible || isFirstItemScrolled) 1f else 0f,
+                    label = "Top Bar Background",
+                )
+                EntryToolbar(
+                    title = state.anime.title,
+                    hasFilters = hasFilters,
+                    navigateUp = navigateUp,
+                    onClickFilter = onFilterClicked,
+                    onClickShare = onShareClicked,
+                    onClickDownload = onDownloadActionClicked,
+                    onClickCast = onClickCast,
+                    onClickEditCategory = onEditCategoryClicked,
+                    onClickRefresh = onRefresh,
+                    onClickMigrate = onMigrateClicked,
+                    onClickSettings = onSettingsClicked,
+                    changeAnimeSkipIntro = changeAnimeSkipIntro,
+                    actionModeCounter = selectedEpisodeCount,
+                    onCancelActionMode = { onAllEpisodeSelected(false) },
+                    onSelectAll = { onAllEpisodeSelected(true) },
+                    onInvertSelection = { onInvertSelection() },
+                    titleAlphaProvider = { titleAlpha },
+                    backgroundAlphaProvider = { backgroundAlpha },
+                    isManga = false,
+                    modifier = Modifier.onSizeChanged { toolbarHeight = it.height },
+                )
+            },
+            bottomBar = {
+                val selectedEpisodes = remember(episodes) {
+                    episodes.filter { it.selected }
+                }
+                Column {
+                    SharedAnimeBottomActionMenu(
+                        selected = selectedEpisodes,
+                        onEpisodeClicked = onEpisodeClicked,
+                        onPlayInternally = onPlayInternally,
+                        onMultiBookmarkClicked = onMultiBookmarkClicked,
+                        onMultiFillermarkClicked = onMultiFillermarkClicked,
+                        onMultiMarkAsSeenClicked = onMultiMarkAsSeenClicked,
+                        onMarkPreviousAsSeenClicked = onMarkPreviousAsSeenClicked,
+                        onDownloadEpisode = onDownloadEpisode,
+                        onMultiDeleteClicked = onMultiDeleteClicked,
+                        onCastEpisode = onCastEpisode,
+                        folderVideos = state.anime.isVideosFolder(),
+                        fillFraction = 1f,
+                        alwaysUseExternalPlayer = alwaysUseExternalPlayer,
+                    )
+                    // The bar sits on the bottom edge, full width, above the navigation bar. Inside
+                    // the bottom bar the scaffold keeps the list and the Start button clear of it,
+                    // so it can never float over the episodes again.
+                    CastBar(pinned = true)
+                }
+            },
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            floatingActionButton = {
+                val isFABVisible = remember(episodes) {
+                    episodes.fastAny { !it.episode.seen } && !isAnySelected
+                }
+                AnimatedVisibility(
+                    visible = isFABVisible,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) {
+                    ExtendedFloatingActionButton(
+                        text = {
+                            val isWatching = remember(state.episodes) {
+                                state.episodes.fastAny { it.episode.seen }
+                            }
+                            Text(
+                                text = stringResource(
+                                    if (isWatching) MR.strings.action_resume else MR.strings.action_start,
+                                ),
+                            )
+                        },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                            )
+                        },
+                        onClick = onContinueWatching,
+                        expanded = itemListState.shouldExpandFAB(),
+                    )
+                }
+            },
+        ) { contentPadding ->
+            val topPadding = contentPadding.calculateTopPadding()
+
+            PullRefresh(
+                refreshing = state.isRefreshingData,
+                onRefresh = onRefresh,
+                enabled = !isAnySelected,
+                indicatorPadding = PaddingValues(top = topPadding),
+            ) {
+                val layoutDirection = LocalLayoutDirection.current
+                FastScrollLazyVerticalGrid(
+                    modifier = Modifier.fillMaxHeight(),
+                    state = itemListState,
+                    columns = if (state.anime.fetchType == FetchType.Episodes && episodesAsGrid) {
+                        episodeGridColumns(episodeGridSize, LocalConfiguration.current.screenWidthDp)
+                    } else if (gridSize == 0) {
+                        GridCells.Adaptive(128.dp)
+                    } else {
+                        GridCells.Fixed(gridSize)
+                    },
+                    contentPadding = PaddingValues(
+                        start = GRID_PADDING + contentPadding.calculateStartPadding(layoutDirection),
+                        end = GRID_PADDING + contentPadding.calculateEndPadding(layoutDirection),
+                        bottom = contentPadding.calculateBottomPadding(),
+                    ),
+                ) {
+                    item(
+                        key = EntryScreenItem.INFO_BOX,
+                        contentType = EntryScreenItem.INFO_BOX,
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
+                        AnimeInfoBox(
+                            isTabletUi = false,
+                            appBarPadding = topPadding,
+                            anime = state.anime,
+                            sourceName = remember { state.source.getNameForAnimeInfo() },
+                            isStubSource = remember { state.source is StubAnimeSource },
+                            onCoverClick = onCoverClicked,
+                            doSearch = onSearch,
+                            modifier = Modifier.ignorePadding(offsetGridPaddingPx),
+                        )
+                    }
+
+                    item(
+                        key = EntryScreenItem.ACTION_ROW,
+                        contentType = EntryScreenItem.ACTION_ROW,
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
+                        AnimeActionRow(
+                            animeTitle = state.anime.title,
+                            favorite = state.anime.favorite,
+                            trackingCount = state.trackingCount,
+                            nextUpdate = nextUpdate,
+                            isUserIntervalMode = state.anime.fetchInterval < 0,
+                            onAddToLibraryClicked = onAddToLibraryClicked,
+                            onWebViewClicked = onWebViewClicked,
+                            onWebViewLongClicked = onWebViewLongClicked,
+                            onTrackingClicked = onTrackingClicked,
+                            onEditIntervalClicked = onEditIntervalClicked,
+                            onEditCategory = onEditCategoryClicked,
+                            onClearVideos = onClearVideos,
+                            modifier = Modifier.ignorePadding(offsetGridPaddingPx),
+                        )
+                    }
+
+                    item(
+                        key = EntryScreenItem.DESCRIPTION_WITH_TAG,
+                        contentType = EntryScreenItem.DESCRIPTION_WITH_TAG,
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
+                        ExpandableAnimeDescription(
+                            defaultExpandState = false,
+                            description = state.anime.description,
+                            // Deliberately no tags on this page: he removed them himself and said
+                            // they are of no use to him. Not an oversight - do not restore them.
+                            tagsProvider = { emptyList() },
+                            onTagSearch = onTagSearch,
+                            onCopyTagToClipboard = onCopyTagToClipboard,
+                            relations = state.relatedAnime,
+                            onRelatedClick = onRelatedAnimeClicked,
+                            onRelatedLongClick = onRelatedAnimeLongClicked,
+                            relatedDisplayMode = relatedAnimeDisplayMode,
+                            modifier = Modifier.ignorePadding(offsetGridPaddingPx),
+                        )
+                    }
+
+                    if (featureSwitches.continueWatching) {
+                        item(
+                            key = "continue_watching",
+                            contentType = "continue_watching",
+                            span = { GridItemSpan(maxLineSpan) },
+                        ) {
+                            ContinueWatchingBar(
+                                animeId = state.anime.id,
+                                seasonNumber = availabilityCard?.let { cardSeasonNumber(state.anime, it) },
+                                episodes = episodes,
+                                onPlay = { onEpisodeClicked(it, false) },
+                                modifier = Modifier.ignorePadding(offsetGridPaddingPx),
+                                liveEpisodeId = castingEpisodeId,
+                                livePositionMs = castingPositionMs,
+                                liveDurationMs = castingDurationMs,
+                            )
+                        }
+                    }
+
+                    if (featureSwitches.seasonCard || state.airingTime > 0L || state.airDropDays.isNotEmpty()) {
+                        item(
+                            key = "episode_count",
+                            contentType = "episode_count",
+                            span = { GridItemSpan(maxLineSpan) },
+                        ) {
+                            val card = availabilityCard ?: Availability(totals = emptyList())
+                            // The seasons the source itself exposes: what the strip's picker offers.
+                            val seasonsOfSource = if (state.seasons.isNotEmpty()) {
+                                state.seasons
+                            } else {
+                                state.siblingSeasons
+                            }
+                            val pickable = seasonsOfSource
+                                .filter { it.seasonAnime.anime.seasonNumber > 0 }
+                            val currentSeason = pickable.indexOfFirst { it.seasonAnime.anime.id == state.anime.id }
+                            val showAiring = state.airingTime > 0L &&
+                                showNextEpisodeAirTime &&
+                                state.anime.status.toInt() != SAnime.COMPLETED
+                            // Keyed on the time itself: a refresh that moves the next episode left the
+                            // remembered value on the old one, so the countdown froze there.
+                            var airingTimer by remember(state.airingTime) {
+                                mutableLongStateOf(state.airingTime)
+                            }
+                            LaunchedEffect(key1 = airingTimer) {
+                                if (airingTimer > 0L) {
+                                    delay(1000L)
+                                    airingTimer -= 1000L
+                                }
+                            }
+                            // What he picked in the guide, drawn here the same way the tracking
+                            // sheet draws it: one source for the lines, two places they show. The
+                            // picks also decide which tracker lines are drawn twice.
+                            val guide = rememberGuidePartLines(
+                                animeId = state.anime.id,
+                                names = guideSourceNamesOf(state.trackItems),
+                            )
+                            EpisodeAvailabilityCard(
+                                animeId = state.anime.id,
+                                availableEpisodes = availableEpisodesForCard(sourceEpisodeCount, card),
+                                totals = card.totals,
+                                note = if (card.needsSeason && card.totals.isEmpty()) {
+                                    stringResource(AYMR.strings.episode_count_pick_season)
+                                } else {
+                                    null
+                                },
+                                seasons = pickable.map { it.seasonAnime.anime.seasonNumber },
+                                currentSeason = currentSeason,
+                                onSeasonPick = { index ->
+                                    pickable.getOrNull(index)?.let { onSeasonClicked(it.seasonAnime) }
+                                },
+                                guideLines = guide.asPartLines(),
+                                // The episode and its day read as one phrase instead of two pieces
+                                // joined by a dot: «الحلقة الجاية 31 · الأحد 27/12».
+                                nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
+                                nextEpisodeDay = null,
+                                scheduleLine = if (state.airingTime > 0L) null else airDayLine(state.airDropDays),
+                                scheduleNext = if (state.airingTime > 0L) null else airDayNext(state.airDropDays),
+                                seasonLines = seasonLines(
+                                    from = card,
+                                    linked = ExtraTrackLink.get(state.anime.id),
+                                    seriesSeasonNumber = state.anime.seasonNumber.toInt(),
+                                    availableHere = availableEpisodesForCard(sourceEpisodeCount, card),
+                                    nextAiringDay = if (state.airingTime > 0L) {
+                                        formatAirDate(state.airingAtMillis)
+                                    } else {
+                                        null
+                                    },
+                                    today = remember { java.time.LocalDate.now().toString() },
+                                    libraryMaxEpisode = state.episodes.maxOfOrNull { it.episode.episodeNumber },
+                                ),
+                                modifier = Modifier.ignorePadding(offsetGridPaddingPx),
+                            )
+                            SignedOutTrackerNotice(state.signedOutTrackers)
+                        }
+                    }
+
+                    item(
+                        key = EntryScreenItem.ITEM_HEADER,
+                        contentType = EntryScreenItem.ITEM_HEADER,
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
+                        ItemHeader(
+                            enabled = !isAnySelected,
+                            itemCount = when (state.anime.fetchType) {
+                                FetchType.Seasons -> seasons.size
+                                FetchType.Episodes -> sourceEpisodeCount
+                            },
+                            missingItemsCount = 0,
+                            onClick = onFilterClicked,
+                            isManga = false,
+                            fetchType = state.anime.fetchType,
+                            modifier = Modifier.ignorePadding(offsetGridPaddingPx),
+                        )
+                    }
+
+                    when (state.anime.fetchType) {
+                        FetchType.Seasons -> {
+                            sharedSeasons(
+                                anime = state.anime,
+                                seasons = seasons,
+                                containerHeight = containerHeightPx - toolbarHeight,
+                                onSeasonClicked = onSeasonClicked,
+                                onSeasonLongClicked = onSeasonLongClicked,
+                                onClickContinueWatching = onClickContinueWatching,
+                                listItemModifier = Modifier.ignorePadding(offsetGridPaddingPx),
+                            )
+                        }
+
+                        FetchType.Episodes -> {
+                            sharedEpisodeItems(
+                                anime = state.anime,
+                                episodes = listItem,
+                                isAnyEpisodeSelected = episodes.fastAny { it.selected },
+                                showSummaries = state.showSummaries,
+                                showPreviews = state.showPreviews,
+                                asGrid = episodesAsGrid,
+                                showEpisodeProgress = featureSwitches.episodeProgress,
+                                castingEpisodeId = castingEpisodeId,
+                                castingPositionMs = castingPositionMs,
+                                castingDurationMs = castingDurationMs,
+                                episodeSwipeStartAction = episodeSwipeStartAction,
+                                episodeSwipeEndAction = episodeSwipeEndAction,
+                                onEpisodeClicked = onEpisodeClicked,
+                                onDownloadEpisode = onDownloadEpisode,
+                                onEpisodeSelected = onEpisodeSelected,
+                                onEpisodeSwipe = onEpisodeSwipe,
+                                onRemoveMissingItems = {},
+                                itemModifier = Modifier.ignorePadding(offsetGridPaddingPx),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AnimeScreenLargeImpl(
+    state: AnimeScreenModel.State.Success,
+    snackbarHostState: SnackbarHostState,
+    nextUpdate: Instant?,
+    episodeSwipeStartAction: LibraryPreferences.EpisodeSwipeAction,
+    episodeSwipeEndAction: LibraryPreferences.EpisodeSwipeAction,
+    showNextEpisodeAirTime: Boolean,
+    alwaysUseExternalPlayer: Boolean,
+    navigateUp: () -> Unit,
+    onEpisodeClicked: (Episode, Boolean) -> Unit,
+    onPlayInternally: (Episode) -> Unit,
+    onDownloadEpisode: ((List<EpisodeList.Item>, EpisodeDownloadAction) -> Unit)?,
+    onAddToLibraryClicked: () -> Unit,
+    onWebViewClicked: (() -> Unit)?,
+    onWebViewLongClicked: (() -> Unit)?,
+    onTrackingClicked: (() -> Unit)?,
+
+    // For tags menu
+    onTagSearch: (String) -> Unit,
+    onCopyTagToClipboard: (tag: String) -> Unit,
+
+    onFilterButtonClicked: () -> Unit,
+    onRefresh: () -> Unit,
+    onContinueWatching: () -> Unit,
+    onSearch: (query: String, global: Boolean) -> Unit,
+
+    // For cover dialog
+    onCoverClicked: () -> Unit,
+
+    // For top action menu
+    onShareClicked: (() -> Unit)?,
+    onDownloadActionClicked: ((DownloadAction) -> Unit)?,
+    onClickCast: (() -> Unit)?,
+    onEditCategoryClicked: (() -> Unit)?,
+    onClearVideos: (() -> Unit)? = null,
+    onEditIntervalClicked: (() -> Unit)?,
+    onMigrateClicked: (() -> Unit)?,
+    changeAnimeSkipIntro: (() -> Unit)?,
+    onSettingsClicked: (() -> Unit)?,
+
+    // For bottom action menu
+    onMultiBookmarkClicked: (List<Episode>, bookmarked: Boolean) -> Unit,
+    onMultiFillermarkClicked: (List<Episode>, fillermarked: Boolean) -> Unit,
+    onMultiMarkAsSeenClicked: (List<Episode>, markAsSeen: Boolean) -> Unit,
+    onMarkPreviousAsSeenClicked: (Episode) -> Unit,
+    onMultiDeleteClicked: (List<Episode>) -> Unit,
+    onCastEpisode: ((Episode) -> Unit)?,
+
+    // For swipe actions
+    onEpisodeSwipe: (EpisodeList.Item, LibraryPreferences.EpisodeSwipeAction) -> Unit,
+
+    // Episode selection
+    onEpisodeSelected: (EpisodeList.Item, Boolean, Boolean, Boolean) -> Unit,
+    onAllEpisodeSelected: (Boolean) -> Unit,
+    onInvertSelection: () -> Unit,
+
+    // Season clicked
+    onSeasonClicked: (SeasonAnime) -> Unit,
+    onSeasonLongClicked: (SeasonAnime) -> Unit,
+    onClickContinueWatching: ((SeasonAnime) -> Unit)?,
+
+    // Related anime clicked
+    onRelatedAnimeClicked: (Anime) -> Unit,
+    onRelatedAnimeLongClicked: (Anime) -> Unit,
+    relatedAnimeDisplayMode: LibraryDisplayMode,
+) {
+    val featureSwitches = rememberFeatureSwitches()
+    val layoutDirection = LocalLayoutDirection.current
+    val density = LocalDensity.current
+
+    val seasons = remember(state) { state.processedSeasons }
+    val episodes = remember(state) { state.processedEpisodes }
+    // The gold strip and the count under it say how many episodes the entry has, so they count
+    // every episode, never the ones a display filter left on screen.
+    val sourceEpisodeCount = remember(state) { state.episodes.size }
+    // «Missing N items» is gone for good: the gap rows are never drawn, on any series, whatever
+    // the setting says. Nothing is deleted - those episodes never existed as rows.
+    val listItem = remember(state) {
+        state.episodeListItems.filterNot { it is EpisodeList.MissingCount }
+    }
+    // The pictures of the whole series start being made here, not when each row is scrolled to.
+    EpisodeFrameWarm(state.anime, listItem, state.showPreviews)
+
+    // Keyed on the list: remember with no keys kept the first composition's lambda, which captured
+    // the first episodes list and reads no snapshot state, so the flag froze at false - Back then
+    // popped the page instead of cancelling the selection.
+    val isAnySelected by remember(episodes) {
+        derivedStateOf {
+            episodes.fastAny { it.selected }
+        }
+    }
+
+    val insetPadding = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal).asPaddingValues()
+    var topBarHeight by remember { mutableIntStateOf(0) }
+    val offsetGridPaddingPx = with(density) { GRID_PADDING.roundToPx() }
+    val gridSize = remember(state.anime) { state.anime.seasonDisplayGridSize }
+    val episodesAsGrid = featureSwitches.episodeGrid && state.anime.showEpisodesAsGrid()
+    val episodeGridSize = remember(state.anime) { state.anime.episodeGridSize }
+
+    // What the cast bar is showing, when it is this series: the episode row and the continue card
+    // both read the TV's own second from here, so they never disagree with the bar.
+    val castStatus by CastStatusHolder.state.collectAsState()
+    val castingItem = CastController.castingItem()?.takeIf { it.animeId == state.anime.id }
+    val castingEpisodeId = castingItem?.episodeId
+    val castingPositionMs = castStatus?.positionMs ?: 0L
+    val castingDurationMs = castStatus?.durationMs ?: 0L
+
+    val itemListState = rememberLazyGridState()
+    // The continue card and the availability strip name the same season, so it is worked out once
+    // here for both: the season he linked in TMDB, otherwise the season the entry itself carries.
+    val availabilityCard = if (featureSwitches.continueWatching || featureSwitches.seasonCard) {
+        availability(state)
+    } else {
+        null
+    }
+
+    val hasFilters = remember(state) {
+        when (state.anime.fetchType) {
+            FetchType.Seasons -> state.anime.seasonsFiltered()
+            FetchType.Episodes -> state.anime.episodesFiltered()
+        }
+    }
+
+    BackHandler(onBack = {
+        if (isAnySelected) {
+            onAllEpisodeSelected(false)
+        } else {
+            navigateUp()
+        }
+    })
+
+    BoxWithConstraints {
+        val density = LocalDensity.current
+        val containerHeightPx = with(density) { this@BoxWithConstraints.maxHeight.roundToPx() }
+        Scaffold(
+            topBar = {
+                val selectedChapterCount = remember(episodes) {
+                    episodes.count { it.selected }
+                }
+                EntryToolbar(
+                    modifier = Modifier.onSizeChanged { topBarHeight = it.height },
+                    title = state.anime.title,
+                    hasFilters = hasFilters,
+                    navigateUp = navigateUp,
+                    onClickFilter = onFilterButtonClicked,
+                    onClickShare = onShareClicked,
+                    onClickDownload = onDownloadActionClicked,
+                    onClickCast = onClickCast,
+                    onClickEditCategory = onEditCategoryClicked,
+                    onClickRefresh = onRefresh,
+                    onClickMigrate = onMigrateClicked,
+                    onCancelActionMode = { onAllEpisodeSelected(false) },
+                    onClickSettings = onSettingsClicked,
+                    changeAnimeSkipIntro = changeAnimeSkipIntro,
+                    actionModeCounter = selectedChapterCount,
+                    onSelectAll = { onAllEpisodeSelected(true) },
+                    onInvertSelection = { onInvertSelection() },
+                    titleAlphaProvider = { 1f },
+                    backgroundAlphaProvider = { 1f },
+                    isManga = false,
+                )
+            },
+            bottomBar = {
+                Column {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.BottomEnd,
+                    ) {
+                        val selectedEpisodes = remember(episodes) {
+                            episodes.filter { it.selected }
+                        }
+                        SharedAnimeBottomActionMenu(
+                            selected = selectedEpisodes,
+                            onEpisodeClicked = onEpisodeClicked,
+                            onPlayInternally = onPlayInternally,
+                            onMultiBookmarkClicked = onMultiBookmarkClicked,
+                            onMultiFillermarkClicked = onMultiFillermarkClicked,
+                            onMultiMarkAsSeenClicked = onMultiMarkAsSeenClicked,
+                            onMarkPreviousAsSeenClicked = onMarkPreviousAsSeenClicked,
+                            onDownloadEpisode = onDownloadEpisode,
+                            onMultiDeleteClicked = onMultiDeleteClicked,
+                            onCastEpisode = onCastEpisode,
+                            folderVideos = state.anime.isVideosFolder(),
+                            fillFraction = 0.5f,
+                            alwaysUseExternalPlayer = alwaysUseExternalPlayer,
+                        )
+                    }
+                    // Full width even on the tablet layout: it is the edge of the screen, not a card.
+                    CastBar(pinned = true)
+                }
+            },
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            floatingActionButton = {
+                val isFABVisible = remember(episodes) {
+                    episodes.fastAny { !it.episode.seen } && !isAnySelected
+                }
+                AnimatedVisibility(
+                    visible = isFABVisible,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) {
+                    ExtendedFloatingActionButton(
+                        text = {
+                            val isWatching = remember(state.episodes) {
+                                state.episodes.fastAny { it.episode.seen }
+                            }
+                            Text(
+                                text = stringResource(
+                                    if (isWatching) MR.strings.action_resume else MR.strings.action_start,
+                                ),
+                            )
+                        },
+                        icon = { Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = null) },
+                        onClick = onContinueWatching,
+                        expanded = itemListState.shouldExpandFAB(),
+                    )
+                }
+            },
+        ) { contentPadding ->
+            PullRefresh(
+                refreshing = state.isRefreshingData,
+                onRefresh = onRefresh,
+                enabled = !isAnySelected,
+                indicatorPadding = PaddingValues(
+                    start = insetPadding.calculateStartPadding(layoutDirection),
+                    top = with(density) { topBarHeight.toDp() },
+                    end = insetPadding.calculateEndPadding(layoutDirection),
+                ),
+            ) {
+                TwoPanelBox(
+                    modifier = Modifier.padding(
+                        start = contentPadding.calculateStartPadding(layoutDirection),
+                        end = contentPadding.calculateEndPadding(layoutDirection),
+                    ),
+                    startContent = {
+                        Column(
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = contentPadding.calculateBottomPadding()),
+                        ) {
+                            AnimeInfoBox(
+                                isTabletUi = true,
+                                appBarPadding = contentPadding.calculateTopPadding(),
+                                anime = state.anime,
+                                sourceName = remember { state.source.getNameForAnimeInfo() },
+                                isStubSource = remember { state.source is StubAnimeSource },
+                                onCoverClick = onCoverClicked,
+                                doSearch = onSearch,
+                            )
+                            AnimeActionRow(
+                                animeTitle = state.anime.title,
+                                favorite = state.anime.favorite,
+                                trackingCount = state.trackingCount,
+                                nextUpdate = nextUpdate,
+                                isUserIntervalMode = state.anime.fetchInterval < 0,
+                                onAddToLibraryClicked = onAddToLibraryClicked,
+                                onWebViewClicked = onWebViewClicked,
+                                onWebViewLongClicked = onWebViewLongClicked,
+                                onTrackingClicked = onTrackingClicked,
+                                onEditIntervalClicked = onEditIntervalClicked,
+                                onEditCategory = onEditCategoryClicked,
+                                onClearVideos = onClearVideos,
+                            )
+                            ExpandableAnimeDescription(
+                                defaultExpandState = false,
+                                description = state.anime.description,
+                                // Deliberately no tags on this page: he removed them himself and
+                                // said they are of no use to him. Do not restore them.
+                                tagsProvider = { emptyList() },
+                                onTagSearch = onTagSearch,
+                                onCopyTagToClipboard = onCopyTagToClipboard,
+                                relations = state.relatedAnime,
+                                onRelatedClick = onRelatedAnimeClicked,
+                                onRelatedLongClick = onRelatedAnimeLongClicked,
+                                relatedDisplayMode = relatedAnimeDisplayMode,
+                            )
+                            if (featureSwitches.continueWatching) {
+                                ContinueWatchingBar(
+                                    animeId = state.anime.id,
+                                    seasonNumber = availabilityCard?.let { cardSeasonNumber(state.anime, it) },
+                                    episodes = episodes,
+                                    onPlay = { onEpisodeClicked(it, false) },
+                                    liveEpisodeId = castingEpisodeId,
+                                    livePositionMs = castingPositionMs,
+                                    liveDurationMs = castingDurationMs,
+                                )
+                            }
+                            if (featureSwitches.seasonCard || state.airingTime > 0L || state.airDropDays.isNotEmpty()) {
+                                // The card is null when both switches are off, and the strip is
+                                // still drawn then for a next episode alone, so an empty card stands
+                                // in rather than turning the availability back on behind his back.
+                                val card = availabilityCard ?: Availability(totals = emptyList())
+                                // The seasons the source itself exposes: what the strip's picker offers.
+                                val seasonsOfSource = if (state.seasons.isNotEmpty()) {
+                                    state.seasons
+                                } else {
+                                    state.siblingSeasons
+                                }
+                                val pickable = seasonsOfSource
+                                    .filter { it.seasonAnime.anime.seasonNumber > 0 }
+                                val currentSeason = pickable.indexOfFirst { it.seasonAnime.anime.id == state.anime.id }
+                                val showAiring = state.airingTime > 0L &&
+                                    showNextEpisodeAirTime &&
+                                    state.anime.status.toInt() != SAnime.COMPLETED
+                                // Keyed on the time itself: a refresh that moves the next episode left the
+                                // remembered value on the old one, so the countdown froze there.
+                                var airingTimer by remember(state.airingTime) {
+                                    mutableLongStateOf(state.airingTime)
+                                }
+                                LaunchedEffect(key1 = airingTimer) {
+                                    if (airingTimer > 0L) {
+                                        delay(1000L)
+                                        airingTimer -= 1000L
+                                    }
+                                }
+                                val guide = rememberGuidePartLines(
+                                    animeId = state.anime.id,
+                                    names = guideSourceNamesOf(state.trackItems),
+                                )
+                                EpisodeAvailabilityCard(
+                                    animeId = state.anime.id,
+                                    availableEpisodes = availableEpisodesForCard(sourceEpisodeCount, card),
+                                    totals = card.totals,
+                                    note = if (card.needsSeason && card.totals.isEmpty()) {
+                                        stringResource(AYMR.strings.episode_count_pick_season)
+                                    } else {
+                                        null
+                                    },
+                                    seasons = pickable.map { it.seasonAnime.anime.seasonNumber },
+                                    currentSeason = currentSeason,
+                                    onSeasonPick = { index ->
+                                        pickable.getOrNull(index)?.let { onSeasonClicked(it.seasonAnime) }
+                                    },
+                                    guideLines = guide.asPartLines(),
+                                    nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
+                                    nextEpisodeDay = null,
+                                    scheduleLine = if (state.airingTime > 0L) null else airDayLine(state.airDropDays),
+                                    scheduleNext = if (state.airingTime > 0L) null else airDayNext(state.airDropDays),
+                                    seasonLines = seasonLines(
+                                        from = card,
+                                        linked = ExtraTrackLink.get(state.anime.id),
+                                        seriesSeasonNumber = state.anime.seasonNumber.toInt(),
+                                        availableHere = availableEpisodesForCard(sourceEpisodeCount, card),
+                                        nextAiringDay = if (state.airingTime > 0L) {
+                                            formatAirDate(state.airingAtMillis)
+                                        } else {
+                                            null
+                                        },
+                                        today = remember { java.time.LocalDate.now().toString() },
+                                        libraryMaxEpisode = state.episodes.maxOfOrNull { it.episode.episodeNumber },
+                                    ),
+                                )
+                                SignedOutTrackerNotice(state.signedOutTrackers)
+                            }
+                        }
+                    },
+                    endContent = {
+                        FastScrollLazyVerticalGrid(
+                            modifier = Modifier.fillMaxHeight(),
+                            state = itemListState,
+                            columns = if (state.anime.fetchType == FetchType.Episodes && episodesAsGrid) {
+                                episodeGridColumns(episodeGridSize, LocalConfiguration.current.screenWidthDp)
+                            } else if (gridSize == 0) {
+                                GridCells.Adaptive(128.dp)
+                            } else {
+                                GridCells.Fixed(gridSize)
+                            },
+                            contentPadding = PaddingValues(
+                                start = GRID_PADDING,
+                                end = GRID_PADDING,
+                                top = contentPadding.calculateTopPadding(),
+                                bottom = contentPadding.calculateBottomPadding(),
+                            ),
+                        ) {
+                            item(
+                                key = EntryScreenItem.ITEM_HEADER,
+                                contentType = EntryScreenItem.ITEM_HEADER,
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) {
+                                ItemHeader(
+                                    enabled = !isAnySelected,
+                                    itemCount = when (state.anime.fetchType) {
+                                        FetchType.Seasons -> seasons.size
+                                        FetchType.Episodes -> sourceEpisodeCount
+                                    },
+                                    missingItemsCount = 0,
+                                    onClick = onFilterButtonClicked,
+                                    isManga = false,
+                                    fetchType = state.anime.fetchType,
+                                    modifier = Modifier.ignorePadding(offsetGridPaddingPx),
+                                )
+                            }
+
+                            when (state.anime.fetchType) {
+                                FetchType.Seasons -> {
+                                    sharedSeasons(
+                                        anime = state.anime,
+                                        seasons = seasons,
+                                        containerHeight = containerHeightPx - topBarHeight,
+                                        onSeasonClicked = onSeasonClicked,
+                                        onSeasonLongClicked = onSeasonLongClicked,
+                                        onClickContinueWatching = onClickContinueWatching,
+                                        listItemModifier = Modifier.ignorePadding(offsetGridPaddingPx),
+                                    )
+                                }
+
+                                FetchType.Episodes -> {
+                                    sharedEpisodeItems(
+                                        anime = state.anime,
+                                        episodes = listItem,
+                                        isAnyEpisodeSelected = episodes.fastAny { it.selected },
+                                        showSummaries = state.showSummaries,
+                                        showPreviews = state.showPreviews,
+                                        asGrid = episodesAsGrid,
+                                        showEpisodeProgress = featureSwitches.episodeProgress,
+                                        castingEpisodeId = castingEpisodeId,
+                                        castingPositionMs = castingPositionMs,
+                                        castingDurationMs = castingDurationMs,
+                                        episodeSwipeStartAction = episodeSwipeStartAction,
+                                        episodeSwipeEndAction = episodeSwipeEndAction,
+                                        onEpisodeClicked = onEpisodeClicked,
+                                        onDownloadEpisode = onDownloadEpisode,
+                                        onEpisodeSelected = onEpisodeSelected,
+                                        onEpisodeSwipe = onEpisodeSwipe,
+                                        onRemoveMissingItems = {},
+                                        itemModifier = Modifier.ignorePadding(offsetGridPaddingPx),
+                                    )
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * What the availability card may compare against: the linked trackers' own totals, plus TMDB only
+ * when he picked a TMDB title himself. Nothing here is matched from the title.
+ */
+private data class Availability(
+    val totals: List<EpisodeTotal>,
+    /** The season the TMDB total counts, when he picked one. */
+    val tmdbSeason: Int? = null,
+    /** Every season of the TMDB title he counts: one, several, or all of them. */
+    val tmdbSeasonsPicked: Set<Int> = emptySet(),
+    /** How many seasons TMDB states for the title he picked. */
+    val tmdbSeasons: Int? = null,
+    /** TMDB lists seasons for the title he picked, and he has not chosen one yet. */
+    val needsSeason: Boolean = false,
+    /** The air date TMDB states for each season number, as it writes it (yyyy-mm-dd). */
+    val seasonAiring: Map<Int, String> = emptyMap(),
+    /** Seasons that have not started yet: their number and the date TMDB gives. */
+    val upcomingSeasons: List<Pair<Int, String>> = emptyList(),
+    /** Episodes TMDB lists for each season number, and the names it gives them. */
+    val seasonCounts: Map<Int, Int> = emptyMap(),
+    val seasonNames: Map<Int, String> = emptyMap(),
+    /** The next episode TMDB names for the title, and the date it gives it. */
+    val nextEpisodeNumber: Int? = null,
+    val nextEpisodeAirDate: String? = null,
+    /** How many episodes of the season that is running now have aired, and when the next one does. */
+    val runningSeason: Int? = null,
+    val runningAired: Int = 0,
+    val runningNextAirDate: String? = null,
+    /** The seasons and their parts as AniList or MyAnimeList describes them. Empty when neither has them. */
+    val parts: List<AnimeParts.Season> = emptyList(),
+    /** True when the series was found by its name, so the parts may belong to another series. */
+    val partsApproximate: Boolean = false,
+    /** Some entries behind the parts could not be read: the lines are not the whole story. */
+    val partsPartial: Boolean = false,
+)
+
+@Composable
+private fun availability(state: AnimeScreenModel.State.Success): Availability {
+    val revision by TmdbLink.revision.collectAsState()
+    val fromTmdb by produceState<Availability?>(initialValue = null, state.anime.id, revision) {
+        value = null
+        val choice = TmdbLink.get(state.anime.id) ?: return@produceState
+        val preferences = Injekt.get<TmdbPreferences>()
+        if (!preferences.enabled().get()) return@produceState
+        val key = TmdbClient.key(preferences.apiKey().get())
+        if (key.isBlank()) return@produceState
+        val title = TmdbClient.details(key, choice.kind, choice.id) ?: return@produceState
+        // The season that started last is the one that may still be running, so it is the only one
+        // asked about: how many of its episodes have aired, and when the next one does. One request,
+        // and the seasons before it are finished by definition.
+        val todayIso = java.time.LocalDate.now().toString()
+        val running = title.seasonAiring.filterValues { it <= todayIso }.maxByOrNull { it.value }?.key
+        val runningEpisodes = running?.let { TmdbClient.season(key, choice.id, it) }.orEmpty()
+        val airedNow = runningEpisodes.count { !it.airDate.isNullOrBlank() && it.airDate <= todayIso }
+        val nextAir = runningEpisodes.firstOrNull { !it.airDate.isNullOrBlank() && it.airDate > todayIso }?.airDate
+
+        if (title.seasonCounts.isNotEmpty()) {
+            // Every season he ticked counts, and only the ones that have started: a season whose
+            // first episode is still ahead of him adds nothing to what is available.
+            val picked = choice.seasons
+            val started = picked.filter { season ->
+                val airDate = title.seasonAiring[season]
+                airDate == null || airDate <= todayIso
+            }
+            val counted = started.mapNotNull { season -> title.seasonCounts[season]?.takeIf { it > 0 } }
+            val seasonEpisodes = counted.sum()
+            value = when {
+                // He linked the title but has not said which seasons he is counting: no denominator
+                // until he does, rather than the whole series total standing in for one season.
+                picked.isEmpty() -> Availability(
+                    totals = emptyList(),
+                    tmdbSeasons = title.seasonCounts.size,
+                    needsSeason = true,
+                )
+                seasonEpisodes > 0 -> Availability(
+                    totals = listOf(EpisodeTotal("TMDB", seasonEpisodes.toLong())),
+                    tmdbSeason = picked.minOrNull(),
+                    tmdbSeasonsPicked = picked,
+                    tmdbSeasons = title.seasonCounts.size,
+                    seasonAiring = title.seasonAiring,
+                    seasonCounts = title.seasonCounts,
+                    seasonNames = title.seasonNames,
+                    runningSeason = running,
+                    runningAired = airedNow,
+                    runningNextAirDate = nextAir,
+                )
+                // The seasons he picked are not ones TMDB lists any more: no number rather than a
+                // guess, and the card asks him to pick again instead of quietly disappearing.
+                else -> Availability(
+                    totals = emptyList(),
+                    tmdbSeason = picked.minOrNull(),
+                    tmdbSeasonsPicked = picked,
+                    tmdbSeasons = title.seasonCounts.size,
+                    needsSeason = true,
+                )
+            }
+            return@produceState
+        }
+
+        // TMDB states no seasons at all: a film, or a series it has no season data for. The whole
+        // title is the unit then, which is what it was before seasons existed.
+        val episodes = title.episodes ?: return@produceState
+        if (episodes <= 0) return@produceState
+        value = Availability(
+            totals = listOf(EpisodeTotal("TMDB", episodes.toLong())),
+            nextEpisodeNumber = title.nextEpisodeNumber,
+            nextEpisodeAirDate = title.nextEpisodeAirDate,
+            tmdbSeasons = title.seasons,
+            seasonAiring = title.seasonAiring,
+            seasonCounts = title.seasonCounts,
+            seasonNames = title.seasonNames,
+            runningSeason = running,
+            runningAired = airedNow,
+            runningNextAirDate = nextAir,
+        )
+    }
+    // The seasons and their parts come from the tracker that knows the series: AniList or
+    // MyAnimeList when it is tracked there, AniList by its own name when it is only linked on TMDB.
+    // Read apart from the TMDB answer, so a series neither tracker knows keeps the strip it has.
+    val fromParts by produceState(initialValue = AnimeParts.Answer(emptyList()), state.anime.id, revision) {
+        value = AnimeParts.Answer(emptyList())
+        if (!Injekt.get<FeaturePreferences>().trackerParts().get()) return@produceState
+        // Watched rather than read once: linking or unlinking a tracker while the page is open
+        // changes which one the parts come from, and the lines follow it.
+        Injekt.get<GetAnimeTracks>().subscribe(state.anime.id).collectLatest { tracks ->
+            // Every linked service is asked at once under one deadline, and the fullest answer is
+            // the one drawn: the mapping of tracker to service lives in AnimeParts alone.
+            var answer = AnimeParts.answers(tracks, state.anime.title)
+            // One second chance when the answer came back cut, the same rule the tracking sheet
+            // follows: a partial answer is never cached, so nothing else would ask again.
+            if (answer.partial) {
+                delay(PARTIAL_RETRY_MS)
+                val again = AnimeParts.answers(tracks, state.anime.title)
+                if (!again.partial || again.seasons.size > answer.seasons.size) answer = again
+            }
+            value = answer
+        }
+    }
+
+    // A season whose first episode has not aired is not part of what is available: counting it
+    // against the source made the line read «٣٦ من ٤٨» for a series that has aired thirty six.
+    val today = remember { java.time.LocalDate.now().toString() }
+    val airing = fromTmdb?.seasonAiring.orEmpty()
+    val upcoming = airing.entries
+        .filter { it.value > today }
+        .sortedBy { it.key }
+        .map { it.key to it.value }
+    val counted = state.trackItems.filter { item ->
+        val season = item.extra?.season
+        if (season == null) return@filter true
+        val airDate = airing[season] ?: return@filter true
+        airDate <= today
+    }
+    val fromTrackers = trackerTotals(counted)
+    val tmdbAvailability = fromTmdb
+    val fromTmdbTotals = if (tmdbAvailability?.tmdbSeason != null &&
+        tmdbAvailability.tmdbSeason in upcoming.map { it.first }
+    ) {
+        emptyList()
+    } else {
+        fromTmdb?.totals.orEmpty()
+    }
+    // The season-scoped TMDB number leads when there is one: it is the one the season line counts.
+    // A tracker's own total follows. One service counts once: the seasons he linked on it add up, so
+    // the line counts the whole series instead of its first season alone.
+    // With parts on screen the lines themselves are the numbers, so TMDB's own total is not added
+    // beside them: two counts of the same series in one box read as a contradiction.
+    val ordered = when {
+        fromParts.seasons.isNotEmpty() -> fromTrackers
+        fromTmdb?.tmdbSeason != null -> fromTmdbTotals + fromTrackers
+        else -> fromTrackers + fromTmdbTotals
+    }
+    val totals = ordered
+        .groupBy { it.trackerName }
+        .map { (name, ofService) -> EpisodeTotal(name, ofService.sumOf { it.episodes }) }
+    return Availability(
+        totals = totals,
+        nextEpisodeNumber = fromTmdb?.nextEpisodeNumber,
+        nextEpisodeAirDate = fromTmdb?.nextEpisodeAirDate,
+        tmdbSeason = fromTmdb?.tmdbSeason,
+        tmdbSeasonsPicked = fromTmdb?.tmdbSeasonsPicked.orEmpty(),
+        tmdbSeasons = fromTmdb?.tmdbSeasons,
+        needsSeason = fromTmdb?.needsSeason == true,
+        seasonAiring = fromTmdb?.seasonAiring.orEmpty(),
+        upcomingSeasons = upcoming,
+        seasonCounts = fromTmdb?.seasonCounts.orEmpty(),
+        seasonNames = fromTmdb?.seasonNames.orEmpty(),
+        runningSeason = fromTmdb?.runningSeason,
+        runningAired = fromTmdb?.runningAired ?: 0,
+        runningNextAirDate = fromTmdb?.runningNextAirDate,
+        parts = fromParts.seasons,
+        partsApproximate = fromParts.approximate,
+        partsPartial = fromParts.partial,
+    )
+}
+
+/**
+ * One thin line per season, in the order they run: a season that has finished counts itself out of
+ * itself («Season 1 — 24/24»), one that is running says how far it has got and when the next episode
+ * lands («Season 2 — 12/24 · next ep 25/12»), and one that has not started names its episodes and its
+ * date and counts towards no total («Season 3 — ep.12 (04/04/2027)»).
+ *
+ * The count on the left is what has been released, not what has been watched: TMDB states the air date
+ * of every episode of the season that is still running, so that one is counted up to today, and every
+ * season before it is finished and counts itself out of itself. A season with no total anywhere is
+ * left out rather than printed with a made up denominator.
+ */
+@Composable
+private fun seasonLines(
+    from: Availability?,
+    linked: List<ExtraTrackLink.Entry>,
+    // The number the tracker uses for the season this page is about, which is what the line below
+    // compares against. It used to be handed the picker's index into the seasons on this page -
+    // 0-based, and not a season number - so the season he was looking at never matched its own line
+    // (index 0 is not season 1, so it read complete) and a page whose index happened to equal
+    // another season's number printed this series' count on that other season.
+    seriesSeasonNumber: Int,
+    availableHere: Int,
+    nextAiringDay: String?,
+    today: String,
+    libraryMaxEpisode: Double?,
+): List<PartLineText> {
+    // The trackers that split a season into parts are the ones that know how many parts it has, so
+    // their lines stand in place of the season lines: one line per part, and a season that has not
+    // started yet is one line that says so.
+    val parts = from?.parts.orEmpty()
+    // A parts read that came back cut is said out loud here too. This page builds its own lines, and
+    // when the chain answered nothing at all it fell through to the season lines and said nothing - so
+    // a read that failed looked exactly like a series whose catalogue has no parts. partLines already
+    // adds the note when there is a line to hang it on; this is the case where there is not.
+    val cutNote = if (parts.isEmpty() && from?.partsPartial == true) {
+        listOf(
+            PartLineText(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = InstinctColors.AvailabilityGoldDim)) {
+                        append(stringResource(AYMR.strings.parts_partial))
+                    }
+                },
+            ),
+        )
+    } else {
+        emptyList()
+    }
+    if (parts.isNotEmpty()) {
+        val lines = partLines(parts, from?.partsApproximate == true, libraryMaxEpisode, from?.partsPartial == true)
+        // Every line the parts drew, with nothing taken out of them: the pick that used to suppress one
+        // is a snapshot nothing refreshes, so the live line is the one drawn (see mergePartLines).
+        return lines
+    }
+    val numbers = (from?.seasonAiring?.keys.orEmpty() + linked.mapNotNull { it.season })
+        .toSortedSet()
+    val drawn = numbers.mapNotNull { number ->
+        val name = from?.seasonNames?.get(number)
+            ?: stringResource(AYMR.strings.upcoming_season_default_name, number.toString())
+        val total = from?.seasonCounts?.get(number)?.takeIf { it > 0 }
+            ?: linked.firstOrNull { it.season == number }?.totalEpisodes?.toInt()?.takeIf { it > 0 }
+        val airDate = from?.seasonAiring?.get(number)
+        when {
+            // Not started yet: its size and the day it starts, and it counts towards no total.
+            airDate != null && airDate > today -> {
+                val day = prettyDate(airDate) ?: return@mapNotNull null
+                PartLineText(
+                    if (total == null) {
+                        AnnotatedString(stringResource(AYMR.strings.upcoming_season_line_no_count, name, day))
+                    } else {
+                        AnnotatedString(stringResource(AYMR.strings.upcoming_season_line, name, total, day))
+                    },
+                    season = number,
+                    part = 1,
+                )
+            }
+            total == null -> null
+            // The season that is running now: what has aired of it, and when the next episode lands.
+            from?.runningSeason == number -> {
+                val line = stringResource(
+                    AYMR.strings.season_progress_line,
+                    name,
+                    from.runningAired.coerceIn(0, total),
+                    total,
+                )
+                val next = from.runningNextAirDate?.let { prettyShortDate(it) } ?: nextAiringDay
+                PartLineText(
+                    if (next != null && from.runningAired < total) {
+                        AnnotatedString(line + FACT_SEPARATOR + stringResource(AYMR.strings.season_next_ep, next))
+                    } else {
+                        AnnotatedString(line)
+                    },
+                    season = number,
+                    part = 1,
+                )
+            }
+            // Every season before the running one has finished: it counts itself out of itself.
+            else -> {
+                val have = if (number == seriesSeasonNumber) availableHere.coerceIn(0, total) else total
+                PartLineText(
+                    AnnotatedString(stringResource(AYMR.strings.season_progress_line, name, have, total)),
+                    season = number,
+                    part = 1,
+                )
+            }
+        }
+    }
+    return drawn + cutNote
+}
+
+/**
+ * One line per part of every season the tracker knows, in the shape he chose: «Season 2 — Part 1: 12
+ * episodes», then the state of that part - «ep 2 of 12 · next ep Thu 31/12» while it runs, «starts
+ * Thu 24/12» before it lands, and a dim «finished» once it is over. A season with nothing aired yet
+ * is one line of its own.
+ */
+
+/** «2027-04-04» as «04/04/2027», or null when the text is not a date this can read. */
+private fun prettyDate(isoDate: String): String? {
+    val parts = isoDate.split('-')
+    if (parts.size != 3) return null
+    val year = parts[0].toIntOrNull() ?: return null
+    val month = parts[1].toIntOrNull() ?: return null
+    val day = parts[2].toIntOrNull() ?: return null
+    if (year <= 0 || month !in 1..12 || day !in 1..31) return null
+    return "%02d/%02d/%04d".format(day, month, year)
+}
+
+/**
+ * A tracker this series is linked to whose account is not signed in. The strip and the tracker count
+ * both leave such a link out, so without this line the link is simply invisible and nothing says why.
+ */
+@Composable
+private fun SignedOutTrackerNotice(names: List<String>) {
+    if (names.isEmpty()) return
+    Text(
+        text = stringResource(
+            AYMR.strings.tracker_signed_out_notice,
+            names.joinToString(", "),
+        ),
+        style = MaterialTheme.typography.labelSmall,
+        color = InstinctColors.AvailabilityGold,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+    )
+}
+
+/**
+ * The season the continue card names: the same one the strip shows, or none when nothing knows it.
+ * The entry's own number is -1 when the source never set one, and that is not a season to print.
+ */
+private fun cardSeasonNumber(anime: Anime, card: Availability): Double? =
+    card.tmdbSeason?.toDouble() ?: anime.seasonNumber.takeIf { it > 0 }
+
+/**
+ * The season line of the card: the season the TMDB total counts when he picked one, otherwise the
+ * entry's own season number, which comes from the source itself or from the season sync, otherwise
+ * how many seasons TMDB states for a title he picked. Null when none is known, and then the card
+ * draws no season line rather than inventing one.
+ */
+@Composable
+private fun seasonLabel(anime: Anime, card: Availability): String? {
+    // The seasons this series is tracked on: its own, and the ones he linked beside it on a service.
+    // Two or more of them are one line of seasons - «(S1, S2, S3)» - instead of the single number,
+    // so the strip says the whole series is counted and not its first season alone.
+    val trackRevision by ExtraTrackLink.revision.collectAsState()
+    val linkedSeasons = remember(anime.id, trackRevision) {
+        ExtraTrackLink.get(anime.id).mapNotNull { it.season }
+    }
+    val ownSeason = anime.seasonNumber.takeIf { it > 0 }?.toInt()
+    val tracked = (listOfNotNull(ownSeason) + linkedSeasons).distinct().sorted()
+    if (tracked.size >= 2) {
+        return tracked.joinToString(", ", prefix = "(", postfix = ")") { "S$it" }
+    }
+
+    // Several seasons of the TMDB title counted at once are named the same way the tracked ones are.
+    if (card.tmdbSeasonsPicked.size >= 2) {
+        return card.tmdbSeasonsPicked.sorted()
+            .joinToString(", ", prefix = "(", postfix = ")") { "S$it" }
+    }
+    card.tmdbSeason?.let {
+        return stringResource(AYMR.strings.episode_count_season, formatEpisodeNumber(it.toDouble()))
+    }
+    if (anime.seasonNumber > 0) {
+        return stringResource(
+            AYMR.strings.episode_count_season,
+            formatEpisodeNumber(anime.seasonNumber),
+        )
+    }
+    return card.tmdbSeasons
+        ?.takeIf { it > 0 }
+        ?.let { stringResource(AYMR.strings.tmdb_seasons_count, it.toString()) }
+}
+
+/**
+ * How many episodes the card counts as available: what the source has, capped at the season it is
+ * counting when a season is in play. The episodes of the earlier seasons belong to those seasons,
+ * which are treated as already complete, so they are not counted against this one.
+ */
+private fun availableEpisodesForCard(available: Int, card: Availability): Int {
+    if (card.tmdbSeason == null) return available
+    val seasonTotal = card.totals.firstOrNull()?.episodes?.toInt() ?: return available
+    return available.coerceAtMost(seasonTotal)
+}
+
+/**
+ * The totals the linked trackers report, and nothing else: no estimate, no other source. Every entry
+ * he linked is one number of its own here; the card adds the entries of one service together.
+ */
+private fun trackerTotals(items: List<AnimeTrackItem>): List<EpisodeTotal> = items.mapNotNull { item ->
+    val track = item.track ?: return@mapNotNull null
+    if (track.totalEpisodes <= 0L) return@mapNotNull null
+    EpisodeTotal(item.tracker.name, track.totalEpisodes)
+}
+
+@Composable
+private fun SharedAnimeBottomActionMenu(
+    selected: List<EpisodeList.Item>,
+    onEpisodeClicked: (Episode, Boolean) -> Unit,
+    onPlayInternally: (Episode) -> Unit,
+    onMultiBookmarkClicked: (List<Episode>, bookmarked: Boolean) -> Unit,
+    onMultiFillermarkClicked: (List<Episode>, fillermarked: Boolean) -> Unit,
+    onMultiMarkAsSeenClicked: (List<Episode>, markAsSeen: Boolean) -> Unit,
+    onMarkPreviousAsSeenClicked: (Episode) -> Unit,
+    onDownloadEpisode: ((List<EpisodeList.Item>, EpisodeDownloadAction) -> Unit)?,
+    onMultiDeleteClicked: (List<Episode>) -> Unit,
+    onCastEpisode: ((Episode) -> Unit)?,
+    // True for the «Aniyomi videos» folder: its episodes are files, so delete is always offered.
+    folderVideos: Boolean,
+    fillFraction: Float,
+    alwaysUseExternalPlayer: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    EntryBottomActionMenu(
+        visible = selected.isNotEmpty(),
+        modifier = modifier.fillMaxWidth(fillFraction),
+        onBookmarkClicked = {
+            onMultiBookmarkClicked.invoke(selected.fastMap { it.episode }, true)
+        }.takeIf { selected.fastAny { !it.episode.bookmark } },
+        onRemoveBookmarkClicked = {
+            onMultiBookmarkClicked.invoke(selected.fastMap { it.episode }, false)
+        }.takeIf { selected.fastAll { it.episode.bookmark } },
+        onFillermarkClicked = {
+            onMultiFillermarkClicked.invoke(selected.fastMap { it.episode }, true)
+        }.takeIf { selected.fastAny { !it.episode.fillermark } },
+        onRemoveFillermarkClicked = {
+            onMultiFillermarkClicked.invoke(selected.fastMap { it.episode }, false)
+        }.takeIf { selected.fastAll { it.episode.fillermark } },
+        onMarkAsViewedClicked = {
+            onMultiMarkAsSeenClicked(selected.fastMap { it.episode }, true)
+        }.takeIf { selected.fastAny { !it.episode.seen } },
+        onMarkAsUnviewedClicked = {
+            onMultiMarkAsSeenClicked(selected.fastMap { it.episode }, false)
+        }.takeIf { selected.fastAny { it.episode.seen || it.episode.lastSecondSeen > 0L } },
+        onMarkPreviousAsViewedClicked = {
+            onMarkPreviousAsSeenClicked(selected[0].episode)
+        }.takeIf { selected.size == 1 },
+        onDownloadClicked = {
+            onDownloadEpisode!!(selected.toList(), EpisodeDownloadAction.START)
+        }.takeIf {
+            onDownloadEpisode != null && selected.fastAny { it.downloadState != AnimeDownload.State.DOWNLOADED }
+        },
+        onDeleteClicked = {
+            onMultiDeleteClicked(selected.fastMap { it.episode })
+        }.takeIf {
+            folderVideos ||
+                (onDownloadEpisode != null && selected.fastAny { it.downloadState == AnimeDownload.State.DOWNLOADED })
+        },
+        onCastClicked = {
+            onCastEpisode?.invoke(selected.first().episode)
+            Unit
+        }.takeIf { onCastEpisode != null && selected.size == 1 },
+        onExternalClicked = {
+            onEpisodeClicked(selected.fastMap { it.episode }.first(), true)
+        }.takeIf { !alwaysUseExternalPlayer && selected.size == 1 },
+        // The internal button names its destination instead of going through the tap callback: that
+        // one re-reads the preference, and the preference is what put this button here, so it always
+        // answered «external» and the internal player was unreachable from this bar.
+        onInternalClicked = {
+            onPlayInternally(selected.fastMap { it.episode }.first())
+        }.takeIf { alwaysUseExternalPlayer && selected.size == 1 },
+        isManga = false,
+    )
+}
+
+private fun LazyGridScope.sharedSeasons(
+    anime: Anime,
+    seasons: List<AnimeSeasonItem>,
+    containerHeight: Int,
+    onSeasonClicked: (SeasonAnime) -> Unit,
+    onSeasonLongClicked: (SeasonAnime) -> Unit,
+    onClickContinueWatching: ((SeasonAnime) -> Unit)?,
+    listItemModifier: Modifier = Modifier,
+) {
+    items(
+        items = seasons,
+        key = { season -> season.seasonAnime.anime },
+        span = { GridItemSpan(if (anime.seasonDisplayGridMode == SeasonDisplayMode.List) maxLineSpan else 1) },
+    ) { item ->
+        AnimeSeasonListItem(
+            anime = anime,
+            item = item,
+            containerHeight = containerHeight,
+            onSeasonClicked = onSeasonClicked,
+            onSeasonLongClicked = onSeasonLongClicked,
+            onClickContinueWatching = onClickContinueWatching,
+            listItemModifier = listItemModifier,
+        )
+    }
+}
+
+/**
+ * The description line under an episode's title.
+ *
+ * What the source sent wins. A source that sends none - which is every extension in practice, and
+ * the videos folder whenever a download saved no details next to the video - still gets a filled
+ * row with the episode's own name. The series' description is never used here: it is the same
+ * three lines under every episode. Null only when descriptions are turned off, which is what puts
+ * the row back into its single-line form.
+ */
+private fun episodeDescription(episode: Episode, show: Boolean, title: String): String? {
+    if (!show) return null
+    val summary = episode.summary?.takeIf { it.isNotBlank() }
+    if (summary != null) return summary
+    // The fallback is the episode's own name, and the default display mode already prints that name
+    // as the row's title: every source without a summary printed it twice under itself. The grid
+    // item guards the same thing with its own comparison.
+    return episode.name.takeIf { it.isNotBlank() && it != title }
+}
+
+/**
+ * The picture beside an episode.
+ *
+ * What the source sent wins - a video in the videos folder brings a frame of itself. A source that
+ * sends none falls back to the series cover, so the list reads as a column of pictures instead of a
+ * column of bare titles. Null only when thumbnails are turned off.
+ */
+@Composable
+private fun rememberEpisodeThumbnail(episode: Episode, anime: Anime, show: Boolean): String? {
+    if (!show) return null
+    episode.previewUrl?.takeIf { it.isNotBlank() }?.let { return it }
+    val cover = anime.thumbnailUrl?.takeIf { it.isNotBlank() }
+    val context = LocalContext.current
+    // A frame of the episode itself. The row asks for it the moment it is on screen, which puts it
+    // in front of the rows below; until it is there the source's picture or the series cover stands
+    // in, so the row is never blank and never a black rectangle. Every frame that lands moves the
+    // version on, and the row looks again.
+    val version by EpisodeFrameCache.version.collectAsState()
+    val frame = remember(episode.id, version) { EpisodeFrameCache.cached(context, episode.id) }
+    LaunchedEffect(episode.id, anime.id) {
+        EpisodeFrameCache.request(context, anime, episode, priority = true)
+    }
+    return frame ?: cover
+}
+
+/**
+ * Asks for the frames of the whole list as soon as the series page opens: the rows on the screen
+ * were already asked for first, so the rest of the series is ready by the time he scrolls to it.
+ */
+@Composable
+private fun EpisodeFrameWarm(anime: Anime, items: List<EpisodeList>, showPreviews: Boolean) {
+    val context = LocalContext.current
+    // The switch is in the key as well as inside warm(): turning the previews on has to start the
+    // warming for a series that is already on screen, and its item count does not change.
+    LaunchedEffect(anime.id, items.size, showPreviews) {
+        if (!showPreviews) return@LaunchedEffect
+        EpisodeFrameCache.warm(
+            context,
+            anime,
+            items.filterIsInstance<EpisodeList.Item>().map { it.episode },
+        )
+    }
+}
+
+private fun LazyGridScope.sharedEpisodeItems(
+    anime: Anime,
+    episodes: List<EpisodeList>,
+    isAnyEpisodeSelected: Boolean,
+    showSummaries: Boolean,
+    showPreviews: Boolean,
+    asGrid: Boolean,
+    showEpisodeProgress: Boolean,
+    castingEpisodeId: Long?,
+    castingPositionMs: Long,
+    castingDurationMs: Long,
+    episodeSwipeStartAction: LibraryPreferences.EpisodeSwipeAction,
+    episodeSwipeEndAction: LibraryPreferences.EpisodeSwipeAction,
+    onEpisodeClicked: (Episode, Boolean) -> Unit,
+    onDownloadEpisode: ((List<EpisodeList.Item>, EpisodeDownloadAction) -> Unit)?,
+    onEpisodeSelected: (EpisodeList.Item, Boolean, Boolean, Boolean) -> Unit,
+    onEpisodeSwipe: (EpisodeList.Item, LibraryPreferences.EpisodeSwipeAction) -> Unit,
+    onRemoveMissingItems: (Int) -> Unit,
+    itemModifier: Modifier = Modifier,
+) {
+    items(
+        items = episodes,
+        key = { episodeItem ->
+            when (episodeItem) {
+                is EpisodeList.MissingCount -> "missing-count-${episodeItem.id}"
+                is EpisodeList.Item -> "episode-${episodeItem.id}"
+            }
+        },
+        contentType = { EntryScreenItem.ITEM },
+        span = { if (asGrid) GridItemSpan(1) else GridItemSpan(maxLineSpan) },
+    ) { episodeItem ->
+        val haptic = LocalHapticFeedback.current
+
+        when (episodeItem) {
+            is EpisodeList.MissingCount -> {
+                MissingItemCountListItem(
+                    count = episodeItem.count,
+                    onClick = { onRemoveMissingItems(episodeItem.count) },
+                    modifier = itemModifier,
+                )
+            }
+            is EpisodeList.Item -> {
+                val title = if (anime.displayMode == Anime.EPISODE_DISPLAY_NUMBER) {
+                    stringResource(
+                        AYMR.strings.display_mode_episode,
+                        formatEpisodeNumber(episodeItem.episode.episodeNumber),
+                    )
+                } else {
+                    episodeItem.episode.name
+                }
+                val date = relativeDateTimeText(episodeItem.episode.dateUpload)
+                val watchProgressFraction = when {
+                    // The episode on the TV carries the TV's own position, so its line moves
+                    // while it plays instead of waiting for a position to be saved.
+                    episodeItem.episode.id == castingEpisodeId && castingDurationMs > 0L ->
+                        (castingPositionMs.toFloat() / castingDurationMs).coerceIn(0f, 1f)
+                    showEpisodeProgress -> {
+                        val watchedSeconds = episodeItem.episode.lastSecondSeen
+                        val totalSeconds = episodeItem.episode.totalSeconds
+                        if (watchedSeconds > 0L && totalSeconds > 0L) {
+                            (watchedSeconds.toFloat() / totalSeconds).coerceIn(0f, 1f)
+                        } else {
+                            null
+                        }
+                    }
+                    else -> null
+                }
+                val watchProgress = when {
+                    episodeItem.episode.id == castingEpisodeId && castingDurationMs > 0L ->
+                        stringResource(
+                            AYMR.strings.episode_progress,
+                            formatTime(castingPositionMs),
+                            formatTime(castingDurationMs),
+                        )
+                    !episodeItem.episode.seen && episodeItem.episode.lastSecondSeen > 0L ->
+                        // Both are milliseconds, which is what formatTime takes and what the player
+                        // writes; the casting line above is right for the same reason. Passing the
+                        // seconds properties here divided by a thousand twice, so eighteen minutes
+                        // into a twenty-four minute episode read "0:01 of 0:24".
+                        stringResource(
+                            AYMR.strings.episode_progress,
+                            formatTime(episodeItem.episode.lastSecondSeen),
+                            formatTime(episodeItem.episode.totalSeconds),
+                        )
+                    else -> null
+                }
+                if (asGrid) {
+                    AnimeEpisodeGridItem(
+                        title = title,
+                        subtitle = episodeItem.episode.name.takeIf { it.isNotBlank() && it != title },
+                        date = date,
+                        watchProgressFraction = watchProgressFraction,
+                        previewUrl = rememberEpisodeThumbnail(episodeItem.episode, anime, showPreviews),
+                        seen = episodeItem.episode.seen,
+                        bookmark = episodeItem.episode.bookmark,
+                        fillermark = episodeItem.episode.fillermark,
+                        selected = episodeItem.selected,
+                        downloadIndicatorEnabled = !isAnyEpisodeSelected && !anime.isLocal(),
+                        downloadStateProvider = { episodeItem.downloadState },
+                        downloadProgressProvider = { episodeItem.downloadProgress },
+                        downloadStats = episodeItem.downloadStats,
+                        onLongClick = {
+                            onEpisodeSelected(episodeItem, !episodeItem.selected, true, true)
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        },
+                        onClick = {
+                            onEpisodeItemClick(
+                                episodeItem = episodeItem,
+                                isAnyEpisodeSelected = isAnyEpisodeSelected,
+                                onToggleSelection = {
+                                    onEpisodeSelected(episodeItem, !episodeItem.selected, true, false)
+                                },
+                                onEpisodeClicked = onEpisodeClicked,
+                            )
+                        },
+                        onDownloadClick = if (onDownloadEpisode != null) {
+                            { onDownloadEpisode(listOf(episodeItem), it) }
+                        } else {
+                            null
+                        },
+                        modifier = itemModifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                    )
+                    return@items
+                }
+                AnimeEpisodeListItem(
+                    title = title,
+                    date = date,
+                    watchProgressFraction = watchProgressFraction,
+                    watchProgress = watchProgress,
+                    scanlator = episodeItem.episode.scanlator.takeIf { !it.isNullOrBlank() },
+                    summary = episodeDescription(episodeItem.episode, showSummaries, title),
+                    summaryIsFallback = episodeItem.episode.summary.isNullOrBlank(),
+                    previewUrl = rememberEpisodeThumbnail(episodeItem.episode, anime, showPreviews),
+                    seen = episodeItem.episode.seen,
+                    bookmark = episodeItem.episode.bookmark,
+                    fillermark = episodeItem.episode.fillermark,
+                    selected = episodeItem.selected,
+                    isAnyEpisodeSelected = isAnyEpisodeSelected,
+                    downloadIndicatorEnabled = !isAnyEpisodeSelected && !anime.isLocal(),
+                    downloadStateProvider = { episodeItem.downloadState },
+                    downloadProgressProvider = { episodeItem.downloadProgress },
+                    downloadStats = episodeItem.downloadStats,
+                    episodeSwipeStartAction = episodeSwipeStartAction,
+                    episodeSwipeEndAction = episodeSwipeEndAction,
+                    onLongClick = {
+                        onEpisodeSelected(episodeItem, !episodeItem.selected, true, true)
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    },
+                    onClick = {
+                        onEpisodeItemClick(
+                            episodeItem = episodeItem,
+                            isAnyEpisodeSelected = isAnyEpisodeSelected,
+                            onToggleSelection = { onEpisodeSelected(episodeItem, !episodeItem.selected, true, false) },
+                            onEpisodeClicked = onEpisodeClicked,
+                        )
+                    },
+                    onDownloadClick = if (onDownloadEpisode != null) {
+                        { onDownloadEpisode(listOf(episodeItem), it) }
+                    } else {
+                        null
+                    },
+                    onEpisodeSwipe = {
+                        onEpisodeSwipe(episodeItem, it)
+                    },
+                    modifier = itemModifier,
+                )
+            }
+        }
+    }
+}
+
+private fun onEpisodeItemClick(
+    episodeItem: EpisodeList.Item,
+    isAnyEpisodeSelected: Boolean,
+    onToggleSelection: (Boolean) -> Unit,
+    onEpisodeClicked: (Episode, Boolean) -> Unit,
+) {
+    when {
+        episodeItem.selected -> onToggleSelection(false)
+        isAnyEpisodeSelected -> onToggleSelection(true)
+        else -> onEpisodeClicked(episodeItem.episode, false)
+    }
+}
+
+/**
+ * The weekday the episodes arrive on, from the app's own observation: one drop is a fact about
+ * that drop, two drops on the same weekday are a pattern. Null when nothing was seen yet.
+ */
+@Composable
+private fun airDayLine(days: List<Long>): String? {
+    val schedule = airDaySchedule(days) ?: return null
+    val name = schedule.first.getDisplayName(
+        java.time.format.TextStyle.FULL,
+        java.util.Locale.getDefault(),
+    )
+    return if (schedule.second) {
+        stringResource(AYMR.strings.air_day_weekly, name)
+    } else {
+        stringResource(AYMR.strings.air_day_dropped, name)
+    }
+}
+
+/** The date of the next episode, on that same weekday, once the weekday has repeated. */
+@Composable
+private fun airDayNext(days: List<Long>): String? {
+    val schedule = airDaySchedule(days) ?: return null
+    // One drop is not a schedule: a date is only promised when the same weekday has repeated.
+    if (!schedule.second) return null
+    // The drop day itself cuts both ways: next() alone skipped a week ahead on the day an episode
+    // was arriving, and nextOrSame alone promised today again after today's episode had already
+    // landed. The day is taken as the next one unless that day is today and its drop is already
+    // written down.
+    val today = java.time.LocalDate.now()
+    val droppedToday = days.lastOrNull() == today.toEpochDay()
+    val adjuster = if (today.dayOfWeek == schedule.first && droppedToday) {
+        java.time.temporal.TemporalAdjusters.next(schedule.first)
+    } else {
+        java.time.temporal.TemporalAdjusters.nextOrSame(schedule.first)
+    }
+    val next = today.with(adjuster)
+    return stringResource(
+        AYMR.strings.air_day_next,
+        next.format(
+            java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.getDefault()),
+        ),
+    )
+}
+
+/** The weekday of the newest drop, and whether the drop before it landed on the same weekday. */
+private fun airDaySchedule(days: List<Long>): Pair<java.time.DayOfWeek, Boolean>? {
+    val last = days.lastOrNull() ?: return null
+    val date = java.time.LocalDate.ofEpochDay(last)
+    val weekly = days.size >= 2 &&
+        java.time.LocalDate.ofEpochDay(days[days.size - 2]).dayOfWeek == date.dayOfWeek
+    return date.dayOfWeek to weekly
+}
+
+/**
+ * The next episode as one line: its number and the day it lands, or whichever of the two is known.
+ * The two used to be separate pieces joined by a dot, which read as «الحلقة 31 · 27 الأحد» - a
+ * number, then a day with no word saying which day it is.
+ */
+@Composable
+private fun nextEpisodeLine(
+    state: AnimeScreenModel.State.Success,
+    card: Availability? = null,
+): String? {
+    // A tracker is asked first, because it knows the episode's time of day. TMDB answers when no
+    // tracker does: it states the next episode and its date, and that is enough for the line.
+    val tmdbDate = card?.nextEpisodeAirDate?.takeIf { it.isNotBlank() }
+    val tmdbMillis = tmdbDate?.let { dateOnlyMillis(it) }
+    val number = state.airingEpisodeNumber.takeIf { it > 0f }?.let { formatEpisodeNumber(it) }
+        ?: card?.nextEpisodeNumber?.takeIf { it > 0 }?.let { formatEpisodeNumber(it.toDouble()) }
+    val airsAt = state.airingAtMillis.takeIf { it > 0L } ?: tmdbMillis ?: 0L
+    val day = when {
+        state.airingAtMillis > 0L -> formatAirDate(state.airingAtMillis)
+        tmdbMillis != null -> formatAirDate(tmdbMillis)
+        tmdbDate != null -> tmdbDate
+        else -> null
+    }
+    // A date-only airing is a day, not a moment: the card showed no countdown for one, and the
+    // countdown that now rides on this line keeps that.
+    val countdown = if (state.nextAiringDateOnly) null else countdownLine(airsAt)
+    val head = when {
+        number != null && day != null -> stringResource(AYMR.strings.next_episode_line, number, day)
+        number != null -> stringResource(AYMR.strings.display_mode_episode, number)
+        else -> day
+    } ?: return null
+    // The dot rides on the fact in front of it, so a wrapped line never starts with it.
+    return if (countdown != null) head + FACT_SEPARATOR + countdown else head
+}
+
+/** The date TMDB writes, as the moment that day begins, so a countdown can be counted from it. */
+private fun dateOnlyMillis(date: String): Long? = runCatching {
+    java.time.LocalDate.parse(date)
+        .atStartOfDay(java.time.ZoneId.systemDefault())
+        .toInstant()
+        .toEpochMilli()
+}.getOrNull()
+
+/**
+ * How long is left, the way he asked for it: days while it is more than a day, hours under that.
+ * Null for an episode that has no time left to count, or that is already here.
+ */
+@Composable
+private fun countdownLine(airsAt: Long): String? {
+    if (airsAt <= 0L) return null
+    val left = airsAt - System.currentTimeMillis()
+    if (left <= 0L) return null
+    val hours = left / (60L * 60L * 1000L)
+    return when {
+        // One day and two days are said the way Arabic says them - «باقي يوم واحد», «باقي يومان» - the
+        // same forms the season lines use, because a single string with the count inside read
+        // «باقي 1 أيام» on the card.
+        hours >= 24L -> {
+            val days = (hours / 24L).toInt()
+            when (days) {
+                1 -> stringResource(AYMR.strings.next_episode_countdown_days_one)
+                2 -> stringResource(AYMR.strings.next_episode_countdown_days_two)
+                else -> stringResource(AYMR.strings.next_episode_countdown_days, days)
+            }
+        }
+        hours >= 1L -> when (val left = hours.toInt()) {
+            1 -> stringResource(AYMR.strings.next_episode_countdown_hours_one)
+            2 -> stringResource(AYMR.strings.next_episode_countdown_hours_two)
+            else -> stringResource(AYMR.strings.next_episode_countdown_hours, left)
+        }
+        else -> stringResource(AYMR.strings.next_episode_countdown_soon)
+    }
+}
+
+/**
+ * The air date the way he asked for it: the day of the month and the weekday, «26 السبت», because
+ * the month and the year are noise for an episode landing this month. A date in another month or
+ * another year keeps that part so it cannot be misread.
+ */
+private fun formatAirDate(milliseconds: Long): String {
+    val airDate = java.time.Instant.ofEpochMilli(milliseconds)
+        .atZone(java.time.ZoneId.systemDefault())
+    val today = java.time.ZonedDateTime.now()
+    val pattern = when {
+        airDate.year == today.year && airDate.monthValue == today.monthValue -> "EEEE d/M"
+        airDate.year == today.year -> "EEEE d MMM"
+        else -> "EEEE d MMM yyyy"
+    }
+    return airDate.format(
+        java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.getDefault()),
+    )
+}
+
+/** A position or a length as hours, minutes and seconds; every caller passes milliseconds. */
+private fun formatTime(milliseconds: Long): String {
+    // At one hour exactly the hour field is used: "> 3600000" left a one-hour episode reading
+    // "60:00", which is a length no player shows.
+    return if (milliseconds >= 3600000L) {
+        String.format(
+            "%d:%02d:%02d",
+            TimeUnit.MILLISECONDS.toHours(milliseconds),
+            TimeUnit.MILLISECONDS.toMinutes(milliseconds) -
+                TimeUnit.HOURS.toMinutes(TimeUnit.MILLISECONDS.toHours(milliseconds)),
+            TimeUnit.MILLISECONDS.toSeconds(milliseconds) -
+                TimeUnit.MINUTES.toSeconds(TimeUnit.MILLISECONDS.toMinutes(milliseconds)),
+        )
+    } else {
+        String.format(
+            "%d:%02d",
+            TimeUnit.MILLISECONDS.toMinutes(milliseconds),
+            TimeUnit.MILLISECONDS.toSeconds(milliseconds) -
+                TimeUnit.MINUTES.toSeconds(TimeUnit.MILLISECONDS.toMinutes(milliseconds)),
+        )
+    }
+}
+
+private val GRID_PADDING = 14.dp
+private fun Modifier.ignorePadding(gridPadding: Int) = layout { measurable, constraints ->
+    val looseConstraints = constraints.offset(gridPadding * 2, 0)
+    val placeable = measurable.measure(looseConstraints)
+    layout(placeable.width, placeable.height) {
+        placeable.placeRelative(0, 0)
+    }
+}
+
+/** An episode card never gets narrower than this, however many a row is asked to hold. */
+private const val MIN_EPISODE_CELL_WIDTH = 150
+
+/**
+ * The columns of the episode grid. Zero means as many as fit, which the adaptive grid already
+ * guarantees; a count is capped by the width so a card is never squeezed below a readable size.
+ */
+private fun episodeGridColumns(count: Int, screenWidthDp: Int): GridCells {
+    if (count <= 0) return GridCells.Adaptive(MIN_EPISODE_CELL_WIDTH.dp)
+    val fit = (screenWidthDp / MIN_EPISODE_CELL_WIDTH).coerceAtLeast(1)
+    return GridCells.Fixed(count.coerceAtMost(fit))
+}
