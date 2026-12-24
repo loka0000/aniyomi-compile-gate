@@ -28,3 +28,10 @@ jobs:
       # under a minute. Its own step, so a red run says which of the two failed.
       - name: Compile unit test Kotlin
         run: ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:compileDebugUnitTestKotlin --console=plain --stacktrace
+
+      # Compiling a test is not running it. The release build runs testReleaseUnitTest, and a test
+      # that compiles but fails at runtime is invisible to both steps above - it surfaced once only
+      # nine minutes into a release build. This is the debug variant, the same task the screenshot
+      # workflow runs, and its own step so a red run says which of the three failed.
+      - name: Run unit tests
+        run: ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:testDebugUnitTest --console=plain --stacktrace
