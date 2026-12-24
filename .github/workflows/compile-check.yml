@@ -1,0 +1,66 @@
+name: compile check
+
+# A compile check and nothing else: no tests, no signing, no release, no artifact.
+# It exists so a tree can face a real compiler before anyone builds from it.
+on:
+  push:
+    branches: ['check-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile-check:
+    name: Compile the app module
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 17
+          distribution: temurin
+
+      # Same two dependency homes as the gate: Gradle's own, and ~/.m2 where Robolectric puts
+      # android-all. Keyed on the build files and the version catalog so a dependency change
+      # invalidates it.
+      - name: Restore the dependency cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: check-deps-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml', 'settings.gradle.kts', 'build.gradle.kts', 'app/build.gradle.kts', 'gradle.properties') }}
+          restore-keys: |
+            check-deps-${{ runner.os }}-
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache: false
+
+      - name: Make the wrapper runnable
+        run: chmod +x gradlew
+
+      - name: Build FlexibleAdapter from source
+        run: bash .github/scripts/build-flexible-adapter.sh
+
+      # Resource merging first, then the Kotlin compile of the app module. Debug variant: no
+      # signing, no release, nothing published. A dependency fetch that answers 429 is retried
+      # rather than failed, because a rate limit is not a red compile.
+      - name: Merge resources and compile app Kotlin (debug)
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:processDebugResources :app:compileDebugKotlin --console=plain --stacktrace 2>&1 | tee /tmp/compile-check.log; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ] && grep -qE '429|Too Many Requests|Could not GET|Could not resolve' /tmp/compile-check.log; then
+              echo "::warning::dependency fetch failed on attempt $attempt, retrying in 30s"
+              sleep 30
+            else
+              exit 1
+            fi
+          done
