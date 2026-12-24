@@ -1,0 +1,117 @@
+name: signed apk
+
+# Builds one tree, signs the release APKs with the permanent Instinct keystore, and hands the result
+# back as an artifact. It publishes nothing: no release, no tag, no push to the release repo.
+# The keystore secrets are set for the length of a run and deleted straight after.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch or commit to build'
+        required: true
+        default: 'main'
+      version:
+        description: 'Version name, for example 1.9.16'
+        required: true
+      version_code:
+        description: 'Version code, for example 186'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-sign:
+    name: Build and sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # The permanent Instinct signing certificate. Asserted on every signed file; a job that cannot
+      # show this fingerprint fails rather than uploading something a phone would refuse.
+      EXPECTED_CERT_SHA256: fa665fb3fa3bba81e431d7a9d75b47d5aa7743f20c6338c6bc435f4cd2f688aa
+    steps:
+      - name: Check out the tree
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache: false
+
+      - name: Make the wrapper runnable
+        run: chmod +x gradlew
+
+      - name: Build FlexibleAdapter from source
+        run: bash .github/scripts/build-flexible-adapter.sh
+
+      - name: Assemble the release variant
+        run: ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts assembleRelease -Penable-updater --console=plain
+
+      - name: Sign the APKs with the permanent key
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.KEY_ALIAS }}
+          VERSION: ${{ inputs.version }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${KS_B64:-}" ] || [ -z "${KS_PASS:-}" ] || [ -z "${KS_ALIAS:-}" ]; then
+            echo "::error::a signing secret is missing - refusing to sign"
+            exit 1
+          fi
+          if [ -z "${VERSION:-}" ] || [ -z "${VERSION_CODE:-}" ]; then
+            echo "::error::version and version_code are both required - refusing to sign"
+            exit 1
+          fi
+
+          KS="$RUNNER_TEMP/signing.p12"
+          trap 'rm -f "$KS"' EXIT
+          printf '%s' "$KS_B64" | base64 -d > "$KS"
+          BT="$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/*/ | sort -V | tail -1)"
+          echo "build-tools: $BT"
+
+          mkdir -p out
+          COUNT=0
+          for f in app/build/outputs/apk/release/*.apk; do
+            [ -e "$f" ] || continue
+            b="$(basename "$f")"
+            abi="${b#app-}"
+            abi="${abi%-release-unsigned.apk}"
+            abi="${abi%-release.apk}"
+            final="aniyomi-${VERSION}-${VERSION_CODE}-${abi}.apk"
+            "${BT}zipalign" -p -f 4 "$f" "out/aligned-$b"
+            "${BT}apksigner" sign --ks "$KS" --ks-key-alias "$KS_ALIAS" \
+              --ks-pass env:KS_PASS --out "out/$final" "out/aligned-$b"
+            CERTS="$("${BT}apksigner" verify --print-certs "out/$final" 2>&1)"
+            if ! printf '%s' "$CERTS" | grep -qi "$EXPECTED_CERT_SHA256"; then
+              echo "::error::$final is not signed with the permanent Instinct certificate - refusing to upload"
+              exit 1
+            fi
+            printf '%s\n' "$CERTS" | grep -Ei 'certificate (SHA-256|DN)' || true
+            echo "signed and verified: $final"
+            COUNT=$((COUNT + 1))
+          done
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::error::no release APKs were produced - refusing to upload an empty artifact"
+            exit 1
+          fi
+          echo "signed $COUNT APKs"
+          ls -l out/*.apk
+
+      - name: Upload the signed APKs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-apk
+          path: out/*.apk
+          if-no-files-found: error
