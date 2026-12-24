@@ -1,0 +1,37 @@
+name: compile gate
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    name: Compile app Kotlin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 17
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build FlexibleAdapter from source
+        run: bash .github/scripts/build-flexible-adapter.sh
+      # Main sources first: this is the compile that has caught the real errors, and its failure is
+      # the one that matters.
+      - name: Compile app Kotlin (release)
+        run: ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:compileReleaseKotlin --console=plain --stacktrace
+      # Then the unit-test source set, which the release compile does not touch. Without this step a
+      # test file that does not compile is invisible to the gate and only shows up when the
+      # screenshot workflow tries to run it - a whole round trip for something a compiler catches in
+      # under a minute. Its own step, so a red run says which of the two failed.
+      - name: Compile unit test Kotlin
+        run: ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:compileDebugUnitTestKotlin --console=plain --stacktrace
+
+      # Compiling a test is not running it. The release build runs testReleaseUnitTest, and a test
+      # that compiles but fails at runtime is invisible to both steps above - it surfaced once only
+      # nine minutes into a release build. This is the debug variant, the same task the screenshot
+      # workflow runs, and its own step so a red run says which of the three failed.
+      - name: Run unit tests
+        run: ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:testDebugUnitTest --console=plain --stacktrace
