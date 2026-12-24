@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="relative_time_hours">
+        <item quantity="zero">منذ أقل من ساعة</item>
+        <item quantity="one">منذ ساعة واحدة</item>
+        <item quantity="two">منذ ساعتين</item>
+        <item quantity="few">منذ %1$d ساعات</item>
+        <item quantity="many">منذ %1$d ساعة</item>
+        <item quantity="other">منذ %1$d ساعة</item>
+    </plurals>
+    <plurals name="relative_time_minutes">
+        <item quantity="zero">منذ أقل من دقيقة</item>
+        <item quantity="one">منذ دقيقة واحدة</item>
+        <item quantity="two">منذ دقيقتين</item>
+        <item quantity="few">منذ %1$d دقائق</item>
+        <item quantity="many">منذ %1$d دقيقة</item>
+        <item quantity="other">منذ %1$d دقيقة</item>
+    </plurals>
+    <plurals name="upcoming_relative_time_hours">
+        <item quantity="zero">بعد أقل من ساعة</item>
+        <item quantity="one">بعد ساعة واحدة</item>
+        <item quantity="two">بعد ساعتين</item>
+        <item quantity="few">بعد %1$d ساعات</item>
+        <item quantity="many">بعد %1$d ساعة</item>
+        <item quantity="other">بعد %1$d ساعة</item>
+    </plurals>
+    <plurals name="upcoming_relative_time_minutes">
+        <item quantity="zero">بعد أقل من دقيقة</item>
+        <item quantity="one">بعد دقيقة واحدة</item>
+        <item quantity="two">بعد دقيقتين</item>
+        <item quantity="few">بعد %1$d دقائق</item>
+        <item quantity="many">بعد %1$d دقيقة</item>
+        <item quantity="other">بعد %1$d دقيقة</item>
+    </plurals>
+    <plurals name="missing_items">
+        <item quantity="zero">%1$s عنصر مفقود</item>
+        <item quantity="one">%1$s عنصر مفقود</item>
+        <item quantity="two">%1$s عنصران مفقودان</item>
+        <item quantity="few">%1$s عناصر مفقودة</item>
+        <item quantity="many">%1$s عنصر مفقود</item>
+        <item quantity="other">%1$s عنصر مفقود</item>
+    </plurals>
+    <plurals name="next_unseen_episodes">
+        <item quantity="zero">الحلقة الغير مشاهدة التالية</item>
+        <item quantity="one">الحلقة الغير مشاهدة التالية</item>
+        <item quantity="two">الحلقتان غير المشاهدتين التاليتان</item>
+        <item quantity="few">بعض الحلقات %d الغير مشاهدة التالية</item>
+        <item quantity="many">الحلقات %d الغير مشاهدة التالية</item>
+        <item quantity="other">الحلقات %d الغير مشاهدة التالية</item>
+    </plurals>
+    <plurals name="anime_num_episodes">
+        <item quantity="zero">%1$s حلقة</item>
+        <item quantity="one">%1$s حلقة</item>
+        <item quantity="two">حلقتان</item>
+        <item quantity="few">%1$s حلقات</item>
+        <item quantity="many">%1$s حلقة</item>
+        <item quantity="other">%1$s حلقة</item>
+    </plurals>
+    <plurals name="anime_num_seasons">
+        <item quantity="zero">%d موسم</item>
+        <item quantity="one">%d موسم</item>
+        <item quantity="two">موسمان</item>
+        <item quantity="few">%d مواسم</item>
+        <item quantity="many">%d موسمًا</item>
+        <item quantity="other">%d موسم</item>
+    </plurals>
+    <plurals name="anime_num_entries">
+        <item quantity="zero">%d عنوان</item>
+        <item quantity="one">%d عنوان</item>
+        <item quantity="two">عنوانان</item>
+        <item quantity="few">%d عناوين</item>
+        <item quantity="many">%d عنوانًا</item>
+        <item quantity="other">%d عنوان</item>
+    </plurals>
+    <plurals name="download_amount_anime">
+        <item quantity="zero">لا يوجد</item>
+        <item quantity="one">الحلقة التالية</item>
+        <item quantity="two">الحلقتان التالية</item>
+        <item quantity="few">الحلقات %d التالية</item>
+        <item quantity="many">الحلقات %d التالية</item>
+        <item quantity="other">الحلقات %d التالية</item>
+    </plurals>
+    <plurals name="notification_new_episodes_summary">
+        <item quantity="zero">لعنوان واحد</item>
+        <item quantity="one">لـ 1 عنوان</item>
+        <item quantity="two">لعنوانين</item>
+        <item quantity="few">لـ %d عناوين</item>
+        <item quantity="many">لـ %d عنوان</item>
+        <item quantity="other">لـ %d عناوين</item>
+    </plurals>
+    <plurals name="notification_episodes_generic">
+        <item quantity="zero">حلقة جديدة</item>
+        <item quantity="one">1 حلقة جديدة</item>
+        <item quantity="two">حلقتان جديدتان</item>
+        <item quantity="few">%1$d حلقات جديدة</item>
+        <item quantity="many">%1$d حلقة جديدة</item>
+        <item quantity="other">%1$d حلقات جديدة</item>
+    </plurals>
+    <plurals name="seconds">
+        <item quantity="zero">%d ثانية</item>
+        <item quantity="one">%d ثانية واحدة</item>
+        <item quantity="two">ثانيتين</item>
+        <item quantity="few">%d ثواني</item>
+        <item quantity="many">%d ثانية</item>
+        <item quantity="other">%d ثانية</item>
+    </plurals>
+    <plurals name="notification_episodes_multiple_and_more">
+        <item quantity="zero">الحلقات %1$s وحلقة واحدة أخرى</item>
+        <item quantity="one">الحلقات %1$s وحلقة واحدة أخرى</item>
+        <item quantity="two">الحلقات %1$s وحلقتان أخريان</item>
+        <item quantity="few">الحلقات %1$s و%2$d حلقات أخرى</item>
+        <item quantity="many">الحلقات %1$s و%2$d حلقة أخرى</item>
+        <item quantity="other">الحلقات %1$s و%2$d حلقة أخرى</item>
+    </plurals>
+    <plurals name="player_seek_seconds">
+        <item quantity="zero">%1$d ثانية</item>
+        <item quantity="one">%1$d ثانية</item>
+        <item quantity="two">ثانيتين</item>
+        <item quantity="few">%1$d ثوانٍ</item>
+        <item quantity="many">%1$d ثانية</item>
+        <item quantity="other">%1$d ثانية</item>
+    </plurals>
+    <plurals name="hoster_video_count">
+        <item quantity="zero">%d فيديو</item>
+        <item quantity="one">%d فيديو</item>
+        <item quantity="two">فيديوهان</item>
+        <item quantity="few">%d فيديوهات</item>
+        <item quantity="many">%d فيديو</item>
+        <item quantity="other">%d فيديو</item>
+    </plurals>
+    <plurals name="confirm_delete_downloads">
+        <item quantity="zero">مفيش حلقات هتتمسح.</item>
+        <item quantity="one">هتتمسح حلقة واحدة محمّلة.</item>
+        <item quantity="two">هتتمسح حلقتين محمّلتين.</item>
+        <item quantity="few">هتتمسح %1$d حلقات محمّلة.</item>
+        <item quantity="many">هتتمسح %1$d حلقة محمّلة.</item>
+        <item quantity="other">هتتمسح %1$d حلقة محمّلة.</item>
+    </plurals>
+    <plurals name="confirm_delete_downloads_mark_seen">
+        <item quantity="zero">تعليم المشاهدة مش هيمسح أي ملف.</item>
+        <item quantity="one">تعليم حلقة واحدة كمشاهدة هيمسح %2$d ملف محمّل.</item>
+        <item quantity="two">تعليم حلقتين كمشاهدة هيمسح %2$d ملف محمّل.</item>
+        <item quantity="few">تعليم %1$d حلقات كمشاهدة هيمسح %2$d ملف محمّل.</item>
+        <item quantity="many">تعليم %1$d حلقة كمشاهدة هيمسح %2$d ملف محمّل.</item>
+        <item quantity="other">تعليم %1$d حلقة كمشاهدة هيمسح %2$d ملف محمّل.</item>
+    </plurals>
+    <plurals name="confirm_delete_downloads_season">
+        <item quantity="zero">تعليم الموسم كله مش هيمسح أي ملف.</item>
+        <item quantity="one">تعليم الموسم كله كمشاهد هيمسح حلقة واحدة محمّلة فيه.</item>
+        <item quantity="two">تعليم الموسم كله كمشاهد هيمسح حلقتين محمّلتين فيه.</item>
+        <item quantity="few">تعليم الموسم كله كمشاهد هيمسح %1$d حلقات محمّلة فيه.</item>
+        <item quantity="many">تعليم الموسم كله كمشاهد هيمسح %1$d حلقة محمّلة فيه.</item>
+        <item quantity="other">تعليم الموسم كله كمشاهد هيمسح %1$d حلقة محمّلة فيه.</item>
+    </plurals>
+    <plurals name="confirm_delete_downloads_chapters">
+        <item quantity="zero">مفيش فصول هتتمسح.</item>
+        <item quantity="one">هيتمسح فصل واحد محمّل.</item>
+        <item quantity="two">هيتمسح فصلين محمّلين.</item>
+        <item quantity="few">هيتمسح %1$d فصول محمّلة.</item>
+        <item quantity="many">هيتمسح %1$d فصل محمّل.</item>
+        <item quantity="other">هيتمسح %1$d فصل محمّل.</item>
+    </plurals>
+    <plurals name="confirm_delete_downloads_mark_read">
+        <item quantity="zero">تعليم القراءة مش هيمسح أي ملف.</item>
+        <item quantity="one">تعليم فصل واحد كمقروء هيمسح %2$d ملف محمّل.</item>
+        <item quantity="two">تعليم فصلين كمقروء هيمسح %2$d ملف محمّل.</item>
+        <item quantity="few">تعليم %1$d فصول كمقروء هيمسح %2$d ملف محمّل.</item>
+        <item quantity="many">تعليم %1$d فصل كمقروء هيمسح %2$d ملف محمّل.</item>
+        <item quantity="other">تعليم %1$d فصل كمقروء هيمسح %2$d ملف محمّل.</item>
+    </plurals>
+    <plurals name="season_download_started">
+        <item quantity="zero">مفيش حلقات بتتنزّل من الموسم ده.</item>
+        <item quantity="one">بتنزّل حلقة واحدة من الموسم ده.</item>
+        <item quantity="two">بيتنزّل حلقتين من الموسم ده.</item>
+        <item quantity="few">بيتنزّل %1$d حلقات من الموسم ده.</item>
+        <item quantity="many">بيتنزّل %1$d حلقة من الموسم ده.</item>
+        <item quantity="other">بيتنزّل %1$d حلقة من الموسم ده.</item>
+    </plurals>
+    <plurals name="season_marked_seen">
+        <item quantity="zero">مفيش حلقات اتعلّمت مشاهَد.</item>
+        <item quantity="one">حلقة واحدة اتعلّمت مشاهَد.</item>
+        <item quantity="two">حلقتين اتعلّموا مشاهَد.</item>
+        <item quantity="few">%1$d حلقات اتعلّموا مشاهَد.</item>
+        <item quantity="many">%1$d حلقة اتعلّمت مشاهَد.</item>
+        <item quantity="other">%1$d حلقة اتعلّمت مشاهَد.</item>
+    </plurals>
+</resources>
