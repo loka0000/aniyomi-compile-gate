@@ -1,0 +1,71 @@
+name: screenshots
+
+# The pictures of the tracker «اربط الكل» flow, rendered from the real composables.
+#
+# Its own file, its own trigger: it runs nothing but the screenshot test, it never runs on a push or
+# a release, and it cannot affect the build workflow or a release artifact.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tracker-link-all-screens:
+    name: Render the tracker link-all screens
+    # Pinned on purpose: Robolectric's native graphics runtime is built against an older glibc than
+    # the newest runner image ships, and on that image it fails to load its .so with an
+    # UnsatisfiedLinkError before any test runs.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the tree
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # The same two commands the tree's other workflows run before Gradle does anything.
+      - name: Make the wrapper runnable
+        run: chmod +x gradlew
+
+      - name: Build FlexibleAdapter from source
+        run: bash .github/scripts/build-flexible-adapter.sh
+
+      # So a failure says which combination of Robolectric and its native runtime is in play, instead
+      # of leaving it to be guessed at.
+      - name: Print the render toolchain versions
+        run: |
+          ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts :app:dependencies \
+            --configuration debugUnitTestRuntimeClasspath \
+            | grep -Ei "robolectric|nativeruntime|roborazzi" | sort -u
+
+      - name: Render the six states
+        run: >
+          ./gradlew -I .github/scripts/mavenlocal.init.gradle.kts
+          :app:testDebugUnitTest
+          --tests "eu.kanade.presentation.track.anime.AnimeLinkAllScreenshotTest"
+
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tracker-link-all-screens
+          path: app/build/outputs/roborazzi/*.png
+          if-no-files-found: error
+
+      # A red run leaves the HTML report behind, so the next look at it starts from the stack and not
+      # from a guess.
+      - name: Upload the test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tracker-link-all-test-report
+          path: app/build/reports/tests/testDebugUnitTest/**
+          if-no-files-found: ignore
