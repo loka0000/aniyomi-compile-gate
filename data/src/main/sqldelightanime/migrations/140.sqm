@@ -1,0 +1,29 @@
+-- An empty season is not a watched one.
+--
+-- episodestatsView groups episodes by anime, so a season with no episodes has no row there at all,
+-- and this view's LEFT JOIN then coalesces both sides to zero: 0 = 0 was true, so a season that has
+-- not aired yet counted as fully seen. The series above it read the same way - its unviewed count
+-- was short by that season, it could be marked complete while seasons were never watched, and the
+-- season "Unseen" filter hid the empty season as if it were done.
+--
+-- A season counts as fully seen only when it has episodes to see. The same condition is in the view
+-- file and in SeasonAnime.seen, because either alone leaves the other reporting wrong.
+DROP VIEW IF EXISTS animeseasonstatsView;
+CREATE VIEW animeseasonstatsView AS
+SELECT
+    season.parent_id,
+    count(*) AS child_count,
+    sum(CASE WHEN season.fetch_type = 1 AND
+                 coalesce(ES.total, 0) > 0 AND
+                 coalesce(ES.total, 0) = coalesce(ES.seenCount, 0)
+            THEN 1 ELSE 0 END) AS fully_seen_seasons,
+    max(coalesce(ES.latestUpload, 0)) AS max_latest_upload,
+    max(coalesce(ES.fetchedAt, 0)) AS max_fetched_at,
+    max(coalesce(AHS.lastSeen, 0)) AS max_last_seen,
+    sum(coalesce(ES.bookmarkCount, 0)) AS total_bookmarks,
+    sum(coalesce(ES.fillermarkCount, 0)) AS total_fillermarks
+FROM animes season
+LEFT JOIN episodestatsView ES ON season._id = ES.anime_id
+LEFT JOIN animehistorystatsView AHS ON season._id = AHS.anime_id
+WHERE season.parent_id IS NOT NULL
+GROUP BY season.parent_id;

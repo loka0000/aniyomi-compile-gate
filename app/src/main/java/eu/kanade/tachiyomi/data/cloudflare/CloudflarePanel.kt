@@ -1,0 +1,330 @@
+package eu.kanade.tachiyomi.data.cloudflare
+
+import android.app.Activity
+import android.app.Dialog
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.net.Uri
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.CookieManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.LinearLayout
+import android.widget.TextView
+import eu.kanade.tachiyomi.util.system.setDefaultSettings
+import kotlinx.coroutines.delay
+import logcat.LogPriority
+import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.feature.service.FeaturePreferences
+import tachiyomi.i18n.aniyomi.AYMR
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
+/**
+ * The small window the automatic bypass shows while a challenge is solved: a card with the site
+ * name and the challenge page under it, kept small and out of the way so the app stays usable
+ * underneath. It never covers the app, never blocks a tap outside it, and closes itself.
+ */
+class CloudflarePanel {
+
+    private var dialog: Dialog? = null
+    private var webView: WebView? = null
+    private var status: TextView? = null
+    private var owner: Activity? = null
+
+    /** When the box was last tapped, so a challenge that is still working is left alone. */
+    private var lastTapAt = 0L
+
+    /** Whether the window is really on screen, so an attempt never waits on one that is not. */
+    private var shown = false
+
+    /**
+     * Bumped on every show and on every dismiss. A dismissed dialog hands its listener to the main
+     * thread's queue, so without this a dialog that is already gone clears the window that replaced
+     * it a moment later, and the next attempt finds no window to solve in.
+     */
+    private var generation = 0
+
+    private val features by lazy { Injekt.get<FeaturePreferences>() }
+
+    fun attach(activity: Activity) {
+        if (owner === activity && dialog?.isShowing == true) return
+        dismiss()
+
+        val gen = ++generation
+        owner = activity
+        val metrics = activity.resources.displayMetrics
+        val density = metrics.density
+        val width = minOf(metrics.widthPixels - (24 * density).toInt(), (360 * density).toInt())
+        val height = minOf(metrics.heightPixels / 2, (420 * density).toInt())
+        val padding = (12 * density).toInt()
+
+        val card = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(CARD_COLOR)
+            setPadding(padding, padding, padding, padding)
+        }
+
+        val header = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(
+            TextView(activity).apply {
+                text = activity.stringResource(AYMR.strings.pref_cloudflare_panel_title)
+                setTextColor(Color.WHITE)
+                textSize = 14f
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            },
+        )
+        header.addView(
+            TextView(activity).apply {
+                text = "✕"
+                setTextColor(Color.WHITE)
+                textSize = 16f
+                setPadding(padding, 0, padding, 0)
+                setOnClickListener { dismiss() }
+            },
+        )
+        card.addView(
+            header,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+
+        val statusView = TextView(activity).apply {
+            setTextColor(STATUS_COLOR)
+            textSize = 11f
+            setPadding(0, (2 * density).toInt(), 0, (6 * density).toInt())
+        }
+        status = statusView
+        card.addView(
+            statusView,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+
+        val web = WebView(activity).apply {
+            setDefaultSettings()
+            setBackgroundColor(Color.TRANSPARENT)
+            // The challenge page is laid out at the window's own width instead of being zoomed out
+            // to fit, so the check is drawn at its real size and a tap lands where it is drawn.
+            settings.useWideViewPort = false
+            settings.loadWithOverviewMode = false
+            setInitialScale(100)
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, pageUrl: String) {
+                    tickChallengeBox(view) {}
+                }
+            }
+        }
+        webView = web
+        card.addView(
+            web,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
+        )
+
+        val newDialog = Dialog(activity).apply {
+            setContentView(card)
+            setCanceledOnTouchOutside(false)
+            window?.apply {
+                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
+                setDimAmount(0f)
+                setGravity(Gravity.BOTTOM or Gravity.END)
+            }
+            setOnDismissListener { if (gen == generation) clear() }
+        }
+        dialog = newDialog
+        shown = try {
+            newDialog.show()
+            newDialog.window?.setLayout(width, height)
+            true
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "cloudflare: the window could not be shown" }
+            false
+        }
+        if (!shown) {
+            dialog = null
+            clear()
+        }
+    }
+
+    /**
+     * Opens [url] in the small window until the site hands over its clearance cookie, or the time
+     * runs out. [before] is the clearance that was already there, so an old one is not mistaken for
+     * a new one.
+     */
+    suspend fun solve(
+        url: String,
+        userAgent: String,
+        before: String?,
+        label: String,
+        timeoutMs: Long,
+    ): Boolean {
+        val activity = owner ?: return false
+        val web = webView ?: return false
+
+        status?.let {
+            it.text = activity.stringResource(AYMR.strings.pref_cloudflare_panel_checking, label)
+        }
+        if (userAgent.isNotBlank()) web.settings.userAgentString = userAgent
+
+        var challengeSeen = false
+        val tapHint = activity.stringResource(AYMR.strings.pref_cloudflare_panel_tap)
+        load(web, url)
+        val solved = awaitClearance(url, before, timeoutMs * 3 / 4, tapHint) { seen ->
+            challengeSeen = challengeSeen || seen
+        }
+        if (solved) return true
+
+        // Nothing that looked like a challenge ever appeared: some sites want their main page first
+        // and only then let the page the app asked for through. Off by default - a reload while a
+        // challenge is running is what makes Turnstile fail with error 600010, and the probe can miss
+        // a challenge that is drawn a moment later.
+        if (!challengeSeen && features.cloudflareMainPageFirst().get()) {
+            load(web, originOf(url))
+            delay(1_500)
+            load(web, url)
+            return awaitClearance(url, before, timeoutMs / 4, null) {}
+        }
+
+        // The challenge is up and waiting for a hand. The window stays a few seconds more so he can
+        // tap it, and then closes on its own.
+        return awaitClearance(url, before, 10_000, null) {}
+    }
+
+    /** Whether the window is on screen and usable, so an attempt never waits on one that is not. */
+    fun isShown(): Boolean = shown && dialog?.isShowing == true && webView != null
+
+    fun dismiss() {
+        generation++
+        shown = false
+        val current = dialog
+        dialog = null
+        current?.let { runCatching { it.dismiss() } }
+        clear()
+    }
+
+    private fun clear() {
+        val web = webView
+        webView = null
+        status = null
+        owner = null
+        runCatching { web?.stopLoading() }
+        runCatching { web?.destroy() }
+    }
+
+    private fun load(web: WebView, url: String) {
+        runCatching { web.loadUrl(url) }
+    }
+
+    private suspend fun awaitClearance(
+        url: String,
+        before: String?,
+        timeoutMs: Long,
+        tapHint: String?,
+        onSeen: (Boolean) -> Unit,
+    ): Boolean {
+        val started = System.currentTimeMillis()
+        var ticks = 0
+        var hinted = false
+        while (System.currentTimeMillis() - started < timeoutMs) {
+            if (clearance(url)?.let { it != before } == true) return true
+            val web = webView ?: return false
+            if (ticks % 8 == 0) tickChallengeBox(web, onSeen)
+            if (!hinted && tapHint != null && System.currentTimeMillis() - started > 9_000) {
+                hinted = true
+                status?.let { it.text = tapHint }
+            }
+            ticks++
+            delay(250)
+        }
+        return false
+    }
+
+    /**
+     * Looks at what is on the page and helps it along. A managed challenge ticks its own box once the
+     * WebView looks like a browser; when the box is drawn, one real tap is sent to where it is. The
+     * box is never clicked from script: a synthetic click is `isTrusted=false`, which Turnstile reads
+     * as automation and answers with error 600010, and a tap while it is verifying cuts it short.
+     */
+    private fun tickChallengeBox(web: WebView, onSeen: (Boolean) -> Unit) {
+        runCatching {
+            web.evaluateJavascript(PROBE_JS) { result ->
+                val value = result?.trim()?.trim('"').orEmpty()
+                when {
+                    value.startsWith("pt:") -> {
+                        onSeen(true)
+                        val point = value.removePrefix("pt:").split(",")
+                        val x = point.getOrNull(0)?.toFloatOrNull()
+                        val y = point.getOrNull(1)?.toFloatOrNull()
+                        if (x != null && y != null) tap(web, x, y)
+                    }
+                    value == "page" -> onSeen(true)
+                    else -> onSeen(false)
+                }
+            }
+        }
+    }
+
+    private fun tap(web: WebView, x: Float, y: Float) {
+        if (!features.cloudflareAutoTap().get()) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastTapAt < TAP_INTERVAL_MS) return
+        lastTapAt = now
+        // The point comes from getBoundingClientRect in CSS pixels; a touch event wants the view's
+        // own pixels, so the zoom and the screen density both go in. Without the density the tap
+        // lands at a fraction of where the box is drawn and misses it every time.
+        val factor = web.scale * web.resources.displayMetrics.density
+        val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x * factor, y * factor, 0)
+        val up = MotionEvent.obtain(now, now + 80, MotionEvent.ACTION_UP, x * factor, y * factor, 0)
+        runCatching {
+            web.dispatchTouchEvent(down)
+            web.dispatchTouchEvent(up)
+        }
+        down.recycle()
+        up.recycle()
+    }
+
+    private fun clearance(url: String): String? = runCatching {
+        CookieManager.getInstance()
+            .getCookie(url)
+            ?.split(";")
+            ?.map { it.trim() }
+            ?.firstOrNull { it.startsWith("cf_clearance=") }
+    }.getOrNull()
+
+    private fun originOf(url: String): String {
+        val uri = Uri.parse(url)
+        return "${uri.scheme}://${uri.authority}/"
+    }
+
+    companion object {
+        private val CARD_COLOR = 0xF2181B1F.toInt()
+        private val STATUS_COLOR = Color.parseColor("#B3FFFFFF")
+
+        /** One tap every few seconds at most, so a challenge that is still working is left alone. */
+        private const val TAP_INTERVAL_MS = 3_000L
+
+        /**
+         * Answers "pt:x,y" with the box's point when the challenge frame or a box is drawn, "page"
+         * when the page itself is a challenge, "no" otherwise. Nothing is clicked from here.
+         */
+        private const val PROBE_JS =
+            "(function(){try{" +
+                "var f=document.querySelector('iframe[src*=\\\"challenges.cloudflare.com\\\"]');" +
+                "if(f){var r=f.getBoundingClientRect();" +
+                "if(r.width>40&&r.height>20&&r.top>-10&&r.left>-10){" +
+                "return 'pt:'+(r.left+30)+','+(r.top+Math.min(32,r.height/2))}}" +
+                "var b=document.querySelector('input[type=checkbox]');" +
+                "if(b&&!b.checked){var q=b.getBoundingClientRect();" +
+                "if(q.width>10&&q.height>10){return 'pt:'+(q.left+q.width/2)+','+(q.top+q.height/2)}}" +
+                "var t=document.title||'';" +
+                "if(/moment|Attention Required|Verifying|security verification/i.test(t))return 'page';" +
+                "return 'no'}catch(e){return 'no'}})()"
+    }
+}

@@ -1,0 +1,754 @@
+package eu.kanade.tachiyomi.data.cloudflare
+
+import android.app.Activity
+import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.Bundle
+import android.webkit.CookieManager
+import android.webkit.WebSettings
+import eu.kanade.tachiyomi.network.AutoInterceptors
+import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.network.NetworkPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import logcat.LogPriority
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.feature.service.FeaturePreferences
+import tachiyomi.domain.source.anime.service.AnimeSourceManager
+import tachiyomi.domain.source.manga.service.MangaSourceManager
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.lang.ref.WeakReference
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * The automatic Cloudflare bypass.
+ *
+ * There are two ways in, both behind the same switch:
+ *
+ *  - When the app opens, the site of every installed extension is asked for its page in turn, and
+ *    only a site that answers with a Cloudflare challenge is opened in the small window. A site that
+ *    answered normally before is not asked again, and neither is one whose clearance is still in the
+ *    cookie store.
+ *  - When a request in the app meets a challenge later (a search, a page, a video), the same small
+ *    window solves it and the request is sent once more.
+ *
+ * The cookies live in the one [CookieManager] the app's HTTP client already reads, so what the
+ * WebView collects is what the app sends. They are only ever written and flushed, never removed, so
+ * how long a clearance lasts is the site's decision and not the app's. The manual bypass in
+ * CloudflareInterceptor is untouched: if this fails, the response is handed to it exactly as before.
+ */
+object CloudflareBypass {
+
+    private const val PROBE_TIMEOUT_SECONDS = 8L
+
+    /**
+     * How long one attempt is given. A challenge is either solved in a few seconds or it is not
+     * solved, and a request that waits half a minute for it holds up everything behind it.
+     */
+    private const val SOLVE_TIMEOUT_MS = 20_000L
+    private const val MAX_SAVED_CLEARANCES = 100
+    private const val CLEARANCE_COOKIE = "cf_clearance"
+
+    /** The shape of a remembered quiet site, so a line written by an older build is not trusted. */
+    private const val KNOWN_SITES_SHAPE = "v2"
+
+    private val CHROME_VERSION = Regex("""Chrome/([\d.]+)""")
+
+    /** How long a site that answered normally is left alone before it is asked again. */
+    private const val KNOWN_GOOD_TTL_MS = 6 * 60 * 60 * 1000L
+
+    /** A site whose attempt just failed is not attempted again at once, so a dead site is not a loop. */
+    private const val FAILED_RETRY_MS = 10_000L
+
+    private lateinit var app: Application
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val solverLock = Mutex()
+
+    @Volatile private var foreground = false
+
+    /** Attempts in flight, so the window is only taken away when the last one is done with it. */
+    private val activeSolves = AtomicInteger()
+
+    @Volatile private var running = false
+
+    @Volatile private var resumed: WeakReference<Activity>? = null
+
+    private var panel: CloudflarePanel? = null
+    private var batch = 0
+    private var knownLoaded = false
+    private var knownDirty = false
+
+    /**
+     * When each site last answered normally, so an app open does not ask it again before the answer
+     * has had time to change. A site that answers a challenge later is dropped from here, so it is
+     * looked at on the next open instead of being remembered as quiet for good.
+     */
+    private val knownAt = ConcurrentHashMap<String, Long>()
+
+    /**
+     * When an attempt on a site failed, so a site that cannot be solved is not attempted again on
+     * every request behind it. A site that was solved has no entry: the moment it challenges again
+     * it is solved again, which is the whole point of keeping a clearance.
+     */
+    private val failedAt = ConcurrentHashMap<String, Long>()
+
+    /** The browser the challenge is solved in, remembered once it has been asked for. */
+    @Volatile private var cachedUserAgent: String? = null
+
+    /**
+     * The sites this bypass looks after: the ones an installed extension lives on, and any site it
+     * has solved for. Nothing outside this set is touched, so the app's own traffic and every other
+     * host keep the browser they always presented.
+     */
+    private val managedHosts = ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Sites that asked for a check while there was no screen to solve it on - a library update in the
+     * background, say. They are solved on the next app open even if they answered normally before.
+     */
+    private val needsSolve = ConcurrentHashMap.newKeySet<String>()
+
+    private val solving = ConcurrentHashMap<String, CompletableFuture<Boolean>>()
+
+    private val features by lazy { Injekt.get<FeaturePreferences>() }
+    private val networkPreferences by lazy { Injekt.get<NetworkPreferences>() }
+
+    private val probeClient by lazy {
+        OkHttpClient.Builder()
+            .cookieJar(Injekt.get<NetworkHelper>().cookieJar)
+            .connectTimeout(PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .callTimeout(PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+    }
+
+    /** One line of the per-site list in the feature settings. */
+    data class Site(val name: String, val host: String)
+
+    /** What the last check found on a site, so the settings screen can say it out loud. */
+    enum class Result { NORMAL, CHALLENGE, SOLVED, FAILED, UNKNOWN }
+
+    data class SiteStatus(val name: String, val host: String, val result: Result, val at: Long)
+
+    private val _statuses = MutableStateFlow<Map<String, SiteStatus>>(emptyMap())
+
+    /** The last result of every site this bypass has looked at, by host. */
+    val statuses: StateFlow<Map<String, SiteStatus>> = _statuses.asStateFlow()
+
+    private val _lastRunAt = MutableStateFlow(0L)
+
+    /** When the last pass over the sites finished, or 0 when there has never been one. */
+    val lastRunAt: StateFlow<Long> = _lastRunAt.asStateFlow()
+
+    private fun record(target: Target, result: Result) {
+        _statuses.update { it + (target.host to SiteStatus(target.name, target.host, result, now())) }
+    }
+
+    private data class Target(val name: String, val url: String, val host: String, val userAgent: String)
+
+    fun init(application: Application) {
+        app = application
+        AutoInterceptors.beforeCloudflare = AutoCloudflareInterceptor()
+        // A site he solved by hand in the manual window is kept exactly like one solved here.
+        AutoInterceptors.afterManualBypass = { url, userAgent -> saveManualClearance(url, userAgent) }
+        // Before anything can make a request: put back the clearances the last run earned.
+        restoreClearance()
+        // A fingerprint switch that changes takes effect on the next attempt, not on the next run.
+        features.cloudflareRealBrowser().changes()
+            .onEach { cachedUserAgent = null }
+            .launchIn(scope)
+        application.registerActivityLifecycleCallbacks(
+            object : Application.ActivityLifecycleCallbacks {
+                override fun onActivityResumed(activity: Activity) {
+                    resumed = WeakReference(activity)
+                }
+
+                override fun onActivityDestroyed(activity: Activity) {
+                    if (resumed?.get() === activity) resumed = null
+                }
+
+                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+                override fun onActivityStarted(activity: Activity) {}
+                override fun onActivityPaused(activity: Activity) {}
+                override fun onActivityStopped(activity: Activity) {}
+                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+            },
+        )
+    }
+
+    fun onAppForeground() {
+        foreground = true
+        if (!features.cloudflareBypass().get()) return
+        if (!features.cloudflareOnAppOpen().get()) return
+        if (running) return
+        running = true
+        scope.launch {
+            try {
+                if (hasInternet()) {
+                    batch++
+                    try {
+                        warmUp()
+                    } finally {
+                        batch--
+                        if (activeSolves.get() <= 0) hidePanel()
+                        saveKnownSites()
+                    }
+                }
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "cloudflare: the automatic check stopped" }
+            } finally {
+                running = false
+            }
+        }
+    }
+
+    fun onAppBackground() {
+        foreground = false
+    }
+
+    /** The sites the per-site list offers: one line per installed extension. */
+    fun siteOptions(): List<Site> {
+        return installedTargets()
+            .map { Site(it.name, it.host) }
+            .sortedBy { it.name.lowercase() }
+    }
+
+    fun shouldRunOn(host: String): Boolean {
+        if (!features.cloudflareBypass().get()) return false
+        return !features.cloudflareExcludedHosts().get().contains(host)
+    }
+
+    /**
+     * Called from the request path before the manual bypass: solve this site if it can be solved
+     * quietly. False means nothing changed and the caller carries on as if this did not exist.
+     */
+    fun solveBlocking(url: HttpUrl, userAgent: String?): Boolean {
+        if (!shouldRunOn(url.host)) return false
+        // What a window needs is a screen, not the app being in front: a library update runs while
+        // the app is open and its requests have to be able to open the window too. A job with no
+        // screen at all is remembered, so the next time there is one the site is solved.
+        if (resumed?.get() == null) {
+            needsSolve.add(url.host)
+            logcat { "cloudflare: ${url.host} is left for the next time there is a screen" }
+            return false
+        }
+        // Only a failure holds a site back for a moment. A site that was solved before is solved
+        // again the moment it challenges again: that is the site saying its clearance is spent.
+        failedAt[url.host]?.let { if (now() - it < FAILED_RETRY_MS) return false }
+
+        val target = Target(
+            name = url.host,
+            url = url.toString(),
+            host = url.host,
+            userAgent = userAgent?.takeIf { it.isNotBlank() } ?: browserUserAgent() ?: defaultUserAgent(),
+        )
+
+        val future = CompletableFuture<Boolean>()
+        val pending = solving.putIfAbsent(url.host, future)
+        if (pending != null) return await(pending)
+
+        scope.launch {
+            val solved = try {
+                solve(target)
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "cloudflare: ${target.host} could not be opened" }
+                false
+            }
+            future.complete(solved)
+            solving.remove(url.host, future)
+        }
+        return await(future)
+    }
+
+    /**
+     * One browser for a site, always: the one the challenge is solved in. A site ties a clearance to
+     * the browser that earned it, so a request that presents a different user agent is a stranger
+     * with a stolen cookie, and the site answers it with a challenge that breaks the session the
+     * WebView had just built. Every request to a site this bypass looks after presents that browser,
+     * before a clearance is earned as well as after it.
+     */
+    fun withBrowserUserAgent(request: Request): Request {
+        val host = request.url.host
+        if (host !in managedHosts) return request
+        if (!shouldRunOn(host)) return request
+        val userAgent = browserUserAgent() ?: return request
+        if (request.header("User-Agent") == userAgent) return request
+        return request.newBuilder().header("User-Agent", userAgent).build()
+    }
+
+    /** The page's own evidence that it is a challenge a browser window can solve. */
+    private val challengeMarkers = listOf(
+        "__cf_chl",
+        "cf_chl_opt",
+        "challenges.cloudflare.com",
+    )
+
+    /**
+     * The page's own evidence that it is a hard block, which no browser can solve.
+     *
+     * A refusal by geo, IP or rate, and a maintenance page, all arrive as a 403 or a 503 behind
+     * Cloudflare. Treated as challenges they held the request inside the solve path for its whole
+     * timeout, flashed the panel over the app, and - worst - deleted a clearance that was working,
+     * because solve() clears the cookie and the saved copy before it tries.
+     */
+    private val hardBlockMarkers = listOf(
+        "Sorry, you have been blocked",
+        "cf-error-details",
+        "Error 1020",
+        "Access denied",
+    )
+
+    fun isChallenge(response: Response): Boolean {
+        if (response.header("cf-mitigated").equals("challenge", ignoreCase = true)) return true
+        val body = runCatching { response.peekBody(16 * 1024).string() }.getOrDefault("")
+        // A hard block is never a challenge, whatever else the page says: checked before every other
+        // marker so a challenge string somewhere on a block page cannot pull it into the solve path.
+        // The response is left untouched and its clearance is left alone.
+        if (hardBlockMarkers.any { body.contains(it, ignoreCase = true) }) return false
+        if (response.code == 403 || response.code == 503) {
+            // The Server header alone proves nothing: it says Cloudflare fronts the site, not that
+            // this page is solvable. Only the page's own markers are evidence of a challenge.
+            return challengeMarkers.any { body.contains(it) }
+        }
+        // A challenge can also arrive as a normal page: the site answers 200 with «Verifying you are
+        // human» in it, and the extension is handed a page it cannot read instead of an error. This
+        // is what made the check at app open call a challenging site quiet and leave it alone for six
+        // hours, while the same site challenged the app the moment an extension asked it something.
+        if (response.code in 200..299) {
+            return body.contains("__cf_chl") ||
+                body.contains("cf_chl_opt") ||
+                body.contains("Just a moment...") ||
+                body.contains("Verifying you are human")
+        }
+        return false
+    }
+
+    private suspend fun warmUp(force: Boolean = false) {
+        loadKnownSites()
+        val targets = awaitTargets()
+        targets.forEach { managedHosts.add(it.host) }
+        logcat { "cloudflare: ${targets.size} extension sites to check" }
+        for (target in targets) {
+            if (!shouldRunOn(target.host)) continue
+            if (!force && target.host !in needsSolve && recentlyGood(target.host)) continue
+            if (failedAt[target.host]?.let { now() - it < FAILED_RETRY_MS } == true) continue
+            // A clearance in the store is not a reason to skip the site: a cookie that outlived what
+            // the site gave it looks alive here and is dead there, and the only way to know is to ask.
+            when (needsChallenge(target.url, browserUserAgent() ?: target.userAgent)) {
+                null -> {
+                    logcat { "cloudflare: ${target.host} could not be asked" }
+                    record(target, Result.UNKNOWN)
+                }
+                false -> {
+                    logcat { "cloudflare: ${target.host} answers normally" }
+                    markGood(target.host)
+                    record(target, Result.NORMAL)
+                }
+                true -> {
+                    logcat { "cloudflare: ${target.host} answers with a check" }
+                    markChallenging(target.host)
+                    record(target, Result.CHALLENGE)
+                    solve(target)
+                }
+            }
+            needsSolve.remove(target.host)
+            delay(250)
+        }
+        _lastRunAt.update { now() }
+    }
+
+    /** The «check now» button: one pass over every site, ignoring what was remembered about them. */
+    fun checkNow() {
+        if (!features.cloudflareBypass().get()) return
+        if (running) return
+        running = true
+        scope.launch {
+            try {
+                if (!hasInternet()) return@launch
+                batch++
+                try {
+                    warmUp(force = true)
+                } finally {
+                    batch--
+                    if (activeSolves.get() <= 0) hidePanel()
+                    saveKnownSites()
+                }
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "cloudflare: the check stopped" }
+            } finally {
+                running = false
+            }
+        }
+    }
+
+    /** A site that answered normally is left alone until the answer has had time to change. */
+    private fun recentlyGood(host: String): Boolean {
+        val at = knownAt[host] ?: return false
+        if (now() - at < KNOWN_GOOD_TTL_MS) return true
+        knownAt.remove(host)
+        knownDirty = true
+        return false
+    }
+
+    private fun markGood(host: String) {
+        knownAt[host] = now()
+        knownDirty = true
+    }
+
+    /** The site does answer with a challenge, so it is not one of the quiet ones any more. */
+    private fun markChallenging(host: String) {
+        if (knownAt.remove(host) != null) knownDirty = true
+    }
+
+    private fun loadKnownSites() {
+        if (knownLoaded) return
+        knownLoaded = true
+        features.cloudflareKnownSites().get().forEach { line ->
+            // "host<TAB>time<TAB>shape" is this build's shape. A line from an older build is not
+            // trusted: one of those could have been written for a site that was answering with a
+            // challenge page it called a normal answer, and that site would stay unvisited for six
+            // hours after the fix. Every site is asked once more, and then remembered properly.
+            val parts = line.split('\t')
+            if (parts.size < 3 || parts[2].trim() != KNOWN_SITES_SHAPE) return@forEach
+            val host = parts[0].trim()
+            if (host.isEmpty()) return@forEach
+            val at = parts[1].trim().toLongOrNull() ?: 0L
+            knownAt[host] = at
+        }
+    }
+
+    private suspend fun saveKnownSites() {
+        if (!knownDirty) return
+        knownDirty = false
+        features.cloudflareKnownSites().set(
+            knownAt.entries.toList()
+                .takeLast(MAX_SAVED_CLEARANCES)
+                .map { "${it.key}\t${it.value}\t$KNOWN_SITES_SHAPE" }
+                .toSet(),
+        )
+    }
+
+    /**
+     * The extensions are read from disk in the background when the app starts, so the list of their
+     * sites can still be empty on the first call. Wait for both source managers to say they are
+     * ready, then take the list; if it is still empty, look again a couple of times before giving up.
+     */
+    private suspend fun awaitTargets(): List<Target> {
+        awaitSourcesReady()
+        var targets = installedTargets()
+        if (targets.isNotEmpty()) return targets
+        withTimeoutOrNull(20_000) {
+            while (targets.isEmpty()) {
+                delay(1_000)
+                targets = installedTargets()
+            }
+        }
+        return targets
+    }
+
+    private suspend fun awaitSourcesReady() {
+        val anime = runCatching { Injekt.get<AnimeSourceManager>() }.getOrNull()
+        val manga = runCatching { Injekt.get<MangaSourceManager>() }.getOrNull()
+        withTimeoutOrNull(30_000) {
+            anime?.isInitialized?.first { it }
+            manga?.isInitialized?.first { it }
+        }
+    }
+
+    private fun installedTargets(): List<Target> {
+        val fallbackUserAgent = defaultUserAgent()
+        val targets = mutableListOf<Target>()
+
+        fun add(name: String, baseUrl: String, userAgent: String?) {
+            val url = baseUrl.toHttpUrlOrNull() ?: return
+            targets += Target(
+                name = name,
+                url = url.toString(),
+                host = url.host,
+                userAgent = userAgent?.takeIf { it.isNotBlank() } ?: fallbackUserAgent,
+            )
+        }
+
+        runCatching {
+            Injekt.get<AnimeSourceManager>().getOnlineSources().forEach { source ->
+                add(source.name, source.baseUrl, runCatching { source.headers["User-Agent"] }.getOrNull())
+            }
+        }
+        runCatching {
+            Injekt.get<MangaSourceManager>().getOnlineSources().forEach { source ->
+                add(source.name, source.baseUrl, runCatching { source.headers["User-Agent"] }.getOrNull())
+            }
+        }
+        return targets.distinctBy { it.host }
+    }
+
+    /** Null when the site could not be asked at all, so it is not remembered either way. */
+    private fun needsChallenge(url: String, userAgent: String): Boolean? {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", userAgent)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .build()
+        return try {
+            probeClient.newCall(request).execute().use { response -> isChallenge(response) }
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "cloudflare: $url could not be reached" }
+            null
+        }
+    }
+
+    private suspend fun solve(target: Target): Boolean = solverLock.withLock {
+        if (resumed?.get() == null) {
+            logcat { "cloudflare: ${target.host} waits, there is no screen to open a window on" }
+            needsSolve.add(target.host)
+            return@withLock false
+        }
+        val activity = awaitActivity(8_000)
+        if (activity == null) {
+            logcat(LogPriority.WARN) { "cloudflare: ${target.host} found no screen to open the window on" }
+            return@withLock false
+        }
+        // A clearance the site has just refused is taken out first, so the window starts as a
+        // stranger with no cookie instead of presenting the one that was refused.
+        if (hasClearance(target.url)) {
+            removeClearance(target.url)
+            forgetClearance(target.url)
+        }
+        val before = clearance(target.url)
+        val userAgent = browserUserAgent() ?: target.userAgent
+
+        activeSolves.incrementAndGet()
+        val solved = try {
+            withContext(Dispatchers.Main) {
+                val window = panel ?: CloudflarePanel().also { panel = it }
+                // Attached once, and asked once more: a window that failed to come up the first
+                // time is given a second chance, and the attempt runs either way. Refusing here is
+                // what made a challenge look like it had never been noticed at all.
+                window.attach(activity)
+                if (!window.isShown()) window.attach(activity)
+                if (!window.isShown()) {
+                    logcat(LogPriority.WARN) { "cloudflare: ${target.host} has no window to show" }
+                }
+                window.solve(target.url, userAgent, before, target.name, SOLVE_TIMEOUT_MS)
+            }
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "cloudflare: ${target.host} could not be opened" }
+            false
+        } finally {
+            activeSolves.decrementAndGet()
+        }
+
+        if (solved) {
+            managedHosts.add(target.host)
+            failedAt.remove(target.host)
+            flushCookies()
+            saveClearance(target.url, userAgent)
+            logcat { "cloudflare: ${target.host} passed" }
+            record(target, Result.SOLVED)
+        } else {
+            failedAt[target.host] = now()
+            logcat { "cloudflare: ${target.host} is left to the manual bypass" }
+            record(target, Result.FAILED)
+        }
+
+        // The window stays up while another attempt is still using it: a check of every site runs
+        // beside the request that brought the app here, and one of them finishing is no reason to
+        // take the window away from the other.
+        if (activeSolves.get() <= 0 && batch <= 0) hidePanel()
+        solved
+    }
+
+    private suspend fun awaitActivity(timeoutMs: Long): Activity? {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val current = resumed?.get()
+            if (current != null && !current.isFinishing && !current.isDestroyed) return current
+            delay(100)
+        }
+        return null
+    }
+
+    private suspend fun hidePanel() {
+        withContext(Dispatchers.Main) { panel?.dismiss() }
+    }
+
+    private fun await(future: CompletableFuture<Boolean>): Boolean {
+        return try {
+            future.get(SOLVE_TIMEOUT_MS + 2_000, TimeUnit.MILLISECONDS)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun clearance(url: String): String? = runCatching {
+        CookieManager.getInstance()
+            .getCookie(url)
+            ?.split(";")
+            ?.map { it.trim() }
+            ?.firstOrNull { it.startsWith("$CLEARANCE_COOKIE=") }
+    }.getOrNull()
+
+    private fun hasClearance(url: String) = clearance(url) != null
+
+    /** Takes the site's own clearance out of the store, so a refused one is not presented again. */
+    private fun removeClearance(url: String) {
+        runCatching {
+            val manager = CookieManager.getInstance()
+            manager.setCookie(url, "$CLEARANCE_COOKIE=; Max-Age=0; Path=/")
+            manager.flush()
+        }
+    }
+
+    /** Drops the app's own copy of a clearance the site has refused. */
+    private fun forgetClearance(url: String) {
+        runCatching {
+            val kept = features.cloudflareSavedClearance().get()
+                .split('\n')
+                .filter { it.isNotBlank() && !it.startsWith("$url\t") }
+            features.cloudflareSavedClearance().set(kept.joinToString("\n"))
+        }
+    }
+
+    /** Writes what the WebView collected to disk, so the clearance survives the process. */
+    private fun flushCookies() {
+        runCatching { CookieManager.getInstance().flush() }
+    }
+
+    /**
+     * Keeps the clearance the app just earned in the app's own storage, because the cookie store can
+     * hand it back as a session cookie that dies with the process. The value is kept byte for byte.
+     */
+    private fun saveClearance(url: String, userAgent: String) {
+        val value = clearance(url)?.substringAfter("$CLEARANCE_COOKIE=") ?: return
+        runCatching {
+            val stored = features.cloudflareSavedClearance().get()
+                .split('\n')
+                .filter { it.isNotBlank() && !it.startsWith("$url\t") }
+                .toMutableList()
+            stored += "$url\t$value\t$userAgent\t${now()}"
+            features.cloudflareSavedClearance().set(stored.takeLast(MAX_SAVED_CLEARANCES).joinToString("\n"))
+        }
+    }
+
+    /**
+     * The manual bypass just solved a site by hand. Its clearance is read out of the cookie store and
+     * kept the same way, with the user agent that window presented.
+     */
+    fun saveManualClearance(url: HttpUrl, userAgent: String?) {
+        runCatching {
+            val agent = userAgent?.takeIf { it.isNotBlank() } ?: defaultUserAgent()
+            flushCookies()
+            managedHosts.add(url.host)
+            saveClearance(url.toString(), agent)
+            logcat { "cloudflare: ${url.host} passed by hand, clearance kept" }
+        }
+    }
+
+    /** Puts the saved clearances back into the cookie store, with their user agent, before any use. */
+    private fun restoreClearance() {
+        runCatching {
+            val stored = features.cloudflareSavedClearance().get()
+            if (stored.isBlank()) return
+            val manager = CookieManager.getInstance()
+            stored.split('\n').forEach { line ->
+                val parts = line.split('\t')
+                if (parts.size < 2) return@forEach
+                val url = parts[0]
+                val value = parts[1]
+                url.toHttpUrlOrNull()?.host?.let { managedHosts.add(it) }
+                if (url.startsWith("https://", ignoreCase = true)) {
+                    // Written as a session cookie: the app puts it back on every start, so nothing
+                    // here claims a lifetime the site did not give it. A clearance the site has
+                    // stopped accepting is refused the next time the site is asked, and then solved.
+                    manager.setCookie(
+                        url,
+                        "$CLEARANCE_COOKIE=$value; Path=/; Secure; SameSite=None",
+                    )
+                }
+            }
+            manager.flush()
+        }
+    }
+
+    /**
+     * The browser the challenge is solved in, and the one fingerprint every request to a managed
+     * site presents, so the site sees one browser and one session.
+     */
+    private fun browserUserAgent(): String? {
+        cachedUserAgent?.let { return it }
+        val agent = (if (features.cloudflareRealBrowser().get()) realBrowserUserAgent() else webViewUserAgent())
+            ?: return null
+        cachedUserAgent = agent
+        return agent
+    }
+
+    /**
+     * A browser a site accepts. The WebView's own agent says `wv` and `Version/4.0`, and Cloudflare
+     * reads that as an unsupported browser: the challenge fails with error 600010 and the page never
+     * leaves «Verifying you are human». The app's own agent is the base; when it is not a Chromium
+     * browser (the default is a desktop Firefox string, which a WebView cannot honestly claim) a real
+     * mobile Chrome agent is built from the WebView's own Chrome version, so the fingerprint and the
+     * engine agree.
+     */
+    private fun realBrowserUserAgent(): String? {
+        val fallback = defaultUserAgent()
+        if (fallback.isNotBlank() && isCleanBrowserAgent(fallback)) return fallback
+        val version = webViewUserAgent()?.let { CHROME_VERSION.find(it)?.groupValues?.get(1) }
+        if (version.isNullOrBlank()) return fallback.takeIf { it.isNotBlank() }
+        return "Mozilla/5.0 (Linux; Android ${Build.VERSION.RELEASE}; K) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/$version Mobile Safari/537.36"
+    }
+
+    private fun isCleanBrowserAgent(agent: String): Boolean {
+        return CHROME_VERSION.containsMatchIn(agent) && !agent.contains("; wv") && !agent.contains("Version/4.0")
+    }
+
+    /** The one fingerprint the app presents to a site it solves, for the manual window too. */
+    fun browserAgent(): String? = browserUserAgent()
+
+    /** The WebView's own agent, for the manual window and for the switch that keeps it. */
+    fun webViewUserAgent(): String? {
+        return runCatching { WebSettings.getDefaultUserAgent(app) }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    private fun defaultUserAgent(): String {
+        return runCatching { networkPreferences.defaultUserAgent().get().trim() }.getOrDefault("")
+    }
+
+    private fun hasInternet(): Boolean {
+        val manager = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return true
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    private fun now() = System.currentTimeMillis()
+}

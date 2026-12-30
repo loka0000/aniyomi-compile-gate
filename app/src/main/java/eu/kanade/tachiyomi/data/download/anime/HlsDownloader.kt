@@ -1,0 +1,327 @@
+package eu.kanade.tachiyomi.data.download.anime
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Dispatcher
+import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * One media playlist, split into the pieces that have to be fetched.
+ */
+data class HlsPlan(
+    val segments: List<String>,
+    val initSegment: String?,
+)
+
+/**
+ * Downloads an HLS stream segment by segment, so an interrupted download carries on from the last
+ * segment it finished instead of starting the stream again.
+ *
+ * ffmpeg cannot do that: it opens the playlist and pulls everything in one go, so a failure at the
+ * end of a long episode throws the whole transfer away. This downloader keeps each segment as its
+ * own file next to the partial state, then joins them into one file for the muxer.
+ *
+ * Only plain playlists are handled. An encrypted playlist (EXT-X-KEY), byte ranges, or a master
+ * that keeps audio in a separate rendition returns null so the caller falls back to ffmpeg, which
+ * handles those correctly even though it cannot resume.
+ */
+class HlsDownloader(client: OkHttpClient) {
+
+    private val downloadClient: OkHttpClient = client.newBuilder()
+        .cache(null)
+        .dispatcher(dispatcher)
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .writeTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    /** Reads the playlist and works out the segments, or returns null when ffmpeg should do it. */
+    suspend fun plan(url: String, headers: Headers): HlsPlan? = withContext(Dispatchers.IO) {
+        try {
+            val (mediaUrl, text) = fetchPlaylist(url, headers) ?: return@withContext null
+            parseMedia(text, mediaUrl)
+        } catch (e: LinkExpiredException) {
+            throw e
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            null
+        }
+    }
+
+    /**
+     * Downloads every segment into [dir], skipping the ones [resume] says are done, then joins them
+     * into [target].
+     *
+     * @param connections how many segments are fetched at once. A playlist is a long row of small
+     * files and one connection leaves the line idle between them, which is what made a playlist
+     * download crawl next to a plain file. One connection keeps the old path exactly as it was.
+     */
+    suspend fun download(
+        plan: HlsPlan,
+        headers: Headers,
+        dir: File,
+        target: File,
+        resume: PartialDownloadState?,
+        fingerprint: String,
+        connections: Int = 1,
+        onProgress: (bytesRead: Long, totalBytes: Long) -> Unit,
+        onState: (PartialDownloadState) -> Unit,
+    ): PartialDownloadState = withContext(Dispatchers.IO) {
+        dir.mkdirs()
+        val resumed = resume?.takeIf { it.fingerprint == fingerprint && it.segments.isNotEmpty() }
+        // A partial made from another rendition is not continued: its segments and its init segment
+        // belong to a different playlist, and the init file was reused whatever happened, so a
+        // download paused at 1080p and started again at 720p was joined behind the 1080p
+        // initialisation segment - a mux that either failed (and paid for the transfer twice) or
+        // played wrong. The fingerprint already refused the state; the files it describes go too.
+        if (resume != null && resumed == null) {
+            dir.listFiles()?.forEach { it.delete() }
+        }
+        var state = resumed ?: PartialDownloadState(fingerprint = fingerprint, totalBytes = plan.segments.size.toLong())
+        onState(state)
+
+        plan.initSegment?.let { initUrl ->
+            val initFile = File(dir, INIT_FILE)
+            if (!initFile.exists() || initFile.length() == 0L) {
+                fetch(initUrl, headers, initFile)
+            }
+        }
+
+        var doneBytes = state.segments.sumOf { File(dir, segmentName(it)).length() }
+        val totalCount = plan.segments.size
+        report(doneBytes, state.segments.size, totalCount, onProgress)
+
+        // What is left to fetch, in the playlist's own order. A segment that is already on disk is
+        // not fetched again, and a file that came out empty is fetched again rather than trusted.
+        val pending = plan.segments.indices.filter { index ->
+            index !in state.segments || File(dir, segmentName(index)).length() <= 0L
+        }
+        // One segment, or one connection asked for, is the plain walk it always was. Everything
+        // else takes a pool: a playlist of small files spends most of its time waiting, and the
+        // line stays busy when several are in flight at once.
+        val workers = connections.coerceIn(1, MAX_CONNECTIONS).coerceAtMost(pending.size.coerceAtLeast(1))
+        if (workers <= 1) {
+            pending.forEach { index ->
+                // The job is cancelled when he pauses or stops the queue, and `fetch` blocks in
+                // execute() with no suspension on a healthy transfer: without this the loop walked
+                // the rest of the playlist after the row already said PAUSED.
+                coroutineContext.ensureActive()
+                val file = File(dir, segmentName(index))
+                fetch(plan.segments[index], headers, file)
+                doneBytes += file.length()
+                state = state.withSegment(index)
+                onState(state)
+                report(doneBytes, state.segments.size, totalCount, onProgress)
+            }
+        } else {
+            // One counter hands out the next segment to whichever worker is free, so no two of them
+            // take the same one. The state and the figures are written under one lock: a segment
+            // that finished is recorded once, and the saved state is never written by two threads
+            // at the same time.
+            val lock = Any()
+            val next = AtomicInteger(0)
+            coroutineScope {
+                repeat(workers) {
+                    launch(Dispatchers.IO) {
+                        while (true) {
+                            // The same check as the single-connection walk: a pool of twelve
+                            // workers kept pulling every remaining segment of a paused download.
+                            coroutineContext.ensureActive()
+                            val position = next.getAndIncrement()
+                            if (position >= pending.size) break
+                            val index = pending[position]
+                            val file = File(dir, segmentName(index))
+                            fetch(plan.segments[index], headers, file)
+                            synchronized(lock) {
+                                doneBytes += file.length()
+                                state = state.withSegment(index)
+                                onState(state)
+                                report(doneBytes, state.segments.size, totalCount, onProgress)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        coroutineContext.ensureActive()
+        join(plan, dir, target)
+        onProgress(target.length(), target.length())
+        state
+    }
+
+    /**
+     * Progress is reported in bytes, so the speed stays meaningful. The size of the whole stream is
+     * not known up front, so it is estimated from the segments that have already arrived.
+     */
+    private fun report(
+        bytes: Long,
+        doneSegments: Int,
+        totalSegments: Int,
+        onProgress: (Long, Long) -> Unit,
+    ) {
+        val estimate = if (doneSegments > 0) bytes * totalSegments / doneSegments else 0L
+        onProgress(bytes, estimate)
+    }
+
+    /**
+     * Returns the media playlist and its URL, following a master playlist to its best variant when
+     * that is what the link points at.
+     */
+    private suspend fun fetchPlaylist(url: String, headers: Headers): Pair<String, String>? {
+        val text = fetchText(url, headers)
+        if (!text.contains("#EXT-X-STREAM-INF")) return url to text
+
+        // A separate audio rendition would be lost by joining the video segments alone.
+        if (text.lineSequence().any { it.startsWith("#EXT-X-MEDIA:") && it.contains("URI=") }) return null
+
+        val variants = mutableListOf<Pair<Int, String>>()
+        var pendingBandwidth: Int? = null
+        text.lineSequence().forEach { raw ->
+            val line = raw.trim()
+            when {
+                line.startsWith("#EXT-X-STREAM-INF:") -> {
+                    pendingBandwidth = BANDWIDTH.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                }
+                line.isEmpty() || line.startsWith("#") -> Unit
+                pendingBandwidth != null -> {
+                    variants += (pendingBandwidth ?: 0) to line
+                    pendingBandwidth = null
+                }
+            }
+        }
+
+        val best = variants.maxByOrNull { it.first }?.second ?: return null
+        val mediaUrl = resolve(url, best) ?: return null
+        return mediaUrl to fetchText(mediaUrl, headers)
+    }
+
+    /** Reads a media playlist, or returns null when it is not something this downloader can join. */
+    private fun parseMedia(text: String, playlistUrl: String): HlsPlan? {
+        if (!text.contains("#EXTINF")) return null
+        if (text.contains("#EXT-X-BYTERANGE")) return null
+        if (text.lineSequence().any { it.startsWith("#EXT-X-KEY:") && !it.contains("METHOD=NONE") }) return null
+
+        val initSegment = text.lineSequence()
+            .firstOrNull { it.startsWith("#EXT-X-MAP:") }
+            ?.let { MAP_URI.find(it)?.groupValues?.get(1) }
+            ?.let { resolve(playlistUrl, it) }
+
+        val segments = mutableListOf<String>()
+        var expectUri = false
+        text.lineSequence().forEach { raw ->
+            val line = raw.trim()
+            when {
+                line.isEmpty() -> Unit
+                line.startsWith("#EXTINF") -> expectUri = true
+                line.startsWith("#") -> Unit
+                expectUri -> {
+                    resolve(playlistUrl, line)?.let { segments += it }
+                    expectUri = false
+                }
+            }
+        }
+
+        if (segments.isEmpty()) return null
+        return HlsPlan(segments = segments, initSegment = initSegment)
+    }
+
+    private fun resolve(base: String, reference: String): String? {
+        val baseUrl = base.toHttpUrlOrNull() ?: return null
+        return baseUrl.resolve(reference)?.toString()
+    }
+
+    private suspend fun fetchText(url: String, headers: Headers): String {
+        val request = Request.Builder().url(url).headers(headers).build()
+        return downloadClient.newCall(request).execute().use { response ->
+            throwIfExpired(response.code)
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            response.body.string()
+        }
+    }
+
+    /** One segment, retried on its own with a growing delay before it gives up. */
+    private suspend fun fetch(url: String, headers: Headers, target: File) {
+        var attempt = 0
+        while (true) {
+            try {
+                val request = Request.Builder().url(url).headers(headers).build()
+                downloadClient.newCall(request).execute().use { response ->
+                    throwIfExpired(response.code)
+                    if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                    target.outputStream().use { output ->
+                        response.body.byteStream().use { input -> input.copyTo(output) }
+                    }
+                }
+                return
+            } catch (e: LinkExpiredException) {
+                throw e
+            } catch (e: Exception) {
+                if (e is CancellationException) {
+                    // A cancelled segment is a half-written file, and the resume path trusts any
+                    // segment file with bytes in it: the truncated segment was joined into the
+                    // episode, so the mux either failed and fell back to a full re-download or
+                    // produced a file with a corrupt stretch. It is removed before the throw.
+                    target.delete()
+                    throw e
+                }
+                target.delete()
+                attempt++
+                if (attempt > MAX_RETRIES) throw e
+                delay(backoffMillis(attempt))
+            }
+        }
+    }
+
+    /** Joins the init segment (if any) and every segment into one file, in order. */
+    private fun join(plan: HlsPlan, dir: File, target: File) {
+        target.delete()
+        target.parentFile?.mkdirs()
+        target.outputStream().use { output ->
+            if (plan.initSegment != null) {
+                File(dir, INIT_FILE).inputStream().use { it.copyTo(output) }
+            }
+            plan.segments.indices.forEach { index ->
+                File(dir, segmentName(index)).inputStream().use { it.copyTo(output) }
+            }
+        }
+    }
+
+    private fun throwIfExpired(code: Int) {
+        if (code == 401 || code == 403 || code == 410) throw LinkExpiredException(code)
+    }
+
+    private fun backoffMillis(attempt: Int): Long = (1L shl (attempt - 1).coerceAtMost(4)) * 1000L
+
+    private companion object {
+        const val MAX_RETRIES = 4
+
+        /** The most segments fetched at once, whatever the setting says. */
+        const val MAX_CONNECTIONS = 20
+        const val READ_TIMEOUT_SECONDS = 60L
+        const val INIT_FILE = "init"
+        val BANDWIDTH = Regex("BANDWIDTH=(\\d+)")
+        val MAP_URI = Regex("URI=\"([^\"]+)\"")
+
+        fun segmentName(index: Int): String = "seg-$index"
+
+        val dispatcher = Dispatcher().apply {
+            maxRequests = 64
+            maxRequestsPerHost = 32
+        }
+    }
+}
