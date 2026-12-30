@@ -1089,4 +1089,22 @@
     <string name="season_tracker_not_linked">This season is not linked to a tracker</string>
     <string name="episode_summary_more">More</string>
     <string name="episode_summary_less">Less</string>
+    <string name="latest_series_title">Latest series</string>
+    <string name="latest_section_arabic">Arabic series and films</string>
+    <string name="latest_section_korean">Korean series and films</string>
+    <string name="latest_section_asian">Asian series and films</string>
+    <string name="latest_section_anime">Anime films and series</string>
+    <string name="latest_section_indian">Indian films</string>
+    <string name="latest_section_plays">Egyptian plays</string>
+    <string name="latest_section_egyptian_programs">Egyptian programmes</string>
+    <string name="latest_section_arabic_programs">Arabic programmes</string>
+    <string name="latest_section_soon_films">Coming soon: films</string>
+    <string name="latest_section_soon_series">Coming soon: series</string>
+    <string name="latest_section_soon_anime">Coming soon: anime</string>
+    <string name="latest_section_failed">Could not read this section right now</string>
+    <string name="latest_section_empty">Nothing here yet</string>
+    <string name="latest_reorder">Reorder the sections</string>
+    <string name="latest_move_up">Move up</string>
+    <string name="latest_move_down">Move down</string>
+    <string name="latest_refresh">Refresh</string>
 </resources>

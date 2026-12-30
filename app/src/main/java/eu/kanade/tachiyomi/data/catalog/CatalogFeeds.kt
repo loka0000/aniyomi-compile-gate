@@ -1,0 +1,266 @@
+package eu.kanade.tachiyomi.data.catalog
+
+import eu.kanade.tachiyomi.network.NetworkHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.io.IOException
+import java.net.URLEncoder
+import java.time.LocalDate
+import java.util.concurrent.TimeUnit
+
+/**
+ * The rows of the «آخر المسلسلات» page, read from the trackers.
+ *
+ * Two of them can serve a feed and they cover different ground: TMDB discovers films and series by
+ * language, country and genre, and AniList is the only one that knows an anime's own airing dates.
+ * The anime-only trackers (MAL, Kitsu, Shikimori, Bangumi) repeat what AniList already answers, so a
+ * row is read from the one that owns its kind rather than from all of them at once.
+ *
+ * Nothing here is a per-title lookup: every call is a discovery call, and every answer is a list.
+ */
+object CatalogFeeds {
+
+    private const val TMDB = "https://api.themoviedb.org/3"
+    private const val TMDB_POSTER = "https://image.tmdb.org/t/p/w342"
+    private const val ANILIST = "https://graphql.anilist.co"
+
+    private const val TIMEOUT_SECONDS = 20L
+
+    /** How long one row's answer is reused before it is read again. */
+    private const val KEEP_MS = 30 * 60 * 1000L
+
+    private data class Cached(val at: Long, val row: CatalogRow)
+
+    private val cache = mutableMapOf<String, Cached>()
+
+    /**
+     * Reads one row.
+     *
+     * A tracker that cannot be reached answers a row that says so rather than an empty row: an empty
+     * section and a broken one look the same on the page otherwise, and he would have no way to tell
+     * which one he is looking at.
+     */
+    suspend fun row(section: CatalogSection, tmdbKey: String, fresh: Boolean = false): CatalogRow {
+        synchronized(cache) {
+            val kept = cache[section.key]
+            if (!fresh && kept != null && System.currentTimeMillis() - kept.at < KEEP_MS) return kept.row
+        }
+        val row = runCatching { read(section, tmdbKey.trim()) }
+            .getOrElse { CatalogRow(section, emptyList(), failed = true) }
+        synchronized(cache) { cache[section.key] = Cached(System.currentTimeMillis(), row) }
+        return row
+    }
+
+    fun forget() {
+        synchronized(cache) { cache.clear() }
+    }
+
+    private suspend fun read(section: CatalogSection, key: String): CatalogRow {
+        val items = when (section) {
+            CatalogSection.ARABIC ->
+                tmdb(key, "/discover/movie", "with_original_language=ar&sort_by=primary_release_date.desc", CatalogKind.FILM) +
+                    tmdb(key, "/discover/tv", "with_original_language=ar&sort_by=first_air_date.desc", CatalogKind.SERIES)
+
+            CatalogSection.KOREAN ->
+                tmdb(key, "/discover/movie", "with_original_language=ko&sort_by=primary_release_date.desc", CatalogKind.FILM) +
+                    tmdb(key, "/discover/tv", "with_original_language=ko&sort_by=first_air_date.desc", CatalogKind.SERIES)
+
+            CatalogSection.ASIAN ->
+                tmdb(key, "/discover/tv", "with_original_language=zh&sort_by=first_air_date.desc", CatalogKind.SERIES) +
+                    tmdb(key, "/discover/tv", "with_original_language=th&sort_by=first_air_date.desc", CatalogKind.SERIES) +
+                    tmdb(key, "/discover/movie", "with_original_language=zh&sort_by=primary_release_date.desc", CatalogKind.FILM)
+
+            CatalogSection.INDIAN ->
+                tmdb(key, "/discover/movie", "with_original_language=hi&sort_by=primary_release_date.desc", CatalogKind.FILM) +
+                    tmdb(key, "/discover/tv", "with_original_language=hi&sort_by=first_air_date.desc", CatalogKind.SERIES)
+
+            // A recorded play is a television film to TMDB, which is the nearest thing it has: there is
+            // no «play» genre, and no other tracker here carries one at all.
+            CatalogSection.PLAYS ->
+                tmdb(key, "/discover/tv", "with_original_language=ar&with_genres=10770&sort_by=first_air_date.desc", CatalogKind.SERIES)
+
+            // Programmes are the television genres: talk, news and reality.
+            CatalogSection.EGYPTIAN_PROGRAMS ->
+                tmdb(key, "/discover/tv", "with_origin_country=EG&with_genres=10767%7C10763%7C10764&sort_by=first_air_date.desc", CatalogKind.SERIES)
+
+            CatalogSection.ARABIC_PROGRAMS ->
+                tmdb(key, "/discover/tv", "with_original_language=ar&with_genres=10767%7C10763%7C10764&sort_by=first_air_date.desc", CatalogKind.SERIES)
+
+            CatalogSection.ANIME -> anilist(ANILIST_AIRING, upcoming = false)
+
+            CatalogSection.SOON_FILMS -> tmdb(key, "/movie/upcoming", "", CatalogKind.FILM, upcoming = true)
+
+            CatalogSection.SOON_SERIES -> tmdb(
+                key,
+                "/discover/tv",
+                "sort_by=popularity.desc&first_air_date.gte=" + LocalDate.now().toString(),
+                CatalogKind.SERIES,
+                upcoming = true,
+            )
+
+            CatalogSection.SOON_ANIME -> anilist(ANILIST_UPCOMING, upcoming = true)
+        }
+        return CatalogRow(section, items.distinctBy { it.key })
+    }
+
+    // ---- TMDB ----
+
+    private suspend fun tmdb(
+        key: String,
+        path: String,
+        query: String,
+        kind: CatalogKind,
+        upcoming: Boolean = false,
+    ): List<CatalogItem> {
+        if (key.isBlank()) return emptyList()
+        val url = buildString {
+            append(TMDB).append(path)
+            append("?api_key=").append(URLEncoder.encode(key, "UTF-8"))
+            append("&language=en&page=1")
+            if (query.isNotEmpty()) append("&").append(query)
+        }
+        val json = getJson(url) ?: return emptyList()
+        val results = json.optJSONArray("results") ?: return emptyList()
+        return (0 until results.length()).mapNotNull { index ->
+            val item = results.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optInt("id").toLong()
+            if (id <= 0L) return@mapNotNull null
+            val title = item.optString("title").ifBlank { item.optString("name") }
+            if (title.isBlank()) return@mapNotNull null
+            CatalogItem(
+                sourceId = "tmdb",
+                remoteId = id,
+                kind = kind,
+                title = title,
+                posterUrl = item.optString("poster_path")
+                    .takeIf { it.isNotBlank() && it != "null" }
+                    ?.let { TMDB_POSTER + it },
+                year = (item.optString("release_date").ifBlank { item.optString("first_air_date") })
+                    .take(4)
+                    .takeIf { it.length == 4 },
+                description = item.optString("overview").takeIf { it.isNotBlank() },
+                airDate = item.optString("release_date").ifBlank { item.optString("first_air_date") }
+                    .takeIf { it.isNotBlank() },
+                score = item.optDouble("vote_average").takeIf { !it.isNaN() && it > 0.0 },
+                upcoming = upcoming,
+            )
+        }
+    }
+
+    // ---- AniList ----
+
+    private suspend fun anilist(query: String, upcoming: Boolean): List<CatalogItem> {
+        val body = JSONObject()
+            .put("query", query)
+            .put("variables", JSONObject().put("page", 1).put("perPage", 24))
+            .toString()
+        val request = Request.Builder()
+            .url(ANILIST)
+            .header("User-Agent", "Aniyomi")
+            .post(body.toRequestBody("application/json".toMediaType()))
+            .build()
+        val json = withContext(Dispatchers.IO) {
+            val call = Injekt.get<NetworkHelper>().client.newCall(request)
+            call.timeout().timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw IOException("AniList answered ${response.code}")
+                JSONObject(response.body.string())
+            }
+        }
+        val media = json.optJSONObject("data")
+            ?.optJSONObject("Page")
+            ?.optJSONArray("media")
+            ?: return emptyList()
+        return (0 until media.length()).mapNotNull { index ->
+            val item = media.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optLong("id")
+            if (id <= 0L) return@mapNotNull null
+            val title = item.optJSONObject("title")
+                ?.let { it.optString("english").ifBlank { it.optString("romaji") } }
+                .orEmpty()
+            if (title.isBlank()) return@mapNotNull null
+            val start = item.optJSONObject("startDate")
+            val year = start?.optInt("year")?.takeIf { it > 0 }?.toString()
+            val month = start?.optInt("month") ?: 0
+            val day = start?.optInt("day") ?: 0
+            val date = if (year != null && month > 0 && day > 0) {
+                // Locale.ROOT: with the app in Arabic the default locale writes Arabic-Indic digits,
+                // and this date is compared and parsed as a date everywhere else in the app.
+                String.format(java.util.Locale.ROOT, "%04d-%02d-%02d", year.toInt(), month, day)
+            } else {
+                null
+            }
+            CatalogItem(
+                sourceId = "anilist",
+                remoteId = id,
+                kind = CatalogKind.ANIME,
+                title = title,
+                posterUrl = item.optJSONObject("coverImage")?.optString("large")?.takeIf { it.isNotBlank() },
+                year = year,
+                description = item.optString("description")
+                    .replace(TAG, "")
+                    .replace(BREAK, " ")
+                    .takeIf { it.isNotBlank() },
+                airDate = item.optJSONObject("nextAiringEpisode")?.optLong("airingAt")
+                    ?.takeIf { it > 0L }
+                    ?.let { java.time.Instant.ofEpochSecond(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString() }
+                    ?: date,
+                score = item.optInt("averageScore").takeIf { it > 0 }?.div(10.0),
+                upcoming = upcoming,
+            )
+        }
+    }
+
+    private val TAG = Regex("<[^>]*>")
+    private val BREAK = Regex("\\s+")
+
+    private suspend fun getJson(url: String): JSONObject? = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Aniyomi")
+            .build()
+        val call = Injekt.get<NetworkHelper>().client.newCall(request)
+        call.timeout().timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        call.execute().use { response ->
+            if (!response.isSuccessful) throw IOException("$url answered ${response.code}")
+            JSONObject(response.body.string())
+        }
+    }
+
+    private val ANILIST_AIRING = """
+        query (${'$'}page: Int, ${'$'}perPage: Int) {
+          Page(page: ${'$'}page, perPage: ${'$'}perPage) {
+            media(type: ANIME, sort: TRENDING_DESC, isAdult: false) {
+              id
+              title { romaji english }
+              coverImage { large }
+              description
+              startDate { year month day }
+              averageScore
+              nextAiringEpisode { airingAt }
+            }
+          }
+        }
+    """.trimIndent()
+
+    private val ANILIST_UPCOMING = """
+        query (${'$'}page: Int, ${'$'}perPage: Int) {
+          Page(page: ${'$'}page, perPage: ${'$'}perPage) {
+            media(type: ANIME, status: NOT_YET_RELEASED, sort: POPULARITY_DESC, isAdult: false) {
+              id
+              title { romaji english }
+              coverImage { large }
+              description
+              startDate { year month day }
+              averageScore
+            }
+          }
+        }
+    """.trimIndent()
+}

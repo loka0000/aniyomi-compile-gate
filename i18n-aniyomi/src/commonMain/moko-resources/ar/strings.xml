@@ -1050,4 +1050,22 @@
     <string name="season_tracker_not_linked">الموسم ده مش مربوط بتراكر</string>
     <string name="episode_summary_more">المزيد</string>
     <string name="episode_summary_less">أقل</string>
+    <string name="latest_series_title">آخر المسلسلات</string>
+    <string name="latest_section_arabic">مسلسلات وأفلام عربي</string>
+    <string name="latest_section_korean">مسلسلات وأفلام كوري</string>
+    <string name="latest_section_asian">مسلسلات وأفلام آسيوي</string>
+    <string name="latest_section_anime">أنمي (أفلام ومسلسلات)</string>
+    <string name="latest_section_indian">أفلام هندي</string>
+    <string name="latest_section_plays">مسرحيات مصرية</string>
+    <string name="latest_section_egyptian_programs">برامج مصرية</string>
+    <string name="latest_section_arabic_programs">برامج عربية</string>
+    <string name="latest_section_soon_films">قريبًا: أفلام</string>
+    <string name="latest_section_soon_series">قريبًا: مسلسلات</string>
+    <string name="latest_section_soon_anime">قريبًا: أنمي</string>
+    <string name="latest_section_failed">القسم ده ما اتقريش دلوقتي</string>
+    <string name="latest_section_empty">مفيش حاجة هنا لسه</string>
+    <string name="latest_reorder">رتّب الأقسام</string>
+    <string name="latest_move_up">قدّم</string>
+    <string name="latest_move_down">أخّر</string>
+    <string name="latest_refresh">تحديث</string>
 </resources>
