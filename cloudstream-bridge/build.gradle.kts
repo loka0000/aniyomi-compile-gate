@@ -22,7 +22,7 @@ dependencies {
 
     // CloudStream's own library, the artifact its extensions are compiled against. Aniyomi's
     // repositories already include JitPack, so this is the published Android build of it.
-    implementation("com.github.recloudstream.cloudstream:library-android:4.9.1")
+    implementation("com.github.recloudstream.cloudstream:library-android:4.8.0")
 
     // The library's POM lists its own dependencies as runtime, so they reach the app but not this
     // module's compile classpath, and its public API names their types. These are the ones its
