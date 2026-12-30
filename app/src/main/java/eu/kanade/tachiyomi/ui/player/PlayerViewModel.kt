@@ -3393,7 +3393,13 @@ class PlayerViewModel @JvmOverloads constructor(
         }
         val selected = _selectedSubtitles.value.first
         val track = subtitleTracks.value.firstOrNull { it.id == selected }
-        val source = addedTracks.firstOrNull { !it.isAudio && it.label == track?.name }
+        // Nothing selected is not the same thing as a track inside the video file: the first has
+        // nothing to translate yet, and the line about a track in the file explains the wrong thing.
+        if (track == null) {
+            _translationState.value = TranslationState.Idle
+            return
+        }
+        val source = addedTracks.firstOrNull { !it.isAudio && it.label == track.name }
         val videoUrl = currentVideo.value?.videoUrl
         if (source == null || videoUrl == null) {
             _translationState.value = TranslationState.Embedded
@@ -3401,12 +3407,14 @@ class PlayerViewModel @JvmOverloads constructor(
         }
         val token = itemLoadToken
         translationJob = viewModelScope.launchIO {
-            _translationState.value = TranslationState.Downloading
             val file = translationSource(source)
             if (file == null) {
                 _translationState.value = TranslationState.Failed(SubtitleTranslation.Reason.Failed)
                 return@launchIO
             }
+            // Said only once the subtitle file itself is in hand: it used to name the model download
+            // while the track behind a URL was still being fetched.
+            _translationState.value = TranslationState.Downloading
             val translated = SubtitleTranslation.file(
                 preferences = Injekt.get<SubtitlePreferences>(),
                 videoUrl = videoUrl,
@@ -3429,13 +3437,21 @@ class PlayerViewModel @JvmOverloads constructor(
             }
             // The episode it was made for, not the one playing now: a translation outlives the load it
             // started under, and attaching it here put one episode's Arabic on the next.
-            if (token != itemLoadToken) return@launchIO
+            if (token != itemLoadToken) {
+                // The load moved on and this run is discarded. The state goes with it: leaving it as
+                // it was kept the sheet saying «translating» for good after a quality or server switch.
+                _translationState.value = TranslationState.Idle
+                return@launchIO
+            }
             // The job can be cancelled between the last cue and this line; ensureActive makes that
             // cancellation land here rather than after the file is attached.
             ensureActive()
-            // Marked only once the track is really there: a failed run leaves the action in place.
+            // The label names the track it came from, so a second translation in the same episode is
+            // its own track instead of deduping onto the first and never playing.
+            addSubtitleFile(translated, SubtitleSources.machineLabel(source.label), SubtitleSources.MACHINE)
+            // Marked only once the track is really there: a failed run leaves the action in place, and
+            // a label written before the attach would hide the row with no track behind it.
             _translatedFromLabel.value = source.label
-            addSubtitleFile(translated, SubtitleSources.MACHINE, SubtitleSources.MACHINE)
             _translationState.value = TranslationState.Idle
         }
     }

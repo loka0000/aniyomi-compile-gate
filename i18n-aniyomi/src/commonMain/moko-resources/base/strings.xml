@@ -1080,6 +1080,7 @@
     <string name="subtitle_translate_downloading">Downloading the translation model…</string>
     <string name="subtitle_translate_embedded">Translation works on subtitle files, not on tracks inside the video file</string>
     <string name="subtitle_translate_failed">The translation could not be made. The track you had is still playing.</string>
+    <string name="subtitle_translate_already_arabic">This track is already in Arabic, so there is nothing to translate</string>
     <string name="subtitle_translate_unsupported">This track is in a language the translator has no model for</string>
     <string name="subtitle_translate_download_failed">The translation model could not be downloaded</string>
     <string name="subtitle_source_extension">The extension</string>

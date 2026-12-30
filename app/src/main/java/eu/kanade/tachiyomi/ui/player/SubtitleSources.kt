@@ -25,6 +25,15 @@ object SubtitleSources {
     /** A track translated on the phone itself, so he can tell it from a fetched or a sidecar one. */
     val MACHINE: String get() = label(AYMR.strings.subtitle_source_machine)
 
+    /**
+     * The name of a translated track, carrying the track it was made from.
+     *
+     * One fixed name for every translation in an episode made the second one dedupe onto the first:
+     * its file was written and never handed to the player, while the sheet hid the action as though
+     * the second track had been translated.
+     */
+    fun machineLabel(sourceLabel: String): String = MACHINE + " · " + sourceLabel
+
     private fun label(resource: dev.icerock.moko.resources.StringResource): String =
         Injekt.get<Application>().stringResource(resource)
 

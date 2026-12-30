@@ -112,11 +112,13 @@ fun SubtitlesSheet(
             // The translation, under the list and not hidden behind a menu: it is the reason this
             // sheet is open for anyone who needs Arabic. The line under it is the state, because a
             // model download on a slow connection must not look like a button that did nothing.
-            // Hidden only for the track that was already translated. With nothing selected there is
-            // nothing to hide: the action then says why it cannot run, instead of vanishing.
+            // Hidden for the track that was already translated, for a translated track itself (it is
+            // not a source: offering it translated Arabic into Arabic and then blamed the track), and
+            // with nothing selected, where there is nothing to translate.
             val selectedName = tracks.firstOrNull { it.id == selectedTracks.firstOrNull() }?.name
             val alreadyTranslated = translatedFromLabel != null && selectedName == translatedFromLabel
-            if (translationState != null && !alreadyTranslated) {
+            val selectedIsMachine = SubtitleSources.of(selectedName) == SubtitleSources.MACHINE
+            if (translationState != null && selectedName != null && !alreadyTranslated && !selectedIsMachine) {
                 AddTrackRow(
                     title = stringResource(AYMR.strings.subtitle_translate_action),
                     onClick = onTranslate,
@@ -229,6 +231,8 @@ private fun translationNote(state: PlayerViewModel.TranslationState): String? = 
             stringResource(AYMR.strings.subtitle_translate_unsupported)
         SubtitleTranslation.Reason.DownloadFailed ->
             stringResource(AYMR.strings.subtitle_translate_download_failed)
+        SubtitleTranslation.Reason.AlreadyArabic ->
+            stringResource(AYMR.strings.subtitle_translate_already_arabic)
         SubtitleTranslation.Reason.Failed ->
             stringResource(AYMR.strings.subtitle_translate_failed)
     }

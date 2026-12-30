@@ -1041,6 +1041,7 @@
     <string name="subtitle_translate_downloading">بيتنزّل موديل الترجمة…</string>
     <string name="subtitle_translate_embedded">الترجمة بتشتغل على ملفات الترجمة، مش على تراك جوه ملف الفيديو</string>
     <string name="subtitle_translate_failed">الترجمة ما اتعملتش. التراك اللي كان شغال لسه شغال.</string>
+    <string name="subtitle_translate_already_arabic">التراك ده عربي أصلاً، مفيش حاجة تترجم</string>
     <string name="subtitle_translate_unsupported">التراك ده بلغة مفيش ليها موديل ترجمة</string>
     <string name="subtitle_translate_download_failed">موديل الترجمة ما اتنزّلش</string>
     <string name="subtitle_source_extension">الإضافة</string>

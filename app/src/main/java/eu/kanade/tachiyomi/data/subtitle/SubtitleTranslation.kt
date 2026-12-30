@@ -54,6 +54,9 @@ object SubtitleTranslation {
         /** The Arabic model could not be downloaded. */
         DownloadFailed,
 
+        /** The track is already in Arabic, so there was nothing to translate. */
+        AlreadyArabic,
+
         /** Anything else: the file could not be read, or the model answered nothing. */
         Failed,
     }
@@ -186,13 +189,23 @@ object SubtitleTranslation {
         // What language the track is in decides whether there is anything to do at all: an Arabic
         // track translated into Arabic is worse than no translation, and it would be cached as one.
         val language = identify(cues.joinToString(" ") { it.text })
-        if (isArabic(language)) return@withContext null
+        if (isArabic(language)) {
+            // Its own answer rather than a failure: the track needed nothing, and the sheet says that
+            // instead of «the translation could not be made» about a track that is already Arabic.
+            onState(ModelState.Failed(Reason.AlreadyArabic))
+            return@withContext null
+        }
         val translated = translate(cues, language, onState, onProgress) ?: return@withContext null
         // Written beside the target and moved onto it, so a run that is stopped part-way - the player
         // closed, the app killed - never leaves half a file that a later open reads as a finished
         // translation. The move is what makes the file appear, and it appears whole or not at all.
         val partial = File(target.absolutePath + ".part")
-        partial.writeText(translated)
+        // A phone with no free space answers null here, the way every other failure in this file does:
+        // an IOException thrown out of this coroutine reaches no handler and closes the app.
+        if (runCatching { partial.writeText(translated) }.isFailure) {
+            runCatching { partial.delete() }
+            return@withContext null
+        }
         if (!partial.renameTo(target)) {
             partial.delete()
             return@withContext null
