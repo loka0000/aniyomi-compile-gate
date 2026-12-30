@@ -139,7 +139,9 @@ private fun EpisodeListItem(
 ) {
     var isBookmarked by remember { mutableStateOf(episode.bookmark) }
     var isFillermarked by remember { mutableStateOf(episode.fillermark) }
-    var textHeight by remember { mutableStateOf(0) }
+    // Sized from the text style, not from the title's measured height: a title that wraps to a second
+    // line used to grow the two icons beside it with it.
+    val iconMaxHeight = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.fontSize.toDp() }
 
     val defaultColor = MaterialTheme.colorScheme.onSurface
     val bookmarkAlpha = if (isBookmarked) 1f else DISABLED_ALPHA
@@ -181,7 +183,7 @@ private fun EpisodeListItem(
                 contentDescription = null,
                 tint = bookmarkColor,
                 modifier = Modifier
-                    .sizeIn(maxHeight = with(LocalDensity.current) { textHeight.toDp() - 2.dp })
+                    .sizeIn(maxHeight = iconMaxHeight)
                     .alpha(bookmarkAlpha),
             )
         }
@@ -192,7 +194,7 @@ private fun EpisodeListItem(
                 contentDescription = null,
                 tint = fillermarkColor,
                 modifier = Modifier
-                    .sizeIn(maxHeight = with(LocalDensity.current) { textHeight.toDp() - 2.dp })
+                    .sizeIn(maxHeight = iconMaxHeight)
                     .alpha(fillermarkAlpha),
             )
         }
@@ -205,7 +207,6 @@ private fun EpisodeListItem(
                 style = MaterialTheme.typography.bodyMedium,
                 color = episodeColor,
                 modifier = Modifier.alpha(textAlpha),
-                onTextLayout = { textHeight = it.size.height },
                 fontWeight = textWeight,
                 fontStyle = textStyle,
             )

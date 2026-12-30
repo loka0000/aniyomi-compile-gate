@@ -143,6 +143,9 @@ fun ThumbnailPreview(
                                         color = Color.White,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
+                                        // The label sits in a box on the preview frame, so it stays one
+                                        // line: a name that wrapped would grow out of the picture.
+                                        maxLines = 1,
                                     )
                                 }
                             }

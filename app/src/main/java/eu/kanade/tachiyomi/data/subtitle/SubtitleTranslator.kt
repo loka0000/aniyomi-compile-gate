@@ -162,7 +162,10 @@ object SubtitleTranslator {
         val seconds = parts[2].toDoubleOrNull() ?: return null
         val whole = seconds.toInt()
         val millis = ((seconds - whole) * 1000).toInt().coerceIn(0, 999)
-        return "%02d:%02d:%02d,%03d".format(hours, minutes, whole, millis)
+        // Locale.ROOT, not the phone's locale: with the app in Arabic the default locale writes
+        // Arabic-Indic digits here, and no subtitle parser reads a timing line written that way - every
+        // cue of a translated ASS track died on it.
+        return String.format(java.util.Locale.ROOT, "%02d:%02d:%02d,%03d", hours, minutes, whole, millis)
     }
 
     private fun isTiming(line: String, comma: Boolean): Boolean {

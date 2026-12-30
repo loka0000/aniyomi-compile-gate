@@ -191,7 +191,6 @@ fun AnimeEpisodeListItem(
 
                             EpisodeSummary(
                                 seen = seen,
-                                isAnyEpisodeSelected = isAnyEpisodeSelected,
                                 summary = summary,
                                 isFallback = summaryIsFallback,
                             )
@@ -419,37 +418,53 @@ private fun EpisodeThumbnail(
     }
 }
 
+/** How many lines a folded summary shows; the control under it opens the rest. */
+private const val FOLDED_SUMMARY_LINES = 3
+
 @Composable
 private fun EpisodeSummary(
     seen: Boolean,
-    isAnyEpisodeSelected: Boolean,
     summary: String?,
     isFallback: Boolean = false,
 ) {
     var expandSummary by remember { mutableStateOf(false) }
+    // Read from the layout rather than guessed from the text's length: the control below appears
+    // exactly when the folded summary has something left behind it.
+    var summaryOverflows by remember { mutableStateOf(false) }
     if (summary != null) {
-        Text(
-            text = summary,
-            style = MaterialTheme.typography.labelMedium,
-            // A stand-in line - the episode's own name when the source sent no summary - keeps its
-            // one line. A real summary keeps three lines of height and opens on a tap; nothing is
-            // ever cut off with dots, so the text shows in full and the tap only adds room.
-            minLines = if (isFallback) 1 else 3,
-            fontWeight = FontWeight.Normal,
-            fontSize = 10.sp,
-            lineHeight = 11.sp,
-            color = LocalContentColor.current.copy(
-                alpha = if (seen) DISABLED_ALPHA else SECONDARY_ALPHA,
-            ),
-            modifier = Modifier.padding(bottom = 4.dp, start = 4.dp, end = 4.dp)
-                .then(
-                    if (isFallback || isAnyEpisodeSelected) {
-                        Modifier
-                    } else {
-                        Modifier.clickable { expandSummary = !expandSummary }
-                    },
+        Column(
+            modifier = Modifier.padding(bottom = 4.dp, start = 4.dp, end = 4.dp),
+        ) {
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.labelMedium,
+                // A stand-in line - the episode's own name when the source sent no summary - keeps its
+                // one line and never folds. A real summary keeps three lines while folded and shows
+                // everything once opened. Nothing ends in dots: the control under it is what says
+                // there is more, and it is the only thing that opens it.
+                minLines = if (isFallback) 1 else 3,
+                maxLines = if (isFallback || expandSummary) Int.MAX_VALUE else FOLDED_SUMMARY_LINES,
+                onTextLayout = { layout -> summaryOverflows = layout.hasVisualOverflow },
+                fontWeight = FontWeight.Normal,
+                fontSize = 10.sp,
+                lineHeight = 11.sp,
+                color = LocalContentColor.current.copy(
+                    alpha = if (seen) DISABLED_ALPHA else SECONDARY_ALPHA,
                 ),
-        )
+            )
+            if (!isFallback && (summaryOverflows || expandSummary)) {
+                Text(
+                    text = stringResource(
+                        if (expandSummary) AYMR.strings.episode_summary_less else AYMR.strings.episode_summary_more,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clickable { expandSummary = !expandSummary }
+                        .padding(top = 2.dp, start = 2.dp, end = 2.dp),
+                )
+            }
+        }
     }
 }
 

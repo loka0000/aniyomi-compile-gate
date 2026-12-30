@@ -1048,4 +1048,6 @@
     <string name="subtitle_source_opensubtitles">OpenSubtitles · العربية</string>
     <string name="subtitle_source_sidecar_arabic">الحلقة المحمّلة · العربية</string>
     <string name="season_tracker_not_linked">الموسم ده مش مربوط بتراكر</string>
+    <string name="episode_summary_more">المزيد</string>
+    <string name="episode_summary_less">أقل</string>
 </resources>

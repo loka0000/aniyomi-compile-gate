@@ -22,8 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -196,7 +194,11 @@ private fun AnimeUpdatesUiItem(
             )
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                var textHeight by remember { mutableIntStateOf(0) }
+                // Sized from the text style, not from the title's measured height: a title that wraps
+                // to a second line used to grow the icons beside it with it.
+                val iconMaxHeight = with(LocalDensity.current) {
+                    MaterialTheme.typography.bodySmall.fontSize.toDp()
+                }
                 if (!update.seen) {
                     Icon(
                         imageVector = Icons.Filled.Circle,
@@ -211,10 +213,7 @@ private fun AnimeUpdatesUiItem(
                     Icon(
                         imageVector = Icons.Filled.Bookmark,
                         contentDescription = stringResource(MR.strings.action_filter_bookmarked),
-                        modifier = Modifier
-                            .sizeIn(
-                                maxHeight = with(LocalDensity.current) { textHeight.toDp() - 2.dp },
-                            ),
+                        modifier = Modifier.sizeIn(maxHeight = iconMaxHeight),
                         tint = MaterialTheme.colorScheme.primary,
                     )
                     Spacer(modifier = Modifier.width(2.dp))
@@ -223,10 +222,7 @@ private fun AnimeUpdatesUiItem(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Label,
                         contentDescription = stringResource(AYMR.strings.action_filter_fillermarked),
-                        modifier = Modifier
-                            .sizeIn(
-                                maxHeight = with(LocalDensity.current) { textHeight.toDp() - 2.dp },
-                            ),
+                        modifier = Modifier.sizeIn(maxHeight = iconMaxHeight),
                         tint = MaterialTheme.colorScheme.tertiary,
                     )
                     Spacer(modifier = Modifier.width(2.dp))
@@ -235,7 +231,6 @@ private fun AnimeUpdatesUiItem(
                     text = update.episodeName,
                     style = MaterialTheme.typography.bodySmall,
                     color = LocalContentColor.current.copy(alpha = textAlpha),
-                    onTextLayout = { textHeight = it.size.height },
                     modifier = Modifier
                         .weight(weight = 1f, fill = false),
                 )
