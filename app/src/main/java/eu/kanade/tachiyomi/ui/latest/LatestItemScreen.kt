@@ -9,11 +9,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import cafe.adriel.voyager.core.model.rememberScreenModel
-import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.latest.ExtensionChooser
 import eu.kanade.presentation.latest.LatestItemContent
+import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.catalog.CatalogItem
 import eu.kanade.tachiyomi.data.catalog.CatalogPlayback
 import eu.kanade.tachiyomi.ui.browse.anime.source.globalsearch.GlobalAnimeSearchScreen
