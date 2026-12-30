@@ -156,6 +156,15 @@ fun LatestItemContent(
                 }
 
                 item(key = "episodes-label") { SectionLabel(stringResource(AYMR.strings.latest_item_episodes)) }
+                detail.seasonsShown?.let { seasons ->
+                    item(key = "episodes-partial") {
+                        Text(
+                            text = stringResource(AYMR.strings.latest_item_episodes_partial, seasons),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 if (detail.episodes.isEmpty()) {
                     item(key = "no-episodes") {
                         Text(

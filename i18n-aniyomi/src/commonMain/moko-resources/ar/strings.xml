@@ -275,8 +275,8 @@
     <string name="pref_start_screen">شاشة البدء</string>
     <string name="pref_library_manga_columns">عناصر المانغا لكل صف</string>
     <string name="pref_library_anime_columns">عناصر الأنمي لكل صف</string>
-    <string name="pref_bottom_nav_no_history">انقل \"السجل\" إلى علامة التبويب \"المزيد\"</string>
     <string name="pref_bottom_nav_no_updates">انقل \"التحديثات\" إلى علامة التبويب \"المزيد\"</string>
+    <string name="pref_bottom_nav_no_latest">انقل «آخر المسلسلات» لعلامة التبويب «المزيد»</string>
     <string name="pref_bottom_nav_no_manga">انقل \"المانغا\" إلى علامة التبويب \"المزيد\"</string>
     <string name="pref_bottom_nav_no_browse">انتقل إلى علامة التبويب \"المزيد\"</string>
     <string name="action_filter_unseen">غير مشاهد</string>
@@ -1083,4 +1083,7 @@
     <string name="latest_play_no_extension">مفيش إضافة عندها العمل ده</string>
     <string name="latest_play_no_episode">مفيش إضافة عندها الحلقة دي</string>
     <string name="latest_play_no_video">الإضافات اللي عندها العمل ده مارجّعتش سيرفر شغال</string>
+    <string name="latest_play_no_server">الإضافات عندها الحلقة دي بس مافيش سيرفر رد</string>
+    <string name="latest_play_took_too_long">خد وقت أطول من اللازم، جرّب تاني</string>
+    <string name="latest_item_episodes_partial">الحلقات معروضة لأول %1$d مواسم</string>
 </resources>

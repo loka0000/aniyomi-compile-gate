@@ -36,7 +36,7 @@ import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 
 /** Tapping the tab again asks the page for a fresh read, the way the other tabs do. */
-private val refreshEvent = Channel<Unit>()
+private val refreshEvent = Channel<Unit>(Channel.CONFLATED)
 
 data object LatestSeriesTab : Tab {
 

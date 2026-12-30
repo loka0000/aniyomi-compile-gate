@@ -12,6 +12,7 @@ import uy.kohesive.injekt.api.get
 import java.io.IOException
 import java.net.URLEncoder
 import java.time.LocalDate
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
@@ -55,13 +56,16 @@ object CatalogFeeds {
      * which one he is looking at.
      */
     suspend fun row(section: CatalogSection, tmdbKey: String, fresh: Boolean = false): CatalogRow {
+        // The key is part of the cache key: a row read before he entered his TMDB key used to sit
+        // there for half an hour and keep answering nothing.
+        val cacheKey = section.key + "|" + tmdbKey.trim()
         synchronized(cache) {
-            val kept = cache[section.key]
+            val kept = cache[cacheKey]
             if (!fresh && kept != null && System.currentTimeMillis() - kept.at < KEEP_MS) return kept.row
         }
         val row = runCatching { read(section, tmdbKey.trim()) }
             .getOrElse { CatalogRow(section, emptyList(), failed = true) }
-        synchronized(cache) { cache[section.key] = Cached(System.currentTimeMillis(), row) }
+        synchronized(cache) { cache[cacheKey] = Cached(System.currentTimeMillis(), row) }
         return row
     }
 
@@ -69,87 +73,119 @@ object CatalogFeeds {
         synchronized(cache) { cache.clear() }
     }
 
+    /** How many of one row's reads failed, so a half-answered row is still a row. */
+    private class Reads {
+        var failures = 0
+    }
+
     private suspend fun read(section: CatalogSection, key: String): CatalogRow {
+        val reads = Reads()
         val items = when (section) {
             CatalogSection.ARABIC ->
-                tmdb(key, "/discover/movie", "with_original_language=ar&sort_by=primary_release_date.desc", CatalogKind.FILM) +
-                    tmdb(key, "/discover/tv", "with_original_language=ar&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                quiet(reads) {
+                    tmdb(key, "/discover/movie", "with_original_language=ar&sort_by=primary_release_date.desc", CatalogKind.FILM)
+                } +
+                    quiet(reads) {
+                        tmdb(key, "/discover/tv", "with_original_language=ar&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                    }
 
             // Simkl's Korean drama catalogue is 500 titles deep and carries an overview and a
             // trailer for each; TMDB answers what is newest, which is what this page is about.
             CatalogSection.KOREAN ->
-                tmdb(key, "/discover/tv", "with_original_language=ko&sort_by=first_air_date.desc", CatalogKind.SERIES) +
-                    tmdb(key, "/discover/movie", "with_original_language=ko&sort_by=primary_release_date.desc", CatalogKind.FILM) +
-                    quiet { CatalogSimkl.genre("tv", "korean-drama") }
+                quiet(reads) {
+                    tmdb(key, "/discover/tv", "with_original_language=ko&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                } +
+                    quiet(reads) {
+                        tmdb(key, "/discover/movie", "with_original_language=ko&sort_by=primary_release_date.desc", CatalogKind.FILM)
+                    } +
+                    quiet(reads) { CatalogSimkl.genre("tv", "korean-drama") }
 
             CatalogSection.ASIAN ->
-                tmdb(key, "/discover/tv", "with_original_language=zh&sort_by=first_air_date.desc", CatalogKind.SERIES) +
-                    tmdb(key, "/discover/tv", "with_original_language=th&sort_by=first_air_date.desc", CatalogKind.SERIES) +
-                    tmdb(key, "/discover/movie", "with_original_language=zh&sort_by=primary_release_date.desc", CatalogKind.FILM)
+                quiet(reads) {
+                    tmdb(key, "/discover/tv", "with_original_language=zh&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                } +
+                    quiet(reads) {
+                        tmdb(key, "/discover/tv", "with_original_language=th&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                    } +
+                    quiet(reads) {
+                        tmdb(key, "/discover/movie", "with_original_language=zh&sort_by=primary_release_date.desc", CatalogKind.FILM)
+                    }
 
             CatalogSection.INDIAN ->
-                tmdb(key, "/discover/movie", "with_original_language=hi&sort_by=primary_release_date.desc", CatalogKind.FILM) +
-                    tmdb(key, "/discover/tv", "with_original_language=hi&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                quiet(reads) {
+                    tmdb(key, "/discover/movie", "with_original_language=hi&sort_by=primary_release_date.desc", CatalogKind.FILM)
+                } +
+                    quiet(reads) {
+                        tmdb(key, "/discover/tv", "with_original_language=hi&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                    }
 
             // A recorded play is a television film to TMDB, which is the nearest thing a tracker has:
             // there is no «play» genre anywhere. The extensions are where plays really live, so the
             // row is both, and a play an extension has opens as the entry it is.
             CatalogSection.PLAYS ->
-                tmdb(key, "/discover/tv", "with_original_language=ar&with_genres=10770&sort_by=first_air_date.desc", CatalogKind.SERIES) +
-                    quiet { CatalogExtensionSearch.plays() }
+                quiet(reads) {
+                    tmdb(key, "/discover/tv", "with_original_language=ar&with_genres=10770&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                } +
+                    quiet(reads) { CatalogExtensionSearch.plays() }
 
             // Programmes are the television genres: talk, news and reality.
             CatalogSection.EGYPTIAN_PROGRAMS ->
-                tmdb(key, "/discover/tv", "with_origin_country=EG&with_genres=10767%7C10763%7C10764&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                quiet(reads) {
+                    tmdb(key, "/discover/tv", "with_origin_country=EG&with_genres=10767%7C10763%7C10764&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                }
 
             CatalogSection.ARABIC_PROGRAMS ->
-                tmdb(key, "/discover/tv", "with_original_language=ar&with_genres=10767%7C10763%7C10764&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                quiet(reads) {
+                    tmdb(key, "/discover/tv", "with_original_language=ar&with_genres=10767%7C10763%7C10764&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                }
 
             // Both lists are "what is popular now", so they are woven rather than stacked: a row
             // that put one source's twenty above the other's would never show the second at all.
             CatalogSection.ANIME -> interleave(
                 listOf(
-                    anilist(ANILIST_AIRING, upcoming = false),
-                    quiet { CatalogSimkl.trending("anime") },
+                    quiet(reads) { anilist(ANILIST_AIRING, upcoming = false) },
+                    quiet(reads) { CatalogSimkl.trending("anime") },
                 ),
             )
 
             CatalogSection.SOON_FILMS -> interleave(
                 listOf(
-                    tmdb(key, "/movie/upcoming", "", CatalogKind.FILM, upcoming = true),
-                    quiet { CatalogSimkl.movieReleases() },
+                    quiet(reads) { tmdb(key, "/movie/upcoming", "", CatalogKind.FILM, upcoming = true) },
+                    quiet(reads) { CatalogSimkl.movieReleases() },
                 ),
             )
 
             CatalogSection.SOON_SERIES -> interleave(
                 listOf(
-                    tmdb(
-                        key,
-                        "/discover/tv",
-                        "sort_by=popularity.desc&first_air_date.gte=" + LocalDate.now().toString(),
-                        CatalogKind.SERIES,
-                        upcoming = true,
-                    ),
-                    quiet { CatalogSimkl.premieresSoon("tv") },
+                    quiet(reads) {
+                        tmdb(
+                            key,
+                            "/discover/tv",
+                            "sort_by=popularity.desc&first_air_date.gte=" + LocalDate.now().toString(),
+                            CatalogKind.SERIES,
+                            upcoming = true,
+                        )
+                    },
+                    quiet(reads) { CatalogSimkl.premieresSoon("tv") },
                 ),
             )
 
             CatalogSection.SOON_ANIME -> interleave(
                 listOf(
-                    anilist(ANILIST_UPCOMING, upcoming = true),
-                    quiet { CatalogSimkl.premieresSoon("anime") },
+                    quiet(reads) { anilist(ANILIST_UPCOMING, upcoming = true) },
+                    quiet(reads) { CatalogSimkl.premieresSoon("anime") },
                 ),
             )
         }
-        return CatalogRow(
-            section,
-            items
-                .distinctBy { it.key }
-                // TMDB and Simkl both carry the same title; the row shows it once, from whichever
-                // source answered first, which is the one that owns the row's kind.
-                .distinctBy { it.title.trim().lowercase() }
-                .take(MAX_ROW),
-        )
+
+        val distinct = items
+            .distinctBy { it.key }
+            // TMDB and Simkl both carry the same title; the row shows it once, from whichever
+            // source answered first, which is the one that owns the row's kind.
+            .distinctBy { it.title.trim().lowercase() }
+            .take(MAX_ROW)
+        // A row is only broken when nothing at all came back: one source failing is not the row.
+        return CatalogRow(section, distinct, failed = distinct.isEmpty() && reads.failures > 0)
     }
 
     /**
@@ -168,11 +204,15 @@ object CatalogFeeds {
     }
 
     /**
-     * One source failing is not the row failing: the row keeps what the other sources answered and
-     * says nothing about the one that did not, because a partial row is still a row he can use.
+     * One source failing is not the row failing: the row keeps what the other sources answered, and
+     * the failure is only counted so a row that ends up empty can say it was broken rather than
+     * merely empty.
      */
-    private suspend fun quiet(block: suspend () -> List<CatalogItem>): List<CatalogItem> =
-        runCatching { block() }.getOrElse { emptyList() }
+    private suspend fun quiet(reads: Reads, block: suspend () -> List<CatalogItem>): List<CatalogItem> =
+        runCatching { block() }.getOrElse {
+            reads.failures++
+            emptyList()
+        }
 
     // ---- TMDB ----
 
@@ -187,7 +227,8 @@ object CatalogFeeds {
         val url = buildString {
             append(TMDB).append(path)
             append("?api_key=").append(URLEncoder.encode(key, "UTF-8"))
-            append("&language=en&page=1")
+            append("&language=").append(appLanguage())
+            append("&page=1")
             if (query.isNotEmpty()) append("&").append(query)
         }
         val json = getJson(url) ?: return emptyList()
@@ -196,7 +237,10 @@ object CatalogFeeds {
             val item = results.optJSONObject(index) ?: return@mapNotNull null
             val id = item.optInt("id").toLong()
             if (id <= 0L) return@mapNotNull null
-            val title = item.optString("title").ifBlank { item.optString("name") }
+            val title = item.optString("title")
+                .ifBlank { item.optString("name") }
+                .ifBlank { item.optString("original_title") }
+                .ifBlank { item.optString("original_name") }
             if (title.isBlank()) return@mapNotNull null
             CatalogItem(
                 sourceId = "tmdb",
@@ -281,6 +325,13 @@ object CatalogFeeds {
             )
         }
     }
+
+    /**
+     * The language TMDB is asked in: the app's own, so an Arabic app gets Arabic titles and
+     * descriptions where TMDB has them. A field TMDB has no translation for comes back empty, and
+     * the detail page asks again in English for that one title.
+     */
+    private fun appLanguage(): String = Locale.getDefault().language.ifBlank { "en" }
 
     private val TAG = Regex("<[^>]*>")
     private val BREAK = Regex("\\s+")

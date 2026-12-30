@@ -63,7 +63,9 @@ class LatestItemScreen(
                             CatalogPlayback.Result.Started -> Unit
                             CatalogPlayback.Result.NoExtension -> context.toast(AYMR.strings.latest_play_no_extension)
                             CatalogPlayback.Result.NoEpisode -> context.toast(AYMR.strings.latest_play_no_episode)
+                            CatalogPlayback.Result.NoServer -> context.toast(AYMR.strings.latest_play_no_server)
                             CatalogPlayback.Result.NoVideo -> context.toast(AYMR.strings.latest_play_no_video)
+                            CatalogPlayback.Result.TookTooLong -> context.toast(AYMR.strings.latest_play_took_too_long)
                         }
                     }
                 }

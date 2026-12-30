@@ -26,6 +26,13 @@ data class CatalogDetail(
     val runtimeMinutes: Int?,
     val trailerUrl: String?,
     val episodes: List<CatalogEpisode>,
+    /**
+     * How many seasons the episode list covers, when the tracker had more than the page reads.
+     *
+     * The page asks TMDB for at most five seasons so it opens in a moment; when a series has more,
+     * the page says how far the list goes instead of quietly stopping.
+     */
+    val seasonsShown: Int? = null,
     /** True when the tracker could not be asked; the page then shows only what the row knew. */
     val failed: Boolean = false,
 )

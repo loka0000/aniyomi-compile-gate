@@ -10,6 +10,9 @@ import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import tachiyomi.domain.entries.anime.interactor.NetworkToLocalAnime
@@ -26,15 +29,21 @@ import kotlin.math.abs
  *
  * A catalogue entry is a tracker record, so it has no servers of its own. This is the shape
  * CloudStream plays with, brought over: the search fans out across every extension he has (the way
- * CloudStream's search page does), the answers are ranked so the entry that really is this title
- * comes first, and then each one in turn is asked for the episode's servers and videos until one of
- * them hands back something playable. The first that plays wins; the rest are the fallback the
- * player would otherwise make him pick by hand.
+ * CloudStream's search page does, all at once rather than one after another), the answers are ranked
+ * so the entry that really is this title comes first, and then each one in turn is asked for the
+ * episode's servers and videos until one of them hands back something playable.
+ *
+ * The whole search runs against one deadline: a press always ends, with a play or with the reason it
+ * could not, and never sits on a spinner because one extension never answered.
  */
 object CatalogPlayback {
 
     private const val SEARCH_TIMEOUT_MS = 8_000L
     private const val DETAIL_TIMEOUT_MS = 15_000L
+
+    /** How long a press may spend looking before it says it could not find anything in time. */
+    private const val PLAY_DEADLINE_MS = 90_000L
+
     private const val MAX_CANDIDATES = 8
     private const val MAX_HOSTERS = 4
 
@@ -42,7 +51,9 @@ object CatalogPlayback {
         data object Started : Result
         data object NoExtension : Result
         data object NoEpisode : Result
+        data object NoServer : Result
         data object NoVideo : Result
+        data object TookTooLong : Result
     }
 
     private data class Candidate(
@@ -60,42 +71,84 @@ object CatalogPlayback {
         val videoIndex: Int,
     )
 
+    /** What one extension said when it was asked for the episode. */
+    private sealed interface Attempt {
+        data class Ready(val resolved: Resolved) : Attempt
+        data object NoEpisode : Attempt
+        data object NoServer : Attempt
+        data object NoVideo : Attempt
+    }
+
+    /** What the search found, or why it found nothing. */
+    private sealed interface Lookup {
+        data class Found(val candidate: Candidate, val resolved: Resolved) : Lookup
+        data class None(val reason: Result) : Lookup
+        data object TimedOut : Lookup
+    }
+
     suspend fun play(
         context: Context,
         item: CatalogItem,
         episodeNumber: Int,
         externalPlayer: Boolean,
-    ): Result = withContext(Dispatchers.IO) {
-        val candidates = candidates(item.title)
-        if (candidates.isEmpty()) return@withContext Result.NoExtension
+    ): Result {
+        // One deadline for the whole search. Starting the player is outside it, so a slow extension
+        // can cost the press its time but can never cancel the play it was about to hand over.
+        val lookup = withTimeoutOrNull(PLAY_DEADLINE_MS) { find(item.title, episodeNumber) }
+            ?: Lookup.TimedOut
 
-        var sawEpisode = false
-        for (candidate in candidates) {
-            val resolved = resolve(candidate, episodeNumber) ?: continue
-            sawEpisode = true
-            if (start(context, candidate, resolved, externalPlayer)) {
-                return@withContext Result.Started
+        return when (lookup) {
+            is Lookup.None -> lookup.reason
+            Lookup.TimedOut -> Result.TookTooLong
+            is Lookup.Found -> {
+                if (start(context, lookup.candidate, lookup.resolved, externalPlayer)) {
+                    Result.Started
+                } else {
+                    Result.NoVideo
+                }
             }
         }
+    }
 
-        if (sawEpisode) Result.NoVideo else Result.NoEpisode
+    private suspend fun find(title: String, number: Int): Lookup {
+        val candidates = candidates(title)
+        if (candidates.isEmpty()) return Lookup.None(Result.NoExtension)
+
+        // The reason reported is the most useful one any extension gave: servers but no playable
+        // video beats servers that answered nothing, which beats an extension without the episode.
+        var reason: Result = Result.NoEpisode
+        for (candidate in candidates) {
+            when (val attempt = resolve(candidate, number)) {
+                is Attempt.Ready -> return Lookup.Found(candidate, attempt.resolved)
+                Attempt.NoEpisode -> Unit
+                Attempt.NoServer -> if (reason == Result.NoEpisode) reason = Result.NoServer
+                Attempt.NoVideo -> reason = Result.NoVideo
+            }
+        }
+        return Lookup.None(reason)
     }
 
     /**
      * Every extension that has this title, the closest name first.
      *
-     * The same fan-out the search screen does, with one extra pass: an entry whose name is exactly
-     * this title outranks one that merely contains it, so a play does not land on a spin-off.
+     * All of them are asked at once, the same way the plays row asks them: one extension that never
+     * answers costs the press its own timeout, not its turn in a queue.
      */
     private suspend fun candidates(title: String): List<Candidate> = withContext(Dispatchers.IO) {
         val wanted = normalize(title)
         val sources = enabledSources()
-        val found = sources.mapNotNull { source ->
-            val page = withTimeoutOrNull(SEARCH_TIMEOUT_MS) {
-                runCatching { source.getSearchAnime(1, title, source.getFilterList()) }.getOrNull()
-            } ?: return@mapNotNull null
-            page.animes.firstOrNull { normalize(it.title) == wanted }?.let { Candidate(source, it) }
-                ?: page.animes.firstOrNull()?.let { Candidate(source, it) }
+
+        val found = coroutineScope {
+            sources.map { source ->
+                async {
+                    val page = withTimeoutOrNull(SEARCH_TIMEOUT_MS) {
+                        runCatching { source.getSearchAnime(1, title, source.getFilterList()) }.getOrNull()
+                    } ?: return@async null
+                    page.animes.firstOrNull { normalize(it.title) == wanted }
+                        ?.let { Candidate(source, it) }
+                        ?: page.animes.firstOrNull()?.let { Candidate(source, it) }
+                }
+            }.awaitAll().filterNotNull()
         }
 
         found.sortedBy { candidate ->
@@ -107,53 +160,62 @@ object CatalogPlayback {
         }.take(MAX_CANDIDATES)
     }
 
-    /** The episode's servers and videos, from the first extension that can serve them. */
-    private suspend fun resolve(candidate: Candidate, number: Int): Resolved? {
+    /** The episode's servers and videos, from this extension. */
+    private suspend fun resolve(candidate: Candidate, number: Int): Attempt {
         val detailed = withTimeoutOrNull(DETAIL_TIMEOUT_MS) {
             runCatching { candidate.source.getAnimeDetails(candidate.anime) }.getOrNull()
         } ?: candidate.anime
 
         val episodes = withTimeoutOrNull(DETAIL_TIMEOUT_MS) {
             runCatching { candidate.source.getEpisodeList(detailed) }.getOrNull()
-        } ?: return null
-        if (episodes.isEmpty()) return null
+        } ?: return Attempt.NoEpisode
+        if (episodes.isEmpty()) return Attempt.NoEpisode
 
         val target = episodes.firstOrNull { abs(it.episode_number.toDouble() - number) < 0.01 }
             ?: episodes.getOrNull(number - 1)
-            ?: return null
+            ?: return Attempt.NoEpisode
 
         val hosters = withTimeoutOrNull(DETAIL_TIMEOUT_MS) {
             runCatching { candidate.source.getHosterList(target) }.getOrNull()
         }.orEmpty()
-        if (hosters.isEmpty()) return null
+        if (hosters.isEmpty()) return Attempt.NoServer
 
+        var answeredWithVideos = false
         for (hosterIndex in hosters.indices.take(MAX_HOSTERS)) {
             val videos = withTimeoutOrNull(DETAIL_TIMEOUT_MS) {
                 runCatching { candidate.source.getVideoList(hosters[hosterIndex]) }.getOrNull()
             }.orEmpty()
+            if (videos.isNotEmpty()) answeredWithVideos = true
+
             val playable = videos.withIndex()
                 .filter { it.value.videoUrl.isNotBlank() }
                 .sortedByDescending { it.value.resolution ?: 0 }
                 .firstOrNull()
                 ?: continue
 
-            return Resolved(
-                anime = detailed,
-                episodes = episodes,
-                number = target.episode_number.toInt().takeIf { it > 0 } ?: number,
-                hosters = hosters,
-                video = playable.value,
-                hosterIndex = hosterIndex,
-                videoIndex = playable.index,
+            return Attempt.Ready(
+                Resolved(
+                    anime = detailed,
+                    episodes = episodes,
+                    number = target.episode_number.toInt().takeIf { it > 0 } ?: number,
+                    hosters = hosters,
+                    video = playable.value,
+                    hosterIndex = hosterIndex,
+                    videoIndex = playable.index,
+                ),
             )
         }
 
-        return null
+        return if (answeredWithVideos) Attempt.NoVideo else Attempt.NoServer
     }
 
     /**
-     * Puts the entry and its episodes in the database, the way opening it from the extension would,
-     * and starts the player on the episode and the video that were already found.
+     * Puts the entry in the database the way opening it from the extension would, and starts the
+     * player on the episode and the video that were already found.
+     *
+     * Episodes are added only when this entry has none at all, or only for the episodes whose url is
+     * not already there: a series he already opened keeps the episode rows it has, and a second full
+     * set of rows is never written beside the first.
      */
     private suspend fun start(
         context: Context,
@@ -169,10 +231,22 @@ object CatalogPlayback {
         }.getOrNull() ?: return false
 
         val existing = episodeRepository.getEpisodeByAnimeId(anime.id)
-        val target = existing.firstOrNull { matches(it.episodeNumber, resolved.number) }
-            ?: insertEpisodes(episodeRepository, anime.id, resolved.episodes)
+        val target = if (existing.isEmpty()) {
+            insertEpisodes(episodeRepository, anime.id, resolved.episodes)
                 .firstOrNull { matches(it.episodeNumber, resolved.number) }
-            ?: return false
+        } else {
+            existing.firstOrNull { matches(it.episodeNumber, resolved.number) }
+                ?: run {
+                    val knownUrls = existing.map { it.url }.toSet()
+                    val missing = resolved.episodes.filterNot { it.url in knownUrls }
+                    if (missing.isEmpty()) {
+                        null
+                    } else {
+                        (existing + insertEpisodes(episodeRepository, anime.id, missing))
+                            .firstOrNull { matches(it.episodeNumber, resolved.number) }
+                    }
+                }
+        } ?: return false
 
         MainActivity.startPlayerActivity(
             context = context,

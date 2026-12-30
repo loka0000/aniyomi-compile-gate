@@ -436,8 +436,8 @@
     <string name="pref_start_screen">Start Screen</string>
     <string name="pref_library_manga_columns">Manga items per row</string>
     <string name="pref_library_anime_columns">Anime items per row</string>
-    <string name="pref_bottom_nav_no_history">Move History to the More tab</string>
     <string name="pref_bottom_nav_no_updates">Move Updates to the More tab</string>
+    <string name="pref_bottom_nav_no_latest">Move «Latest series» to the More tab</string>
     <string name="pref_bottom_nav_no_manga">Move Manga to the More tab</string>
     <string name="pref_bottom_nav_no_browse">Move Browse to the More tab</string>
     <string name="action_filter_unseen">Unseen</string>
@@ -1122,4 +1122,7 @@
     <string name="latest_play_no_extension">No extension has this title</string>
     <string name="latest_play_no_episode">No extension has this episode</string>
     <string name="latest_play_no_video">The extensions that have this title returned no working server</string>
+    <string name="latest_play_no_server">The extensions have this episode but no server answered</string>
+    <string name="latest_play_took_too_long">This took too long - try again</string>
+    <string name="latest_item_episodes_partial">Episodes are shown for the first %1$d seasons</string>
 </resources>

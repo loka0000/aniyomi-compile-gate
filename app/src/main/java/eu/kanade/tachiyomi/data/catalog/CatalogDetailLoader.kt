@@ -39,6 +39,9 @@ object CatalogDetailLoader {
     private const val TIMEOUT_SECONDS = 25L
     private const val MAX_EPISODES = 300
 
+    /** How many seasons of a series the page reads: enough for the page to open in a moment. */
+    private const val TMDB_SEASON_LIMIT = 5
+
     suspend fun load(item: CatalogItem): CatalogDetail = when (item.sourceId) {
         "simkl" -> runCatching { simkl(item) }
         "tmdb" -> runCatching { tmdb(item) }
@@ -124,7 +127,17 @@ object CatalogDetailLoader {
         val key = Injekt.get<TmdbPreferences>().apiKey().get()
         if (key.isBlank()) throw IOException("no TMDB key")
         val path = if (item.kind == CatalogKind.FILM) "movie" else "tv"
-        val root = JSONObject(get("$TMDB/$path/${item.remoteId}?api_key=${encode(key)}&language=en&append_to_response=videos"))
+        val language = Locale.getDefault().language.ifBlank { "en" }
+        var root = JSONObject(
+            get("$TMDB/$path/${item.remoteId}?api_key=${encode(key)}&language=$language&append_to_response=videos"),
+        )
+        // TMDB has no Arabic text for everything: when it answers without one, the page asks again
+        // in English for this one title rather than showing a card with no description at all.
+        if (language != "en" && root.optString("overview").isBlank()) {
+            root = JSONObject(
+                get("$TMDB/$path/${item.remoteId}?api_key=${encode(key)}&language=en&append_to_response=videos"),
+            )
+        }
         val videos = root.optJSONObject("videos")?.optJSONArray("results")
         val trailer = videos?.let { list ->
             (0 until list.length())
@@ -134,7 +147,12 @@ object CatalogDetailLoader {
                 ?.takeIf { it.isNotBlank() }
         }?.let { "https://www.youtube.com/watch?v=$it" }
 
-        val episodes = if (item.kind == CatalogKind.FILM) emptyList() else tmdbEpisodes(item.remoteId, key, root.optInt("number_of_seasons"))
+        val seasons = root.optInt("number_of_seasons")
+        val episodes = if (item.kind == CatalogKind.FILM) {
+            emptyList()
+        } else {
+            tmdbEpisodes(item.remoteId, key, seasons)
+        }
 
         val runtime = if (item.kind == CatalogKind.FILM) {
             root.optInt("runtime").takeIf { it > 0 }
@@ -159,6 +177,8 @@ object CatalogDetailLoader {
             runtimeMinutes = runtime,
             trailerUrl = trailer ?: item.trailerUrl,
             episodes = episodes,
+            // The page reads at most this many seasons; when there are more it says so.
+            seasonsShown = if (item.kind != CatalogKind.FILM && seasons > TMDB_SEASON_LIMIT) TMDB_SEASON_LIMIT else null,
         )
     }
 
@@ -166,8 +186,8 @@ object CatalogDetailLoader {
         if (seasons <= 0) return emptyList()
         val out = mutableListOf<CatalogEpisode>()
         // A page with two hundred episodes is a page nobody scrolls; the seasons are capped so the
-        // screen opens in a moment instead of after twenty calls.
-        for (season in 1..minOf(seasons, 5)) {
+        // screen opens in a moment instead of after twenty calls. The page says how far it goes.
+        for (season in 1..minOf(seasons, TMDB_SEASON_LIMIT)) {
             val root = runCatching {
                 JSONObject(get("$TMDB/tv/$tvId/season/$season?api_key=${encode(key)}&language=en"))
             }.getOrNull() ?: continue
@@ -259,19 +279,29 @@ object CatalogDetailLoader {
             "&app-name=aniyomi&app-version=" + encode(BuildConfig.VERSION_NAME)
 
     private suspend fun get(url: String, withSimklToken: Boolean = false): String = withContext(Dispatchers.IO) {
+        val body = fetch(url, withSimklToken)
+        // A token the server no longer accepts must not empty the page: the catalogue answers
+        // without one, so the call is made again anonymously, the same way the rows do it.
+        if (body == null && withSimklToken) fetch(url, withToken = false) else body
+    } ?: throw IOException("the request was refused")
+
+    private fun fetch(url: String, withToken: Boolean): String? {
         val builder = Request.Builder()
             .url(url)
             .header("User-Agent", "Aniyomi v${BuildConfig.VERSION_NAME}")
-        if (withSimklToken) {
+        if (withToken) {
             runCatching { Injekt.get<TrackerManager>().simkl.restoreToken()?.accessToken }
                 .getOrNull()
                 ?.let { builder.header("Authorization", "Bearer $it") }
         }
         val call = Injekt.get<NetworkHelper>().client.newCall(builder.build())
         call.timeout().timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        call.execute().use { response ->
-            if (!response.isSuccessful) throw IOException("$url answered ${response.code}")
-            response.body.string()
+        return call.execute().use { response ->
+            when {
+                response.isSuccessful -> response.body.string()
+                response.code == 401 || response.code == 403 -> null
+                else -> throw IOException("$url answered ${response.code}")
+            }
         }
     }
 
