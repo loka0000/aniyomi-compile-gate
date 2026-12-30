@@ -1124,5 +1124,19 @@
     <string name="latest_play_no_video">The extensions that have this title returned no working server</string>
     <string name="latest_play_no_server">The extensions have this episode but no server answered</string>
     <string name="latest_play_took_too_long">This took too long - try again</string>
+    <string name="cloudstream_title">CloudStream repositories</string>
+    <string name="cloudstream_enabled">Turn the bridge on</string>
+    <string name="cloudstream_enabled_summary">CloudStream providers appear beside your extensions, as their own sources. Turning this off removes them from the app without touching anything else.</string>
+    <string name="cloudstream_repository_link">Repository link</string>
+    <string name="cloudstream_add_repository">Add repository</string>
+    <string name="cloudstream_add">Add</string>
+    <string name="cloudstream_remove">Remove</string>
+    <string name="cloudstream_install">Install</string>
+    <string name="cloudstream_installed">Installed</string>
+    <string name="cloudstream_plugin_version">Version %1$d</string>
+    <string name="cloudstream_no_repositories">No repository added yet</string>
+    <string name="cloudstream_reading_plugins">Reading the repository...</string>
+    <string name="cloudstream_repository_failed">This repository could not be read</string>
+    <string name="cloudstream_install_failed">This plugin could not be installed</string>
     <string name="latest_item_episodes_partial">Episodes are shown for the first %1$d seasons</string>
 </resources>

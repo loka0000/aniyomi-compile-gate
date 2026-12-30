@@ -1,0 +1,246 @@
+package eu.kanade.tachiyomi.cloudstream
+
+import android.app.Application
+import android.content.Context
+import com.lagradost.cloudstream3.APIHolder
+import com.lagradost.cloudstream3.MainAPI
+import eu.kanade.tachiyomi.animesource.AnimeSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.io.File
+import java.util.concurrent.TimeUnit
+import java.util.zip.ZipFile
+
+/**
+ * CloudStream repositories, beside Aniyomi's own extensions and never inside them.
+ *
+ * A repository link is pasted, its manifest is read, and each plugin it lists is downloaded into a
+ * folder of the bridge's own, loaded by its own classloader, and turned into one source per provider
+ * it registers. Nothing here touches Aniyomi's extension manager, its installed-extension list or
+ * its settings: a bridge source is a source like any other once it exists, and when the bridge is
+ * turned off or its plugins are removed, the sources simply stop existing.
+ */
+object CloudStreamBridge {
+
+    private const val PLUGIN_FOLDER = "cloudstream-plugins"
+    private const val USER_AGENT = "Aniyomi CloudStream bridge"
+
+    private val context: Context get() = Injekt.get<Application>()
+
+    private val preferences by lazy { CloudStreamPreferences(Injekt.get()) }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val client by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val _sources = MutableStateFlow<List<AnimeSource>>(emptyList())
+
+    /** Every provider of every installed plugin, as sources the app can use. */
+    val sources: StateFlow<List<AnimeSource>> = _sources.asStateFlow()
+
+    private val _repositories = MutableStateFlow<List<CloudStreamRepo>>(emptyList())
+    val repositories: StateFlow<List<CloudStreamRepo>> = _repositories.asStateFlow()
+
+    private val _installed = MutableStateFlow<List<InstalledCloudStreamPlugin>>(emptyList())
+    val installed: StateFlow<List<InstalledCloudStreamPlugin>> = _installed.asStateFlow()
+
+    private var started = false
+
+    val isEnabled: Boolean get() = preferences.enabled().get()
+
+    /** Reads what was saved and loads what is installed. Safe to call more than once. */
+    fun start() {
+        if (started) return
+        started = true
+        _repositories.value = readRepositories()
+        _installed.value = InstalledCloudStreamPlugin.parseList(preferences.plugins().get())
+        scope.launch { reload() }
+    }
+
+    fun setEnabled(enabled: Boolean) {
+        preferences.enabled().set(enabled)
+        scope.launch { reload() }
+    }
+
+    /** Reads one repository's manifest and remembers it. */
+    suspend fun addRepository(url: String): Result<CloudStreamRepo> = withContext(Dispatchers.IO) {
+        val text = fetchText(url.trim()) ?: return@withContext Result.failure(
+            IllegalStateException("the repository could not be read"),
+        )
+        val repo = CloudStreamRepo.parse(url.trim(), text) ?: return@withContext Result.failure(
+            IllegalStateException("this is not a CloudStream repository"),
+        )
+        if (repo.pluginLists.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("the repository lists no plugins"))
+        }
+
+        val repositories = readRepositories().filterNot { it.url == repo.url } + repo
+        saveRepositories(repositories)
+        _repositories.value = repositories
+        Result.success(repo)
+    }
+
+    suspend fun removeRepository(url: String) {
+        val repositories = readRepositories().filterNot { it.url == url }
+        saveRepositories(repositories)
+        _repositories.value = repositories
+    }
+
+    /** Every plugin the given repositories offer, each read from its own plugin list. */
+    suspend fun availablePlugins(): List<CloudStreamPluginInfo> = withContext(Dispatchers.IO) {
+        val repositories = readRepositories()
+        val found = repositories.flatMap { repo ->
+            repo.pluginLists.flatMap { listUrl ->
+                val text = fetchText(listUrl) ?: return@flatMap emptyList()
+                CloudStreamPluginInfo.parseList(repo.url, text)
+            }
+        }
+        found.distinctBy { it.internalName }
+    }
+
+    /** Downloads one plugin and loads it. */
+    suspend fun install(info: CloudStreamPluginInfo): Result<InstalledCloudStreamPlugin> =
+        withContext(Dispatchers.IO) {
+            val file = File(pluginFolder(), "${info.internalName}.cs3")
+            if (!download(info.url, file)) {
+                return@withContext Result.failure(IllegalStateException("the plugin could not be downloaded"))
+            }
+            // A file that is not a plugin would fail at load time with nothing to show for it, so it
+            // is checked here, where the failure can still be reported.
+            if (!isPluginFile(file)) {
+                file.delete()
+                return@withContext Result.failure(IllegalStateException("this file is not a CloudStream plugin"))
+            }
+
+            val plugin = InstalledCloudStreamPlugin(
+                internalName = info.internalName,
+                name = info.name,
+                version = info.version,
+                language = info.language,
+                repoUrl = info.repoUrl,
+                path = file.absolutePath,
+            )
+            val plugins = InstalledCloudStreamPlugin.parseList(preferences.plugins().get())
+                .filterNot { it.internalName == plugin.internalName } +
+                plugin
+            savePlugins(plugins)
+            reload()
+            Result.success(plugin)
+        }
+
+    fun remove(internalName: String) {
+        val plugins = InstalledCloudStreamPlugin.parseList(preferences.plugins().get())
+        val removed = plugins.firstOrNull { it.internalName == internalName }
+        removed?.let { runCatching { File(it.path).delete() } }
+        savePlugins(plugins.filterNot { it.internalName == internalName })
+        scope.launch { reload() }
+    }
+
+    /** Loads every installed plugin again and publishes the providers as sources. */
+    suspend fun reload() = withContext(Dispatchers.IO) {
+        val plugins = InstalledCloudStreamPlugin.parseList(preferences.plugins().get())
+        _installed.value = plugins
+        if (!isEnabled) {
+            _sources.value = emptyList()
+            return@withContext
+        }
+
+        // Every load registers its providers in CloudStream's holder, so the ones from the previous
+        // load are taken out first: a reload must not leave the old instances behind.
+        forgetLoaded(plugins.map { it.path }.toSet())
+
+        val loaded = mutableListOf<AnimeSource>()
+        plugins.forEach { plugin ->
+            val providers = runCatching {
+                CloudStreamPluginLoader.load(context, File(plugin.path))
+            }.getOrDefault(emptyList())
+            providers.forEach { provider -> loaded += CloudStreamSource(plugin, provider) }
+        }
+        _sources.value = loaded
+    }
+
+    /** Whether this provider was registered by one of these plugin files. */
+    private fun MainAPI.from(paths: Set<String>): Boolean {
+        val path = sourcePlugin
+        return path != null && path in paths
+    }
+
+    /** Takes the providers of these plugin files out of CloudStream's holder. */
+    private fun forgetLoaded(paths: Set<String>) {
+        if (paths.isEmpty()) return
+        APIHolder.allProviders.withLock {
+            val stale = APIHolder.allProviders.filter { provider -> provider.from(paths) }
+            stale.forEach { provider ->
+                runCatching { APIHolder.removePluginMapping(provider) }
+            }
+            APIHolder.allProviders.removeAll { provider -> provider.from(paths) }
+        }
+    }
+
+    // ---- storage ----
+
+    private fun pluginFolder(): File = File(context.filesDir, PLUGIN_FOLDER).apply { mkdirs() }
+
+    private fun readRepositories(): List<CloudStreamRepo> = runCatching {
+        val array = JSONArray(preferences.repositories().get())
+        (0 until array.length()).mapNotNull { index ->
+            array.optJSONObject(index)?.let { CloudStreamRepo.fromJson(it) }
+        }.filter { it.url.isNotBlank() && it.pluginLists.isNotEmpty() }
+    }.getOrDefault(emptyList())
+
+    private fun saveRepositories(repositories: List<CloudStreamRepo>) {
+        val array = JSONArray()
+        repositories.forEach { array.put(it.toJson()) }
+        preferences.repositories().set(array.toString())
+    }
+
+    private fun savePlugins(plugins: List<InstalledCloudStreamPlugin>) {
+        preferences.plugins().set(InstalledCloudStreamPlugin.toListJson(plugins))
+        _installed.value = plugins
+    }
+
+    // ---- network ----
+
+    private fun fetchText(url: String): String? = runCatching {
+        val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) null else response.body.string()
+        }
+    }.getOrNull()
+
+    private fun download(url: String, target: File): Boolean = runCatching {
+        val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return false
+            target.parentFile?.mkdirs()
+            val temporary = File(target.absolutePath + ".part")
+            temporary.outputStream().use { output ->
+                response.body.byteStream().copyTo(output)
+            }
+            temporary.renameTo(target)
+        }
+    }.getOrDefault(false)
+
+    /** A plugin is a zip holding its manifest and its code, which is what the loader needs. */
+    private fun isPluginFile(file: File): Boolean = runCatching {
+        ZipFile(file).use { zip ->
+            zip.getEntry("manifest.json") != null && zip.getEntry("classes.dex") != null
+        }
+    }.getOrDefault(false)
+}

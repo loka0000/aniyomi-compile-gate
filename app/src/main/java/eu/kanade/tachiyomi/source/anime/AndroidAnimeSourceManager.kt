@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.source.anime
 import android.content.Context
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import eu.kanade.tachiyomi.cloudstream.CloudStreamBridge
 import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadManager
 import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
 import kotlinx.coroutines.CoroutineScope
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -45,9 +47,15 @@ class AndroidAnimeSourceManager(
     override val sources: Flow<List<AnimeSource>> = sourcesMapFlow.map { it.values.toList() }
 
     init {
+        // The bridge's own providers are read beside the installed extensions, never inside them:
+        // the list below is the same list, with whatever the bridge loaded appended to it.
+        CloudStreamBridge.start()
+
         scope.launch {
-            extensionManager.installedExtensionsFlow
-                .collectLatest { extensions ->
+            combine(extensionManager.installedExtensionsFlow, CloudStreamBridge.sources) { extensions, bridge ->
+                extensions to bridge
+            }
+                .collectLatest { (extensions, bridgeSources) ->
                     val mutableMap = ConcurrentHashMap<Long, AnimeSource>(
                         mapOf(
                             AnimeVideosSource.ID to AnimeVideosSource(context),
@@ -66,6 +74,10 @@ class AndroidAnimeSourceManager(
                             mutableMap[it.id] = it
                             registerStubSource(StubAnimeSource.from(it))
                         }
+                    }
+                    bridgeSources.forEach { source ->
+                        mutableMap[source.id] = source
+                        registerStubSource(StubAnimeSource.from(source))
                     }
                     sourcesMapFlow.value = mutableMap
                     _isInitialized.value = true

@@ -204,6 +204,7 @@ dependencies {
     implementation(projects.domain)
     implementation(projects.presentationCore)
     implementation(projects.presentationWidget)
+    implementation(projects.cloudstreamBridge)
 
     // Compose
     implementation(compose.activity)

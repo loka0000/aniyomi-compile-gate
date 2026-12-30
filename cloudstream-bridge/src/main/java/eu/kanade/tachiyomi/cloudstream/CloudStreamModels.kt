@@ -1,0 +1,125 @@
+package eu.kanade.tachiyomi.cloudstream
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * A CloudStream repository, as its manifest states it.
+ *
+ * The manifest names the lists that hold the plugins; each list names the plugins themselves.
+ */
+data class CloudStreamRepo(
+    val url: String,
+    val name: String,
+    val description: String?,
+    val pluginLists: List<String>,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("url", url)
+        .put("name", name)
+        .put("description", description ?: JSONObject.NULL)
+        .put("pluginLists", JSONArray(pluginLists))
+
+    companion object {
+        fun fromJson(json: JSONObject): CloudStreamRepo = CloudStreamRepo(
+            url = json.optString("url"),
+            name = json.optString("name"),
+            description = json.optString("description").takeIf { it.isNotBlank() },
+            pluginLists = json.optJSONArray("pluginLists")?.let { array ->
+                (0 until array.length()).mapNotNull { array.optString(it).takeIf { url -> url.isNotBlank() } }
+            }.orEmpty(),
+        )
+
+        fun parse(url: String, text: String): CloudStreamRepo? = runCatching {
+            val json = JSONObject(text)
+            fromJson(
+                JSONObject()
+                    .put("url", url)
+                    .put("name", json.optString("name"))
+                    .put("description", json.optString("description"))
+                    .put("pluginLists", json.optJSONArray("pluginLists") ?: JSONArray()),
+            )
+        }.getOrNull()
+    }
+}
+
+/** One plugin a repository offers, before it is installed. */
+data class CloudStreamPluginInfo(
+    val repoUrl: String,
+    val internalName: String,
+    val name: String,
+    val url: String,
+    val version: Int,
+    val apiVersion: Int,
+    val language: String,
+    val status: Int,
+) {
+    /** CloudStream marks a plugin 3 when only beta builds of the app should load it. */
+    val isBetaOnly: Boolean get() = status == 3
+
+    companion object {
+        /** The list CloudStream reads: an array of plugins, each with its own download url. */
+        fun parseList(repoUrl: String, text: String): List<CloudStreamPluginInfo> = runCatching {
+            val array = JSONArray(text)
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val internalName = item.optString("internalName").takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                val url = item.optString("url").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                CloudStreamPluginInfo(
+                    repoUrl = repoUrl,
+                    internalName = internalName,
+                    name = item.optString("name").ifBlank { internalName },
+                    url = url,
+                    version = item.optInt("version"),
+                    apiVersion = item.optInt("apiVersion", 1),
+                    language = item.optString("language"),
+                    status = item.optInt("status", 1),
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+}
+
+/** A plugin that is installed on this device. */
+data class InstalledCloudStreamPlugin(
+    val internalName: String,
+    val name: String,
+    val version: Int,
+    val language: String,
+    val repoUrl: String,
+    val path: String,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("internalName", internalName)
+        .put("name", name)
+        .put("version", version)
+        .put("language", language)
+        .put("repoUrl", repoUrl)
+        .put("path", path)
+
+    companion object {
+        fun fromJson(json: JSONObject): InstalledCloudStreamPlugin? {
+            val internalName = json.optString("internalName").takeIf { it.isNotBlank() } ?: return null
+            val path = json.optString("path").takeIf { it.isNotBlank() } ?: return null
+            return InstalledCloudStreamPlugin(
+                internalName = internalName,
+                name = json.optString("name").ifBlank { internalName },
+                version = json.optInt("version"),
+                language = json.optString("language"),
+                repoUrl = json.optString("repoUrl"),
+                path = path,
+            )
+        }
+
+        fun parseList(text: String): List<InstalledCloudStreamPlugin> = runCatching {
+            val array = JSONArray(text)
+            (0 until array.length()).mapNotNull { index ->
+                array.optJSONObject(index)?.let { fromJson(it) }
+            }
+        }.getOrDefault(emptyList())
+
+        fun toListJson(plugins: List<InstalledCloudStreamPlugin>): String =
+            JSONArray().apply { plugins.forEach { put(it.toJson()) } }.toString()
+    }
+}

@@ -1085,5 +1085,19 @@
     <string name="latest_play_no_video">الإضافات اللي عندها العمل ده مارجّعتش سيرفر شغال</string>
     <string name="latest_play_no_server">الإضافات عندها الحلقة دي بس مافيش سيرفر رد</string>
     <string name="latest_play_took_too_long">خد وقت أطول من اللازم، جرّب تاني</string>
+    <string name="cloudstream_title">مستودعات كلاود ستريم</string>
+    <string name="cloudstream_enabled">شغّل الجسر</string>
+    <string name="cloudstream_enabled_summary">إضافات كلاود ستريم تظهر جنب إضافاتك كمصادر لوحدها. لو قفلت الخيار ده بتتشال من التطبيق من غير ما تلمس أي حاجة تانية.</string>
+    <string name="cloudstream_repository_link">رابط المستودع</string>
+    <string name="cloudstream_add_repository">أضف مستودع</string>
+    <string name="cloudstream_add">إضافة</string>
+    <string name="cloudstream_remove">إزالة</string>
+    <string name="cloudstream_install">تثبيت</string>
+    <string name="cloudstream_installed">متثبّت</string>
+    <string name="cloudstream_plugin_version">إصدار %1$d</string>
+    <string name="cloudstream_no_repositories">مفيش مستودع مضاف لسه</string>
+    <string name="cloudstream_reading_plugins">بقرأ المستودع...</string>
+    <string name="cloudstream_repository_failed">المستودع ده ما اتقريش</string>
+    <string name="cloudstream_install_failed">الإضافة دي ما اتنصّبتش</string>
     <string name="latest_item_episodes_partial">الحلقات معروضة لأول %1$d مواسم</string>
 </resources>
