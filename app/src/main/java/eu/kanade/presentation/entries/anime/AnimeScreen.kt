@@ -745,7 +745,7 @@ private fun AnimeScreenSmallImpl(
                                 // joined by a dot: «الحلقة الجاية 31 · الأحد 27/12».
                                 nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
                                 nextEpisodeDay = if (showAiring) nextEpisodeCountdown(state, card) else null,
-                                scheduleLine = if (state.airingTime > 0L) null else weeklyAiringLine(state),
+                                scheduleLine = if (state.airingTime > 0L) null else trackerNextEpisodeLine(state, card),
                                 seasonLines = seasonLines(
                                     from = card,
                                     linked = ExtraTrackLink.get(state.anime.id),
@@ -1164,7 +1164,7 @@ fun AnimeScreenLargeImpl(
                                     guideLines = guide.asPartLines(),
                                     nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
                                     nextEpisodeDay = if (showAiring) nextEpisodeCountdown(state, card) else null,
-                                    scheduleLine = if (state.airingTime > 0L) null else weeklyAiringLine(state),
+                                    scheduleLine = if (state.airingTime > 0L) null else trackerNextEpisodeLine(state, card),
                                     seasonLines = seasonLines(
                                         from = card,
                                         linked = ExtraTrackLink.get(state.anime.id),
@@ -2019,72 +2019,80 @@ private fun onEpisodeItemClick(
 }
 
 /**
- * The next episode, for a series no tracker gives a time for, from the schedule this device saw.
+ * The next episode, asked of every tracker he has linked to the series, for the red line.
  *
- * The line this replaces said only which weekday the last episode landed on - «اتعرض يوم الاتنين» -
- * which is a fact about the episode that has already aired, not about the one he is waiting for. This
- * says the one he is waiting for: its number, the weekday and the date it lands on, and how long is
- * left, counted in days and hours.
+ * The line used to say «اتعرض يوم الاتنين» - the weekday the last episode landed on - which is a fact
+ * about the episode that has already gone. This says the one he is waiting for: its number, the
+ * weekday and the date, and how long is left, in days and hours.
  *
- * The hour comes from the hour the last episode was listed at, which is the only hour this device
- * knows; a series whose episodes carry no time counts in whole days rather than counting to an
- * invented midnight.
+ * The answer is taken in the order the box itself draws: the part the seasons are already drawn from
+ * comes first, so the line never mixes an episode number from one service with a date from another -
+ * a part carries both, and it is the same service the box is showing. Then the series' own airing
+ * value, then TMDB, which states a date without a chain. When none of them knows, the line says so
+ * rather than going back to what already aired.
  */
 @Composable
-private fun weeklyAiringLine(state: AnimeScreenModel.State.Success): String? {
-    val schedule = airDaySchedule(state.airDropDays) ?: return null
-    // One drop is not a schedule: a date is only promised when the same weekday has repeated.
-    if (!schedule.second) return null
-
-    val zone = java.time.ZoneId.systemDefault()
-    val today = java.time.LocalDate.now()
-    val droppedToday = state.airDropDays.lastOrNull() == today.toEpochDay()
-    // The day itself cuts both ways, the same way it does above: nextOrSame alone promised today
-    // again after today's episode had already landed.
-    val adjuster = if (today.dayOfWeek == schedule.first && droppedToday) {
-        java.time.temporal.TemporalAdjusters.next(schedule.first)
-    } else {
-        java.time.temporal.TemporalAdjusters.nextOrSame(schedule.first)
-    }
-    val nextDay = today.with(adjuster)
-
-    val lastListed = state.episodes.maxOfOrNull { it.episode.dateUpload } ?: 0L
-    val timeOfDay = lastListed.takeIf { it > 0L }
-        ?.let { java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalTime() }
-    val target = if (timeOfDay != null) {
-        AiringTarget(
-            atMillis = nextDay.atTime(timeOfDay).atZone(zone).toInstant().toEpochMilli(),
-            dateOnly = false,
-        )
-    } else {
-        AiringTarget(
-            atMillis = nextDay.atStartOfDay(zone).toInstant().toEpochMilli(),
-            dateOnly = true,
-        )
+private fun trackerNextEpisodeLine(
+    state: AnimeScreenModel.State.Success,
+    card: Availability,
+): String {
+    // 1. the drawn part: the same service the seasons under this box are drawn from.
+    val part = card.parts
+        .flatMap { season -> season.parts }
+        .filter { part -> part.nextAirDate != null && !isPastDay(part.nextAirDate) }
+        .minByOrNull { part -> part.nextAirDate.orEmpty() }
+    if (part != null) {
+        val day = part.nextAirDate.orEmpty()
+        val millis = part.nextAirMillis ?: dateOnlyMillis(day)
+        if (millis != null) {
+            val count = if (part.nextAirMillis != null) {
+                waitText(AiringTarget(part.nextAirMillis, dateOnly = false))
+            } else {
+                waitText(AiringTarget(millis, dateOnly = true))
+            }
+            return nextEpisodePhrase(part.nextEpisode?.toDouble(), formatAirDate(millis), count)
+        }
+        return nextEpisodePhrase(part.nextEpisode?.toDouble(), day, null)
     }
 
-    val number = state.airingEpisodeNumber.takeIf { it > 0f }?.let { formatEpisodeNumber(it) }
-        ?: state.episodes
-            .maxOfOrNull { it.episode.episodeNumber }
-            ?.takeIf { it >= 0 }
-            ?.let { formatEpisodeNumber(it + 1) }
-    val day = formatAirDate(target.atMillis)
+    // 2. the series' own value, which is the moment when it has one.
+    if (state.airingAtMillis > 0L) {
+        return nextEpisodePhrase(
+            number = state.airingEpisodeNumber.takeIf { it > 0f }?.toDouble(),
+            day = formatAirDate(state.airingAtMillis),
+            count = waitText(AiringTarget(state.airingAtMillis, state.nextAiringDateOnly)),
+        )
+    }
+
+    // 3. TMDB, a day and nothing more.
+    val tmdbDate = card.nextEpisodeAirDate?.takeIf { it.isNotBlank() }
+        ?: card.runningNextAirDate?.takeIf { it.isNotBlank() }
+    val tmdbMillis = tmdbDate?.let { dateOnlyMillis(it) }
+    if (tmdbMillis != null) {
+        return nextEpisodePhrase(
+            number = card.nextEpisodeNumber?.toDouble(),
+            day = formatAirDate(tmdbMillis),
+            count = waitText(AiringTarget(tmdbMillis, dateOnly = true)),
+        )
+    }
+    if (tmdbDate != null) {
+        return nextEpisodePhrase(card.nextEpisodeNumber?.toDouble(), tmdbDate, null)
+    }
+
+    // None of the linked trackers knows: the line says that, instead of falling back to the episode
+    // that already aired.
+    return stringResource(AYMR.strings.next_episode_unknown)
+}
+
+/** The number, the day and what is left, as one phrase with the dot that belongs to each fact. */
+@Composable
+private fun nextEpisodePhrase(number: Double?, day: String, count: String?): String {
     val head = if (number != null) {
-        stringResource(AYMR.strings.next_episode_line, number, day)
+        stringResource(AYMR.strings.next_episode_line, formatEpisodeNumber(number), day)
     } else {
         day
     }
-    val count = waitText(target)
     return if (count != null) head + FACT_SEPARATOR + count else head
-}
-
-/** The weekday of the newest drop, and whether the drop before it landed on the same weekday. */
-private fun airDaySchedule(days: List<Long>): Pair<java.time.DayOfWeek, Boolean>? {
-    val last = days.lastOrNull() ?: return null
-    val date = java.time.LocalDate.ofEpochDay(last)
-    val weekly = days.size >= 2 &&
-        java.time.LocalDate.ofEpochDay(days[days.size - 2]).dayOfWeek == date.dayOfWeek
-    return date.dayOfWeek to weekly
 }
 
 /**
