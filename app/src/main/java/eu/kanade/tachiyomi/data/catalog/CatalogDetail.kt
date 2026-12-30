@@ -1,0 +1,31 @@
+package eu.kanade.tachiyomi.data.catalog
+
+/** One episode the tracker knows about. It carries no servers: those come from the extensions. */
+data class CatalogEpisode(
+    val number: Int,
+    val season: Int?,
+    val title: String?,
+    val airDate: String?,
+    val description: String?,
+)
+
+/**
+ * Everything the item's own page shows about one catalogue entry.
+ *
+ * The row only had a card's worth of it. This is what the tracker knows when asked about the title
+ * itself: the whole description, the dates, the trailer and the episode list.
+ */
+data class CatalogDetail(
+    val title: String,
+    val posterUrl: String?,
+    val description: String?,
+    val startDate: String?,
+    val endDate: String?,
+    val status: String?,
+    val genres: List<String>,
+    val runtimeMinutes: Int?,
+    val trailerUrl: String?,
+    val episodes: List<CatalogEpisode>,
+    /** True when the tracker could not be asked; the page then shows only what the row knew. */
+    val failed: Boolean = false,
+)

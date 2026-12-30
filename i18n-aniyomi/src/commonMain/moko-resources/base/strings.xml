@@ -1107,4 +1107,15 @@
     <string name="latest_move_up">Move up</string>
     <string name="latest_move_down">Move down</string>
     <string name="latest_refresh">Refresh</string>
+    <string name="latest_item_story">Story</string>
+    <string name="latest_item_dates">Dates</string>
+    <string name="latest_item_started">Started %1$s</string>
+    <string name="latest_item_ended">Ended %1$s</string>
+    <string name="latest_item_status">Status: %1$s</string>
+    <string name="latest_item_episodes">Episodes</string>
+    <string name="latest_item_episode_number">Episode %1$d</string>
+    <string name="latest_item_no_episodes">The tracker has no episode list for this one</string>
+    <string name="latest_item_trailer">Trailer</string>
+    <string name="latest_item_failed">The tracker could not be asked about this one right now</string>
+    <string name="latest_item_runtime">%1$d min</string>
 </resources>

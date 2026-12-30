@@ -1,0 +1,240 @@
+package eu.kanade.presentation.latest
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import eu.kanade.presentation.components.AppBar
+import eu.kanade.tachiyomi.data.catalog.CatalogDetail
+import eu.kanade.tachiyomi.data.catalog.CatalogEpisode
+import eu.kanade.tachiyomi.data.catalog.CatalogItem
+import eu.kanade.tachiyomi.ui.latest.LatestItemScreenModel
+import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.screens.LoadingScreen
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * One catalogue entry's page: the description in full, the dates, the trailer and the episodes.
+ *
+ * Nothing here is shortened. The description runs as long as the tracker wrote it, and the episode
+ * list is the tracker's whole list, because that is what he asked the page to show.
+ */
+@Composable
+fun LatestItemContent(
+    item: CatalogItem,
+    state: LatestItemScreenModel.State,
+    onBack: () -> Unit,
+) {
+    val uriHandler = LocalUriHandler.current
+
+    Scaffold(
+        topBar = {
+            AppBar(
+                title = item.title,
+                navigateUp = onBack,
+            )
+        },
+    ) { contentPadding ->
+        val detail = state.detail
+        if (state.loading || detail == null) {
+            LoadingScreen(modifier = Modifier.padding(contentPadding))
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(contentPadding),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            ) {
+                item(key = "header") { Header(detail) }
+
+                if (detail.failed) {
+                    item(key = "failed") {
+                        Text(
+                            text = stringResource(AYMR.strings.latest_item_failed),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+
+                detail.description?.let { description ->
+                    item(key = "story-label") { SectionLabel(stringResource(AYMR.strings.latest_item_story)) }
+                    item(key = "story") {
+                        Text(
+                            text = description,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+
+                if (detail.startDate != null || detail.endDate != null || detail.status != null) {
+                    item(key = "dates-label") { SectionLabel(stringResource(AYMR.strings.latest_item_dates)) }
+                    detail.startDate?.let { date ->
+                        item(key = "start") {
+                            Text(
+                                text = stringResource(AYMR.strings.latest_item_started, writeDate(date)),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                    detail.endDate?.let { date ->
+                        item(key = "end") {
+                            Text(
+                                text = stringResource(AYMR.strings.latest_item_ended, writeDate(date)),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                    detail.status?.let { status ->
+                        item(key = "status") {
+                            Text(
+                                text = stringResource(AYMR.strings.latest_item_status, status),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
+
+                detail.trailerUrl?.let { url ->
+                    item(key = "trailer") {
+                        OutlinedButton(
+                            onClick = { uriHandler.openUri(url) },
+                            modifier = Modifier.padding(top = 12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.PlayArrow,
+                                contentDescription = null,
+                            )
+                            Text(
+                                text = stringResource(AYMR.strings.latest_item_trailer),
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
+                    }
+                }
+
+                item(key = "episodes-label") { SectionLabel(stringResource(AYMR.strings.latest_item_episodes)) }
+                if (detail.episodes.isEmpty()) {
+                    item(key = "no-episodes") {
+                        Text(
+                            text = stringResource(AYMR.strings.latest_item_no_episodes),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                items(detail.episodes, key = { "${it.season ?: 0}-${it.number}" }) { episode ->
+                    EpisodeRow(episode)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(detail: CatalogDetail) {
+    Row(modifier = Modifier.padding(top = 12.dp)) {
+        AsyncImage(
+            model = detail.posterUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .width(116.dp)
+                .height(168.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        )
+        Column(
+            modifier = Modifier
+                .padding(start = 12.dp)
+                .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(text = detail.title, style = MaterialTheme.typography.titleMedium)
+            detail.runtimeMinutes?.let { minutes ->
+                Text(
+                    text = stringResource(AYMR.strings.latest_item_runtime, minutes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (detail.genres.isNotEmpty()) {
+                Text(
+                    text = detail.genres.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeRow(episode: CatalogEpisode) {
+    Column(modifier = Modifier.padding(vertical = 6.dp)) {
+        Row {
+            Text(
+                text = stringResource(AYMR.strings.latest_item_episode_number, episode.number),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            episode.title?.let { title ->
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+        }
+        episode.airDate?.let { date ->
+            Text(
+                text = writeDate(date),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
+    )
+}
+
+/** A date written the way the phone writes one; the raw value when it cannot be read. */
+private fun writeDate(raw: String): String {
+    if (raw.length != 10) return raw
+    return runCatching {
+        LocalDate.parse(raw).format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.getDefault()))
+    }.getOrDefault(raw)
+}

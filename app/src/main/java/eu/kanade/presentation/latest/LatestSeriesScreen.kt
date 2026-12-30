@@ -1,6 +1,7 @@
 package eu.kanade.presentation.latest
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -58,6 +59,7 @@ fun LatestSeriesScreen(
     onRefresh: () -> Unit,
     onMove: (CatalogSection, Boolean) -> Unit,
     onReorderingChange: (Boolean) -> Unit,
+    onClickItem: (CatalogItem) -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -116,7 +118,7 @@ fun LatestSeriesScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 items(row.items, key = { it.key }) { entry ->
-                                    CatalogCard(entry)
+                                    CatalogCard(entry, onClick = { onClickItem(entry) })
                                 }
                             }
                         }
@@ -175,8 +177,12 @@ private fun SectionMessage(stringRes: StringResource) {
 }
 
 @Composable
-private fun CatalogCard(entry: CatalogItem) {
-    Column(modifier = Modifier.width(POSTER_WIDTH)) {
+private fun CatalogCard(entry: CatalogItem, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .width(POSTER_WIDTH)
+            .clickable(onClick = onClick),
+    ) {
         AsyncImage(
             model = entry.posterUrl,
             contentDescription = null,
