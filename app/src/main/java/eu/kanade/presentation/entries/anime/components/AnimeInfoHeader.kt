@@ -304,8 +304,7 @@ fun ExpandableAnimeDescription(
                 .trimEnd()
         }
         AnimeSummary(
-            expandedDescription = desc,
-            shrunkDescription = trimmedDescription,
+            description = trimmedDescription,
             expanded = expanded,
             relations = relations,
             onRelatedClick = onRelatedClick,
@@ -609,10 +608,12 @@ private fun ColumnScope.AnimeContentInfo(
     }
 }
 
+/** How many lines the entry header's description shows before it is opened. */
+private const val FOLDED_DESCRIPTION_LINES = 3
+
 @Composable
 private fun AnimeSummary(
-    expandedDescription: String,
-    shrunkDescription: String,
+    description: String,
     expanded: Boolean,
     relations: List<AnimeRelationGroup>,
     onRelatedClick: (Anime) -> Unit,
@@ -621,30 +622,29 @@ private fun AnimeSummary(
     modifier: Modifier = Modifier,
 ) {
     val animProgress by animateFloatAsState(if (expanded) 1f else 0f)
-    // The layout lambda below names one of the measurables `expanded`, so the boolean is kept
-    // under another name for the scrim height.
-    val isExpanded = expanded
     Layout(
         modifier = modifier.clipToBounds(),
         contents = listOf(
             {
+                // Folded: this many lines, and the height the block rests at.
                 Text(
-                    text = "A", // One line while collapsed: the description shows a single line
+                    text = description,
                     style = MaterialTheme.typography.bodyMedium,
+                    maxLines = FOLDED_DESCRIPTION_LINES,
                 )
             },
             {
                 Text(
-                    text = expandedDescription,
+                    text = description,
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
             {
                 SelectionContainer {
                     Text(
-                        text = if (expanded) expandedDescription else shrunkDescription,
-                        // Nothing is cut off: the whole description is drawn, and the header's
-                        // own expand step is what adds the rest of the block around it.
+                        text = description,
+                        // Drawn whole and clipped by the block's own height: nothing ends in dots,
+                        // and the caret below is what says there is more and what opens it.
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.secondaryItemAlpha(),
@@ -689,9 +689,10 @@ private fun AnimeSummary(
             .measure(constraints)
             .height
         val heightDelta = expandedHeight - shrunkHeight
-        // No fade or caret while collapsed: a single line has nothing to fade out and the caret
-        // would sit on top of it. Tapping the block expands it.
-        val scrimHeight = if (isExpanded) 24.dp.roundToPx() else 0
+        // The fade and the caret are the control: they are drawn whenever the description is taller
+        // than the fold, collapsed or open, and never when everything already fits. Tapping the
+        // block is what opens it.
+        val scrimHeight = if (heightDelta > 0) 24.dp.roundToPx() else 0
 
         val actualPlaceable = actual.single()
             .measure(constraints)
