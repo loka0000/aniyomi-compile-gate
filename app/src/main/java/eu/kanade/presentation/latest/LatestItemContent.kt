@@ -1,6 +1,7 @@
 package eu.kanade.presentation.latest
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,12 +16,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -52,6 +55,8 @@ fun LatestItemContent(
     state: LatestItemScreenModel.State,
     onBack: () -> Unit,
     onSearch: () -> Unit,
+    playingEpisode: Int? = null,
+    onPlay: (CatalogEpisode) -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
 
@@ -161,7 +166,11 @@ fun LatestItemContent(
                     }
                 }
                 items(detail.episodes, key = { "${it.season ?: 0}-${it.number}" }) { episode ->
-                    EpisodeRow(episode)
+                    EpisodeRow(
+                        episode = episode,
+                        playing = playingEpisode == episode.number,
+                        onClick = { onPlay(episode) },
+                    )
                 }
             }
         }
@@ -207,21 +216,38 @@ private fun Header(detail: CatalogDetail) {
 }
 
 @Composable
-private fun EpisodeRow(episode: CatalogEpisode) {
-    Column(modifier = Modifier.padding(vertical = 6.dp)) {
-        Row {
+private fun EpisodeRow(
+    episode: CatalogEpisode,
+    playing: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(AYMR.strings.latest_item_episode_number, episode.number),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        episode.title?.let { title ->
             Text(
-                text = stringResource(AYMR.strings.latest_item_episode_number, episode.number),
+                text = title,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 8.dp),
             )
-            episode.title?.let { title ->
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(start = 8.dp),
-                )
-            }
+        }
+        if (playing) {
+            CircularProgressIndicator(
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .width(16.dp)
+                    .height(16.dp),
+                strokeWidth = 2.dp,
+            )
         }
         episode.airDate?.let { date ->
             Text(

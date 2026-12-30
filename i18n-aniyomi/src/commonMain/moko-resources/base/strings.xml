@@ -1121,4 +1121,7 @@
     <string name="latest_item_search">Search the extensions</string>
     <string name="latest_search_all">All extensions</string>
     <string name="latest_search_title">Search for "%1$s"</string>
+    <string name="latest_play_no_extension">No extension has this title</string>
+    <string name="latest_play_no_episode">No extension has this episode</string>
+    <string name="latest_play_no_video">The extensions that have this title returned no working server</string>
 </resources>

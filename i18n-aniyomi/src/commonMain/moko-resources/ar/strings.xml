@@ -1082,4 +1082,7 @@
     <string name="latest_item_search">دوّر في الإضافات</string>
     <string name="latest_search_all">كل الإضافات</string>
     <string name="latest_search_title">دوّر على "%1$s"</string>
+    <string name="latest_play_no_extension">مفيش إضافة عندها العمل ده</string>
+    <string name="latest_play_no_episode">مفيش إضافة عندها الحلقة دي</string>
+    <string name="latest_play_no_video">الإضافات اللي عندها العمل ده مارجّعتش سيرفر شغال</string>
 </resources>
