@@ -9,7 +9,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.animesource.model.FetchType
 import tachiyomi.i18n.MR
@@ -70,8 +69,6 @@ private fun MissingItemsWarning(count: Int) {
 
     Text(
         text = pluralStringResource(AYMR.plurals.missing_items, count = count, count),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.error.copy(alpha = SECONDARY_ALPHA),
     )

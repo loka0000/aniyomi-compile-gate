@@ -45,7 +45,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -276,15 +275,12 @@ private fun SearchResult(
                         ) {
                             Text(
                                 text = item.title,
-                                overflow = TextOverflow.Ellipsis,
-                                maxLines = 1,
                                 fontWeight = FontWeight.Normal,
                                 style = MaterialTheme.typography.titleMedium,
                             )
                             Text(
                                 text = item.breadcrumbs,
                                 modifier = Modifier.paddingFromBaseline(top = 16.dp),
-                                maxLines = 1,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall,
                             )

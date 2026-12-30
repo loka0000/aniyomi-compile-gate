@@ -35,7 +35,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.entries.components.DotSeparatorText
 import eu.kanade.tachiyomi.data.download.manga.model.MangaDownload
@@ -132,8 +131,6 @@ fun MangaChapterListItem(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         onTextLayout = { textHeight = it.size.height },
                         color = LocalContentColor.current.copy(alpha = if (read) DISABLED_ALPHA else 1f),
                     )
@@ -149,16 +146,12 @@ fun MangaChapterListItem(
                         if (date != null) {
                             Text(
                                 text = date,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             if (readProgress != null || scanlator != null) DotSeparatorText()
                         }
                         if (readProgress != null) {
                             Text(
                                 text = readProgress,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                                 color = LocalContentColor.current.copy(alpha = DISABLED_ALPHA),
                             )
                             if (scanlator != null) DotSeparatorText()
@@ -166,8 +159,6 @@ fun MangaChapterListItem(
                         if (scanlator != null) {
                             Text(
                                 text = scanlator,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }

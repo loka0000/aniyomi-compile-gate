@@ -28,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import dev.vivvvek.seeker.Segment
 import `is`.xyz.mpv.Utils
 import kotlinx.collections.immutable.ImmutableList
@@ -86,9 +85,7 @@ fun ChapterTrack(
             stringResource(AYMR.strings.player_sheets_track_title_wo_lang, index + 1, chapter.name),
             fontStyle = if (selected) FontStyle.Italic else FontStyle.Normal,
             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Normal,
-            maxLines = 1,
             modifier = Modifier.weight(1f),
-            overflow = TextOverflow.Ellipsis,
         )
         Text(
             Utils.prettyTime(chapter.start.toInt()),

@@ -47,7 +47,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.player.components.PlayerSheet
 import eu.kanade.tachiyomi.animesource.model.Hoster
@@ -462,8 +461,6 @@ fun HosterTrack(
             fontStyle = if (selected) FontStyle.Italic else FontStyle.Normal,
             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Normal,
             style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(end = MaterialTheme.padding.small),
         )
 
@@ -516,8 +513,6 @@ fun HosterTrack(
                     modifier = Modifier
                         .alpha(DISABLED_ALPHA)
                         .weight(1f, fill = false),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 if (moving) {
@@ -675,8 +670,6 @@ private fun VideoText(
         fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Normal,
         style = MaterialTheme.typography.bodyMedium,
         color = if (selected) MaterialTheme.colorScheme.primary else Color.Unspecified,
-        maxLines = 6,
-        overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .padding(
                 vertical = if (noHoster) MaterialTheme.padding.small else MaterialTheme.padding.extraSmall,

@@ -31,7 +31,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.entries.components.DotSeparatorText
 import eu.kanade.presentation.util.formatEpisodeNumber
@@ -204,8 +203,6 @@ private fun EpisodeListItem(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 color = episodeColor,
                 modifier = Modifier.alpha(textAlpha),
                 onTextLayout = { textHeight = it.size.height },
@@ -220,8 +217,6 @@ private fun EpisodeListItem(
                     Text(
                         text = date,
                         style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         color = episodeColor,
                         modifier = Modifier.alpha(textAlpha),
                         fontWeight = textWeight,
@@ -237,8 +232,6 @@ private fun EpisodeListItem(
                     Text(
                         text = episode.scanlator!!,
                         style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         color = episodeColor,
                         modifier = Modifier.alpha(textAlpha),
                         fontWeight = textWeight,

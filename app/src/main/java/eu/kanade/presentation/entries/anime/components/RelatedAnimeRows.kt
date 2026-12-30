@@ -18,7 +18,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.browse.InLibraryBadge
 import eu.kanade.presentation.library.components.CommonEntryItemDefaults
@@ -80,8 +79,6 @@ fun RelatedAnimeRows(
                                     Text(
                                         text = relation.name,
                                         style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Spacer(Modifier.height(MaterialTheme.padding.extraSmall))
                                     Row(
@@ -158,7 +155,6 @@ private fun RelatedAnimeItem(
         -> {
             EntryComfortableGridItem(
                 title = anime.title,
-                titleMaxLines = 3,
                 coverData = anime.asAnimeCover(),
                 coverAlpha = coverAlpha,
                 coverBadgeStart = { InLibraryBadge(enabled = anime.favorite) },

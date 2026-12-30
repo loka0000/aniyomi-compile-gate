@@ -31,7 +31,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.relativeDateText
 import eu.kanade.presentation.entries.anime.components.EpisodeDownloadAction
@@ -192,10 +191,8 @@ private fun AnimeUpdatesUiItem(
         ) {
             Text(
                 text = update.animeTitle,
-                maxLines = 1,
                 style = MaterialTheme.typography.bodyMedium,
                 color = LocalContentColor.current.copy(alpha = textAlpha),
-                overflow = TextOverflow.Ellipsis,
             )
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -236,10 +233,8 @@ private fun AnimeUpdatesUiItem(
                 }
                 Text(
                     text = update.episodeName,
-                    maxLines = 1,
                     style = MaterialTheme.typography.bodySmall,
                     color = LocalContentColor.current.copy(alpha = textAlpha),
-                    overflow = TextOverflow.Ellipsis,
                     onTextLayout = { textHeight = it.size.height },
                     modifier = Modifier
                         .weight(weight = 1f, fill = false),
@@ -248,9 +243,7 @@ private fun AnimeUpdatesUiItem(
                     DotSeparatorText()
                     Text(
                         text = watchProgress,
-                        maxLines = 1,
                         color = LocalContentColor.current.copy(alpha = DISABLED_ALPHA),
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

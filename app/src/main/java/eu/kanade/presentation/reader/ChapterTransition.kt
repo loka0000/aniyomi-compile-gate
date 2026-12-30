@@ -29,7 +29,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -236,8 +235,6 @@ private fun ChapterText(
                 append(name)
             },
             fontSize = 20.sp,
-            maxLines = 5,
-            overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.titleLarge,
             inlineContent = persistentMapOf(
                 DOWNLOADED_ICON_ID to InlineTextContent(
@@ -261,8 +258,6 @@ private fun ChapterText(
                 modifier = Modifier
                     .secondaryItemAlpha()
                     .padding(top = 2.dp),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall,
             )
         }

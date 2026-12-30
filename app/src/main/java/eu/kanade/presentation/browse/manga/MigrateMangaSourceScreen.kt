@@ -20,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import eu.kanade.domain.source.interactor.SetMigrateSorting
 import eu.kanade.presentation.browse.manga.components.BaseMangaSourceItem
 import eu.kanade.presentation.browse.manga.components.MangaSourceIcon
@@ -171,8 +170,6 @@ private fun MigrateSourceItem(
             ) {
                 Text(
                     text = source.name.ifBlank { source.id.toString() },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Row(
@@ -183,8 +180,6 @@ private fun MigrateSourceItem(
                         Text(
                             modifier = Modifier.secondaryItemAlpha(),
                             text = sourceLangString,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -192,8 +187,6 @@ private fun MigrateSourceItem(
                         Text(
                             modifier = Modifier.secondaryItemAlpha(),
                             text = stringResource(MR.strings.not_installed),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )

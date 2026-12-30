@@ -51,7 +51,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -238,8 +237,6 @@ fun TopRightPlayerControls(
                     style = MaterialTheme.typography.labelSmall,
                     // The names carry their old forms in brackets, so the label is wider than the
                     // two words it used to be: one line, and the row keeps its place.
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 2.dp),
                 )
             }

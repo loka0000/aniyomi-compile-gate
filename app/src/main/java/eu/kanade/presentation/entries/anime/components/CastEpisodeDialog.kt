@@ -26,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import eu.kanade.tachiyomi.util.episode.episodeHeIsOn
@@ -116,8 +115,6 @@ private fun TurnBar(episode: Episode, onPick: () -> Unit) {
             text = episode.name,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -148,8 +145,6 @@ private fun EpisodeRow(episode: Episode, isTurn: Boolean, onPick: () -> Unit) {
             Text(
                 text = episode.name,
                 style = MaterialTheme.typography.bodyLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         if (isTurn) {

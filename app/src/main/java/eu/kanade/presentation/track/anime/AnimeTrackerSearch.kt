@@ -64,7 +64,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.capitalize
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.intl.Locale
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.toLowerCase
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.tooling.preview.PreviewParameter
@@ -290,8 +289,6 @@ private fun SearchResultItem(
                     Text(
                         text = trackSearch.title,
                         modifier = Modifier.padding(end = 28.dp),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium,
                     )
                     SearchResultItemDropDownMenu(
@@ -311,8 +308,6 @@ private fun SearchResultItem(
                         Text(
                             text = (trackSearch.authors + trackSearch.artists).distinct().joinToString(),
                             modifier = Modifier.secondaryItemAlpha(),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -348,8 +343,6 @@ private fun SearchResultItem(
                     modifier = Modifier
                         .paddingFromBaseline(top = 24.dp)
                         .secondaryItemAlpha(),
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -392,7 +385,6 @@ private fun SearchResultItemDetails(
     Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall)) {
         Text(
             text = title,
-            maxLines = 1,
             style = MaterialTheme.typography.titleSmall,
         )
         Text(
@@ -400,8 +392,6 @@ private fun SearchResultItemDetails(
             modifier = Modifier
                 .weight(1f)
                 .secondaryItemAlpha(),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyMedium,
         )
     }

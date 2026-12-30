@@ -190,8 +190,11 @@ fun AppBarTitle(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = title!!,
-                maxLines = 1,
                 modifier = Modifier.weight(1f, false),
+                // The one place that still cuts: this title lives in a Material bar whose height is
+                // fixed by the component, so a second line has nowhere to go and would be clipped
+                // without a mark. Showing it in full needs a different bar, not a different Text.
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             val pillAlpha = if (isSystemInDarkTheme()) 0.12f else 0.08f
@@ -207,6 +210,7 @@ fun AppBarTitle(
             title?.let {
                 Text(
                     text = it,
+                    // Same reason as the counted title above: the bar's height is the component's.
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -215,8 +219,6 @@ fun AppBarTitle(
                 Text(
                     text = it,
                     style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.basicMarquee(
                         repeatDelayMillis = 2_000,
                     ),
@@ -373,13 +375,15 @@ fun SearchToolbar(
                             placeholder = {
                                 Text(
                                     modifier = Modifier.secondaryItemAlpha(),
+                                    // A search field is one line by its own definition, and the
+                                    // placeholder is a hint rather than a value he needs in full.
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     text = (
                                         placeholderText ?: stringResource(
                                             MR.strings.action_search_hint,
                                         )
                                         ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontSize = 18.sp,
                                         fontWeight = FontWeight.Normal,

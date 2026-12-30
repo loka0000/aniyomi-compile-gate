@@ -37,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,8 +82,6 @@ fun TopLeftPlayerControls(
             Text(
                 animeTitle,
                 fontSize = 16.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 color = Color.White,
                 style = MaterialTheme.typography.bodyLarge,
             )
@@ -95,8 +92,6 @@ fun TopLeftPlayerControls(
                 Text(
                     mediaTitle,
                     fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     color = Color.White.copy(alpha = 0.5f),
                     style = MaterialTheme.typography.bodyLarge,
                     fontStyle = FontStyle.Italic,
@@ -117,8 +112,6 @@ fun TopLeftPlayerControls(
                 Text(
                     it,
                     fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     color = Color.White.copy(alpha = 0.35f),
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -144,8 +137,6 @@ private fun Badge(text: String) {
         Text(
             text,
             fontSize = 11.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onPrimary,
         )
     }

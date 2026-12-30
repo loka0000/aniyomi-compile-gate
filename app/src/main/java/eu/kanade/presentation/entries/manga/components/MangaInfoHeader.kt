@@ -69,7 +69,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -530,8 +529,6 @@ private fun ColumnScope.MangaContentInfo(
                     SManga.ON_HIATUS.toLong() -> stringResource(MR.strings.on_hiatus)
                     else -> stringResource(MR.strings.unknown)
                 },
-                overflow = TextOverflow.Ellipsis,
-                maxLines = 1,
             )
             DotSeparatorText()
             if (isStubSource) {
@@ -552,8 +549,6 @@ private fun ColumnScope.MangaContentInfo(
                         false,
                     )
                 },
-                overflow = TextOverflow.Ellipsis,
-                maxLines = 1,
             )
         }
     }

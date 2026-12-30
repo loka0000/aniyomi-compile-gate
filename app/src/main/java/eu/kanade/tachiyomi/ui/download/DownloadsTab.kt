@@ -44,7 +44,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -144,9 +143,7 @@ data class DownloadsTab(val initialPage: Int = 0) : Tab {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = stringResource(MR.strings.label_download_queue),
-                                maxLines = 1,
                                 modifier = Modifier.weight(1f, false),
-                                overflow = TextOverflow.Ellipsis,
                             )
                             // The count of the page that is showing, not always the anime queue: the
                             // title painted the anime total while the manga page was open.

@@ -73,7 +73,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -585,8 +584,6 @@ private fun ColumnScope.AnimeContentInfo(
                     SAnime.UPCOMING.toLong() -> stringResource(AYMR.strings.upcoming)
                     else -> stringResource(MR.strings.unknown)
                 },
-                overflow = TextOverflow.Ellipsis,
-                maxLines = 1,
             )
             DotSeparatorText()
             if (isStubSource) {
@@ -607,8 +604,6 @@ private fun ColumnScope.AnimeContentInfo(
                         false,
                     )
                 },
-                overflow = TextOverflow.Ellipsis,
-                maxLines = 1,
             )
         }
     }
@@ -648,10 +643,8 @@ private fun AnimeSummary(
                 SelectionContainer {
                     Text(
                         text = if (expanded) expandedDescription else shrunkDescription,
-                        // One line with an ellipsis while collapsed, so it is clear the line is
-                        // cut and there is more behind it. Expanded shows everything.
-                        maxLines = if (expanded) Int.MAX_VALUE else 1,
-                        overflow = TextOverflow.Ellipsis,
+                        // Nothing is cut off: the whole description is drawn, and the header's
+                        // own expand step is what adds the rest of the block around it.
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.secondaryItemAlpha(),
@@ -744,8 +737,6 @@ private fun TagsChip(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }

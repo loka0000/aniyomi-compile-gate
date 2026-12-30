@@ -49,7 +49,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -120,8 +119,6 @@ private fun CastConnectingBar(deviceName: String, pinned: Boolean, modifier: Mod
                     stringResource(AYMR.strings.cast_bar_connecting, deviceName)
                 },
                 style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             // A pick that was cancelled leaves this line on screen with nothing behind it, so it
@@ -348,16 +345,12 @@ private fun CastBarContent(
                     Text(
                         text = info.title.ifBlank { info.deviceName },
                         style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     if (secondLine.isNotBlank()) {
                         Text(
                             text = secondLine,
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.7f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -385,8 +378,6 @@ private fun CastBarContent(
                             } else {
                                 Color.White.copy(alpha = 0.55f)
                             },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                         Text(

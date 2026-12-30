@@ -50,7 +50,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -175,9 +174,7 @@ fun AnimeEpisodeListItem(
                                     text = title,
                                     style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 14.sp),
                                     modifier = Modifier.weight(1f),
-                                    maxLines = titleLines,
                                     minLines = titleLines,
-                                    overflow = TextOverflow.Ellipsis,
                                     color = LocalContentColor.current.copy(alpha = if (seen) DISABLED_ALPHA else 1f),
                                 )
 
@@ -264,8 +261,6 @@ private fun RowScope.SimpleEpisodeListItemImpl(
         Text(
             text = title,
             style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             color = LocalContentColor.current.copy(alpha = if (seen) DISABLED_ALPHA else 1f),
         )
 
@@ -303,8 +298,6 @@ private fun EpisodeDownloadStats(stats: DownloadStats?, modifier: Modifier = Mod
         style = MaterialTheme.typography.bodySmall,
         modifier = modifier,
         color = MaterialTheme.colorScheme.error,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -364,8 +357,6 @@ fun NextEpisodeAiringListItem(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 14.sp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     color = InstinctColors.UpcomingEpisode,
                 )
             }
@@ -378,8 +369,6 @@ fun NextEpisodeAiringListItem(
                     ) {
                         Text(
                             text = date,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             color = InstinctColors.UpcomingEpisode,
                         )
                     }
@@ -442,21 +431,13 @@ private fun EpisodeSummary(
         Text(
             text = summary,
             style = MaterialTheme.typography.labelMedium,
-            // A stand-in line - the episode's own name when the source sent no summary - stays one
-            // line and does not open: there is nothing more behind it. A real summary keeps its
-            // three lines and opens on a tap.
-            maxLines = if (isFallback) {
-                1
-            } else if (expandSummary) {
-                Int.MAX_VALUE
-            } else {
-                3
-            },
+            // A stand-in line - the episode's own name when the source sent no summary - keeps its
+            // one line. A real summary keeps three lines of height and opens on a tap; nothing is
+            // ever cut off with dots, so the text shows in full and the tap only adds room.
             minLines = if (isFallback) 1 else 3,
             fontWeight = FontWeight.Normal,
             fontSize = 10.sp,
             lineHeight = 11.sp,
-            overflow = TextOverflow.Ellipsis,
             color = LocalContentColor.current.copy(
                 alpha = if (seen) DISABLED_ALPHA else SECONDARY_ALPHA,
             ),
@@ -493,7 +474,6 @@ private fun EpisodeInformation(
                 )
                 Text(
                     text = stringResource(AYMR.strings.filler),
-                    maxLines = 1,
                     color = MaterialTheme.colorScheme.tertiary.copy(alpha = subtitleStyle.alpha),
                     modifier = Modifier.padding(end = 4.dp),
                 )
@@ -501,16 +481,12 @@ private fun EpisodeInformation(
             if (date != null) {
                 Text(
                     text = date,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (watchProgress != null || scanlator != null) DotSeparatorText()
             }
             if (watchProgress != null) {
                 Text(
                     text = watchProgress,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     color = LocalContentColor.current.copy(alpha = DISABLED_ALPHA),
                 )
                 if (scanlator != null) DotSeparatorText()
@@ -518,8 +494,6 @@ private fun EpisodeInformation(
             if (scanlator != null) {
                 Text(
                     text = scanlator,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -589,16 +563,12 @@ fun AnimeEpisodeGridItem(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 color = LocalContentColor.current.copy(alpha = if (seen) DISABLED_ALPHA else 1f),
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     color = LocalContentColor.current.copy(alpha = SECONDARY_ALPHA),
                     modifier = Modifier.padding(top = 1.dp),
                 )
@@ -659,8 +629,6 @@ fun AnimeEpisodeGridItem(
                         Text(
                             text = date,
                             style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             color = LocalContentColor.current.copy(alpha = SECONDARY_ALPHA),
                             modifier = Modifier
                                 .weight(1f)

@@ -110,8 +110,6 @@ fun CurrentChapter(
                         text = it,
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
                     )

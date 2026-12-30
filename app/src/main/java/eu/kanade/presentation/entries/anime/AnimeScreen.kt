@@ -58,7 +58,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
@@ -1606,8 +1605,6 @@ private fun SignedOutTrackerNotice(names: List<String>) {
         ),
         style = MaterialTheme.typography.labelSmall,
         color = InstinctColors.AvailabilityGold,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
     )
 }

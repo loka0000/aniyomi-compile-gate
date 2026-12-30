@@ -37,7 +37,6 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -201,7 +200,6 @@ fun EntryComfortableGridItem(
     title: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    titleMaxLines: Int = 2,
     coverData: EntryCoverModel,
     coverAlpha: Float = 1f,
     coverBadgeStart: (@Composable RowScope.() -> Unit)? = null,
@@ -245,7 +243,6 @@ fun EntryComfortableGridItem(
                 title = title,
                 style = MaterialTheme.typography.titleSmall,
                 minLines = 2,
-                maxLines = titleMaxLines,
             )
         }
     }
@@ -318,7 +315,6 @@ private fun GridItemTitle(
     style: TextStyle,
     minLines: Int,
     modifier: Modifier = Modifier,
-    maxLines: Int = 2,
 ) {
     Text(
         modifier = modifier,
@@ -326,8 +322,6 @@ private fun GridItemTitle(
         fontSize = 12.sp,
         lineHeight = 18.sp,
         minLines = minLines,
-        maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
         style = style,
     )
 }
@@ -422,7 +416,6 @@ fun EntryListItem(
             modifier = Modifier
                 .padding(horizontal = 16.dp)
                 .weight(1f),
-            overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyMedium,
         )
         BadgeGroup(content = badge)

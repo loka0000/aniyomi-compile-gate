@@ -19,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
 import sh.calvin.reorderable.ReorderableCollectionItemScope
 import tachiyomi.domain.custombuttons.model.CustomButton
 import tachiyomi.i18n.MR
@@ -88,8 +87,6 @@ fun ReorderableCollectionItemScope.CustomButtonListItem(
             text = customButton.content,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .padding(
                     bottom = MaterialTheme.padding.medium,
