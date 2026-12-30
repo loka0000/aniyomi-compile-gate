@@ -105,25 +105,41 @@ object CatalogFeeds {
             CatalogSection.ARABIC_PROGRAMS ->
                 tmdb(key, "/discover/tv", "with_original_language=ar&with_genres=10767%7C10763%7C10764&sort_by=first_air_date.desc", CatalogKind.SERIES)
 
-            CatalogSection.ANIME ->
-                anilist(ANILIST_AIRING, upcoming = false) +
-                    quiet { CatalogSimkl.trending("anime") }
+            // Both lists are "what is popular now", so they are woven rather than stacked: a row
+            // that put one source's twenty above the other's would never show the second at all.
+            CatalogSection.ANIME -> interleave(
+                listOf(
+                    anilist(ANILIST_AIRING, upcoming = false),
+                    quiet { CatalogSimkl.trending("anime") },
+                ),
+            )
 
-            CatalogSection.SOON_FILMS ->
-                tmdb(key, "/movie/upcoming", "", CatalogKind.FILM, upcoming = true) +
-                    quiet { CatalogSimkl.movieReleases() }
+            CatalogSection.SOON_FILMS -> interleave(
+                listOf(
+                    tmdb(key, "/movie/upcoming", "", CatalogKind.FILM, upcoming = true),
+                    quiet { CatalogSimkl.movieReleases() },
+                ),
+            )
 
-            CatalogSection.SOON_SERIES -> tmdb(
-                key,
-                "/discover/tv",
-                "sort_by=popularity.desc&first_air_date.gte=" + LocalDate.now().toString(),
-                CatalogKind.SERIES,
-                upcoming = true,
-            ) + quiet { CatalogSimkl.premieresSoon("tv") }
+            CatalogSection.SOON_SERIES -> interleave(
+                listOf(
+                    tmdb(
+                        key,
+                        "/discover/tv",
+                        "sort_by=popularity.desc&first_air_date.gte=" + LocalDate.now().toString(),
+                        CatalogKind.SERIES,
+                        upcoming = true,
+                    ),
+                    quiet { CatalogSimkl.premieresSoon("tv") },
+                ),
+            )
 
-            CatalogSection.SOON_ANIME ->
-                anilist(ANILIST_UPCOMING, upcoming = true) +
-                    quiet { CatalogSimkl.premieresSoon("anime") }
+            CatalogSection.SOON_ANIME -> interleave(
+                listOf(
+                    anilist(ANILIST_UPCOMING, upcoming = true),
+                    quiet { CatalogSimkl.premieresSoon("anime") },
+                ),
+            )
         }
         return CatalogRow(
             section,
@@ -134,6 +150,21 @@ object CatalogFeeds {
                 .distinctBy { it.title.trim().lowercase() }
                 .take(MAX_ROW),
         )
+    }
+
+    /**
+     * Two sources' answers woven into one row, first from one, first from the other, and so on.
+     *
+     * Stacking them would mean the second source never appears: a tracker answers twenty and the row
+     * holds twenty-four, so the whole of the second list would be cut off the end.
+     */
+    private fun interleave(lists: List<List<CatalogItem>>): List<CatalogItem> {
+        val longest = lists.maxOfOrNull { it.size } ?: 0
+        val out = mutableListOf<CatalogItem>()
+        for (index in 0 until longest) {
+            lists.forEach { list -> list.getOrNull(index)?.let { out += it } }
+        }
+        return out
     }
 
     /**
