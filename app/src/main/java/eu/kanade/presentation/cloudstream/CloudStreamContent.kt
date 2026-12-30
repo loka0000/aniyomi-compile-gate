@@ -207,11 +207,13 @@ private fun PluginRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(text = plugin.name, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                text = stringResource(AYMR.strings.cloudstream_plugin_version, plugin.version),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (plugin.version > 0) {
+                Text(
+                    text = stringResource(AYMR.strings.cloudstream_plugin_version, plugin.version),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         if (installed != null) {
             OutlinedButton(onClick = onRemove) {

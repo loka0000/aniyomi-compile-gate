@@ -1,8 +1,11 @@
 package eu.kanade.tachiyomi.cloudstream
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.os.Bundle
 import com.lagradost.cloudstream3.APIHolder
+import com.lagradost.cloudstream3.CommonActivity
 import com.lagradost.cloudstream3.MainAPI
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +71,7 @@ object CloudStreamBridge {
     fun start() {
         if (started) return
         started = true
+        trackScreen()
         _repositories.value = readRepositories()
         _installed.value = InstalledCloudStreamPlugin.parseList(preferences.plugins().get())
         scope.launch { reload() }
@@ -191,6 +195,44 @@ object CloudStreamBridge {
             }
             APIHolder.allProviders.removeAll { provider -> provider.from(paths) }
         }
+    }
+
+    /**
+     * Keeps CloudStream's screen handle up to date.
+     *
+     * Six of the plugins in his repository ask CloudStream whether a screen is in front before they
+     * show something. Nothing in this app sets that handle, so the bridge watches the app's own
+     * activity lifecycle and sets it: no activity of the app is modified for this, and when no
+     * screen is in front the handle is null, which is what those plugins already handle.
+     */
+    private fun trackScreen() {
+        val application = context as? Application ?: return
+        CommonActivity.context = application
+        application.registerActivityLifecycleCallbacks(
+            object : Application.ActivityLifecycleCallbacks {
+                override fun onActivityResumed(activity: Activity) {
+                    CommonActivity.activity = activity
+                    CommonActivity.context = activity
+                }
+
+                override fun onActivityPaused(activity: Activity) {
+                    if (CommonActivity.activity === activity) {
+                        CommonActivity.activity = null
+                        CommonActivity.context = application
+                    }
+                }
+
+                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+
+                override fun onActivityStarted(activity: Activity) = Unit
+
+                override fun onActivityStopped(activity: Activity) = Unit
+
+                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+
+                override fun onActivityDestroyed(activity: Activity) = Unit
+            },
+        )
     }
 
     // ---- storage ----
