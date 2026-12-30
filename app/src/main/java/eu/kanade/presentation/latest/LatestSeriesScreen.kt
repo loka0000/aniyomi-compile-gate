@@ -1,0 +1,212 @@
+package eu.kanade.presentation.latest
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import dev.icerock.moko.resources.StringResource
+import eu.kanade.presentation.components.AppBar
+import eu.kanade.tachiyomi.data.catalog.CatalogItem
+import eu.kanade.tachiyomi.data.catalog.CatalogSection
+import eu.kanade.tachiyomi.ui.latest.LatestSeriesScreenModel
+import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.screens.LoadingScreen
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val POSTER_WIDTH = 116.dp
+private val POSTER_HEIGHT = 168.dp
+
+/**
+ * «آخر المسلسلات»: his sections, each its own row, in the order he put them in.
+ *
+ * A row that could not be read says so in its own place, so an empty row and a broken one never look
+ * the same.
+ */
+@Composable
+fun LatestSeriesScreen(
+    state: LatestSeriesScreenModel.State,
+    onRefresh: () -> Unit,
+    onMove: (CatalogSection, Boolean) -> Unit,
+    onReorderingChange: (Boolean) -> Unit,
+) {
+    Scaffold(
+        topBar = {
+            AppBar(
+                title = stringResource(AYMR.strings.latest_series_title),
+                actions = {
+                    IconButton(onClick = onRefresh) {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = stringResource(AYMR.strings.latest_refresh),
+                        )
+                    }
+                    IconButton(onClick = { onReorderingChange(!state.reordering) }) {
+                        Icon(
+                            imageVector = if (state.reordering) Icons.Outlined.Check else Icons.Outlined.SwapVert,
+                            contentDescription = stringResource(AYMR.strings.latest_reorder),
+                        )
+                    }
+                },
+            )
+        },
+    ) { contentPadding ->
+        if (state.loading) {
+            LoadingScreen(modifier = Modifier.padding(contentPadding))
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(contentPadding),
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
+                state.order.forEach { section ->
+                    val row = state.rows[section]
+
+                    item(key = "header-${section.key}") {
+                        SectionHeader(
+                            section = section,
+                            reordering = state.reordering,
+                            canMoveUp = state.order.indexOf(section) > 0,
+                            canMoveDown = state.order.indexOf(section) < state.order.lastIndex,
+                            onMoveUp = { onMove(section, true) },
+                            onMoveDown = { onMove(section, false) },
+                        )
+                    }
+
+                    when {
+                        row == null -> Unit
+                        row.items.isEmpty() -> item(key = "message-${section.key}") {
+                            SectionMessage(
+                                if (row.failed) AYMR.strings.latest_section_failed else AYMR.strings.latest_section_empty,
+                            )
+                        }
+                        else -> item(key = "row-${section.key}") {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(row.items, key = { it.key }) { entry ->
+                                    CatalogCard(entry)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(
+    section: CatalogSection,
+    reordering: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(section.label),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
+        )
+        if (reordering) {
+            IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+                Icon(
+                    imageVector = Icons.Outlined.KeyboardArrowUp,
+                    contentDescription = stringResource(AYMR.strings.latest_move_up),
+                )
+            }
+            IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+                Icon(
+                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = stringResource(AYMR.strings.latest_move_down),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionMessage(stringRes: StringResource) {
+    Text(
+        text = stringResource(stringRes),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Start,
+        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun CatalogCard(entry: CatalogItem) {
+    Column(modifier = Modifier.width(POSTER_WIDTH)) {
+        AsyncImage(
+            model = entry.posterUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .width(POSTER_WIDTH)
+                .height(POSTER_HEIGHT)
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        )
+        Text(
+            text = entry.title,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        dateLine(entry)?.let { line ->
+            Text(
+                text = line,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** The date the tracker gave, written the way the phone writes a date; the raw value if it cannot be read. */
+private fun dateLine(entry: CatalogItem): String? {
+    val raw = entry.airDate ?: entry.year ?: return null
+    if (raw.length != 10) return raw
+    return runCatching {
+        LocalDate.parse(raw).format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault()))
+    }.getOrDefault(raw)
+}

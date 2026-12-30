@@ -15,12 +15,17 @@ import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 
 /**
- * The rows of the «آخر المسلسلات» page, read from the trackers.
+ * The rows of the «آخر المسلسلات» page.
  *
- * Two of them can serve a feed and they cover different ground: TMDB discovers films and series by
- * language, country and genre, and AniList is the only one that knows an anime's own airing dates.
- * The anime-only trackers (MAL, Kitsu, Shikimori, Bangumi) repeat what AniList already answers, so a
- * row is read from the one that owns its kind rather than from all of them at once.
+ * Three of his sources can serve a feed and they cover different ground: TMDB discovers films and
+ * series by language, country and genre; AniList is the only one that knows an anime's own airing
+ * dates; and Simkl adds what neither has, the Korean drama catalogue, the premieres that have not
+ * started yet, and the upcoming film releases. The anime-only trackers (MAL, Kitsu, Shikimori,
+ * Bangumi) repeat what AniList already answers, so a row is read from the source that owns its kind
+ * rather than from all of them at once.
+ *
+ * Two rows are partly extension work: no tracker here carries plays, so the plays row is TMDB's
+ * recorded-play genre plus whatever his extensions list under the play words.
  *
  * Nothing here is a per-title lookup: every call is a discovery call, and every answer is a list.
  */
@@ -31,6 +36,9 @@ object CatalogFeeds {
     private const val ANILIST = "https://graphql.anilist.co"
 
     private const val TIMEOUT_SECONDS = 20L
+
+    /** How many entries one row shows. */
+    private const val MAX_ROW = 24
 
     /** How long one row's answer is reused before it is read again. */
     private const val KEEP_MS = 30 * 60 * 1000L
@@ -67,9 +75,12 @@ object CatalogFeeds {
                 tmdb(key, "/discover/movie", "with_original_language=ar&sort_by=primary_release_date.desc", CatalogKind.FILM) +
                     tmdb(key, "/discover/tv", "with_original_language=ar&sort_by=first_air_date.desc", CatalogKind.SERIES)
 
+            // Simkl's Korean drama catalogue is 500 titles deep and carries an overview and a
+            // trailer for each; TMDB answers what is newest, which is what this page is about.
             CatalogSection.KOREAN ->
-                tmdb(key, "/discover/movie", "with_original_language=ko&sort_by=primary_release_date.desc", CatalogKind.FILM) +
-                    tmdb(key, "/discover/tv", "with_original_language=ko&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                tmdb(key, "/discover/tv", "with_original_language=ko&sort_by=first_air_date.desc", CatalogKind.SERIES) +
+                    tmdb(key, "/discover/movie", "with_original_language=ko&sort_by=primary_release_date.desc", CatalogKind.FILM) +
+                    quiet { CatalogSimkl.genre("tv", "korean-drama") }
 
             CatalogSection.ASIAN ->
                 tmdb(key, "/discover/tv", "with_original_language=zh&sort_by=first_air_date.desc", CatalogKind.SERIES) +
@@ -80,10 +91,12 @@ object CatalogFeeds {
                 tmdb(key, "/discover/movie", "with_original_language=hi&sort_by=primary_release_date.desc", CatalogKind.FILM) +
                     tmdb(key, "/discover/tv", "with_original_language=hi&sort_by=first_air_date.desc", CatalogKind.SERIES)
 
-            // A recorded play is a television film to TMDB, which is the nearest thing it has: there is
-            // no «play» genre, and no other tracker here carries one at all.
+            // A recorded play is a television film to TMDB, which is the nearest thing a tracker has:
+            // there is no «play» genre anywhere. The extensions are where plays really live, so the
+            // row is both, and a play an extension has opens as the entry it is.
             CatalogSection.PLAYS ->
-                tmdb(key, "/discover/tv", "with_original_language=ar&with_genres=10770&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                tmdb(key, "/discover/tv", "with_original_language=ar&with_genres=10770&sort_by=first_air_date.desc", CatalogKind.SERIES) +
+                    quiet { CatalogExtensionSearch.plays() }
 
             // Programmes are the television genres: talk, news and reality.
             CatalogSection.EGYPTIAN_PROGRAMS ->
@@ -92,9 +105,13 @@ object CatalogFeeds {
             CatalogSection.ARABIC_PROGRAMS ->
                 tmdb(key, "/discover/tv", "with_original_language=ar&with_genres=10767%7C10763%7C10764&sort_by=first_air_date.desc", CatalogKind.SERIES)
 
-            CatalogSection.ANIME -> anilist(ANILIST_AIRING, upcoming = false)
+            CatalogSection.ANIME ->
+                anilist(ANILIST_AIRING, upcoming = false) +
+                    quiet { CatalogSimkl.trending("anime") }
 
-            CatalogSection.SOON_FILMS -> tmdb(key, "/movie/upcoming", "", CatalogKind.FILM, upcoming = true)
+            CatalogSection.SOON_FILMS ->
+                tmdb(key, "/movie/upcoming", "", CatalogKind.FILM, upcoming = true) +
+                    quiet { CatalogSimkl.movieReleases() }
 
             CatalogSection.SOON_SERIES -> tmdb(
                 key,
@@ -102,12 +119,29 @@ object CatalogFeeds {
                 "sort_by=popularity.desc&first_air_date.gte=" + LocalDate.now().toString(),
                 CatalogKind.SERIES,
                 upcoming = true,
-            )
+            ) + quiet { CatalogSimkl.premieresSoon("tv") }
 
-            CatalogSection.SOON_ANIME -> anilist(ANILIST_UPCOMING, upcoming = true)
+            CatalogSection.SOON_ANIME ->
+                anilist(ANILIST_UPCOMING, upcoming = true) +
+                    quiet { CatalogSimkl.premieresSoon("anime") }
         }
-        return CatalogRow(section, items.distinctBy { it.key })
+        return CatalogRow(
+            section,
+            items
+                .distinctBy { it.key }
+                // TMDB and Simkl both carry the same title; the row shows it once, from whichever
+                // source answered first, which is the one that owns the row's kind.
+                .distinctBy { it.title.trim().lowercase() }
+                .take(MAX_ROW),
+        )
     }
+
+    /**
+     * One source failing is not the row failing: the row keeps what the other sources answered and
+     * says nothing about the one that did not, because a partial row is still a row he can use.
+     */
+    private suspend fun quiet(block: suspend () -> List<CatalogItem>): List<CatalogItem> =
+        runCatching { block() }.getOrElse { emptyList() }
 
     // ---- TMDB ----
 
