@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
@@ -28,17 +29,18 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -147,35 +149,67 @@ fun AppBar(
 
     scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
-    Column(
-        modifier = modifier,
-    ) {
-        TopAppBar(
-            navigationIcon = {
-                if (isActionMode) {
-                    IconButton(onClick = onCancelActionMode) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = stringResource(MR.strings.action_cancel),
-                        )
-                    }
-                } else {
-                    navigateUp?.let {
-                        IconButton(onClick = it) {
-                            UpIcon(navigationIcon = navigationIcon)
+    // Drawn here rather than with Material's TopAppBar, which fixes its own height: a title that
+    // needs a second line was clipped inside it with no mark at all, and he asked for the whole title
+    // instead of the dots. This bar is as tall as its title and nothing else about it changed - the
+    // same up button, the same actions, the same colour, the same window insets.
+    //
+    // [scrollBehavior] stays in the signature for the call sites that pass one. Material's pinned bar
+    // used it to tint itself as content scrolled underneath; a bar that grows cannot also be told how
+    // tall it is, and the tint is the only thing given up for that.
+    val containerColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceColorAtElevation(
+        elevation = if (isActionMode) 3.dp else 0.dp,
+    )
+    Column(modifier = modifier) {
+        Surface(color = containerColor) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(TopAppBarDefaults.windowInsets)
+                    .heightIn(min = 64.dp)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // The up button keeps the colour Material's bar gave it: the variant rather than
+                // the plain onSurface a bare Surface hands down.
+                CompositionLocalProvider(
+                    LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
+                ) {
+                    if (isActionMode) {
+                        IconButton(onClick = onCancelActionMode) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = stringResource(MR.strings.action_cancel),
+                            )
+                        }
+                    } else {
+                        navigateUp?.let {
+                            IconButton(onClick = it) {
+                                UpIcon(navigationIcon = navigationIcon)
+                            }
                         }
                     }
                 }
-            },
-            title = titleContent,
-            actions = actions,
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceColorAtElevation(
-                    elevation = if (isActionMode) 3.dp else 0.dp,
-                ),
-            ),
-            scrollBehavior = scrollBehavior,
-        )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Material's bar hands its title the title style and its own colour; a title that
+                    // grows must not also come out in a smaller font than it did before.
+                    ProvideTextStyle(value = MaterialTheme.typography.titleLarge) {
+                        titleContent()
+                    }
+                }
+                // The actions keep the same colour the up button has.
+                CompositionLocalProvider(
+                    LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
+                ) {
+                    actions()
+                }
+            }
+        }
     }
 }
 
@@ -191,11 +225,6 @@ fun AppBarTitle(
             Text(
                 text = title!!,
                 modifier = Modifier.weight(1f, false),
-                // The one place that still cuts: this title lives in a Material bar whose height is
-                // fixed by the component, so a second line has nowhere to go and would be clipped
-                // without a mark. Showing it in full needs a different bar, not a different Text.
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             val pillAlpha = if (isSystemInDarkTheme()) 0.12f else 0.08f
             Pill(
@@ -210,9 +239,6 @@ fun AppBarTitle(
             title?.let {
                 Text(
                     text = it,
-                    // Same reason as the counted title above: the bar's height is the component's.
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             subtitle?.let {
