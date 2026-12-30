@@ -282,9 +282,6 @@
     <string name="no_prev_episode">Previous Episode not found!</string>
     <string name="cast_episode_no_video">That episode exists, but its source gave no video</string>
     <string name="cast_no_episode_list">The episode list for this series could not be loaded</string>
-    <string name="air_day_dropped">Aired on %1$s</string>
-    <string name="air_day_weekly">Every %1$s</string>
-    <string name="air_day_next">Next: %1$s</string>
     <string name="no_available_videos">No available videos</string>
     <string name="crash_logs_failed">Failed to get logs</string>
     <string name="no_hosters">Hoster list is empty</string>

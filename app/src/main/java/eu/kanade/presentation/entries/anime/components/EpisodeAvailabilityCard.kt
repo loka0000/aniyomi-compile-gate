@@ -77,7 +77,6 @@ fun EpisodeAvailabilityCard(
     nextEpisode: String? = null,
     nextEpisodeDay: String? = null,
     scheduleLine: String? = null,
-    scheduleNext: String? = null,
     seasonLines: List<PartLineText> = emptyList(),
     guideLines: List<PartLineText> = emptyList(),
 ) {
@@ -175,7 +174,7 @@ fun EpisodeAvailabilityCard(
                 secondLine = if (index == 0) {
                     // The countdown is already the last part of nextEpisode (nextEpisodeLine adds
                     // it after the dot), so it is not joined a second time here.
-                    val second = listOfNotNull(nextEpisode, nextEpisodeDay, scheduleLine, scheduleNext)
+                    val second = listOfNotNull(nextEpisode, nextEpisodeDay, scheduleLine)
                         .joinToString(FACT_SEPARATOR)
                         .takeIf { it.isNotEmpty() }
                     // The face line and the second line saying the same facts would say them twice.

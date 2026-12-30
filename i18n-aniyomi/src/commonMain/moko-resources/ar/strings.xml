@@ -855,9 +855,6 @@
     <string name="pref_opensubtitles_test_summary">بيسأل OpenSubtitles إذا كان المفتاح مقبول.</string>
     <string name="pref_opensubtitles_test_ok">المفتاح شغّال</string>
     <string name="pref_opensubtitles_test_fail">المفتاح اترفض</string>
-    <string name="air_day_dropped">اتعرض %1$s</string>
-    <string name="air_day_next">الجاي: %1$s</string>
-    <string name="air_day_weekly">كل %1$s</string>
     <string name="cast_screen_row">بث الشاشة</string>
     <string name="cast_screen_unavailable">الموبايل ده مفيهوش شاشة بث تفتح.</string>
     <string name="player_hoster_failed">فشل تحميل الفيديوهات</string>
