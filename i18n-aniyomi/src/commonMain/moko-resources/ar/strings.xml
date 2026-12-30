@@ -1079,4 +1079,7 @@
     <string name="latest_item_trailer">الإعلان</string>
     <string name="latest_item_failed">مش قادر أجيب بيانات العمل ده من الموقع دلوقتي</string>
     <string name="latest_item_runtime">%1$d دقيقة</string>
+    <string name="latest_item_search">دوّر في الإضافات</string>
+    <string name="latest_search_all">كل الإضافات</string>
+    <string name="latest_search_title">دوّر على "%1$s"</string>
 </resources>

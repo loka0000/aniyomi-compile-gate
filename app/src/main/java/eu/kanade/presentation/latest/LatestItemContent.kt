@@ -14,7 +14,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -49,6 +51,7 @@ fun LatestItemContent(
     item: CatalogItem,
     state: LatestItemScreenModel.State,
     onBack: () -> Unit,
+    onSearch: () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
 
@@ -57,6 +60,14 @@ fun LatestItemContent(
             AppBar(
                 title = item.title,
                 navigateUp = onBack,
+                actions = {
+                    IconButton(onClick = onSearch) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = stringResource(AYMR.strings.latest_item_search),
+                        )
+                    }
+                },
             )
         },
     ) { contentPadding ->

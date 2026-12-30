@@ -1118,4 +1118,7 @@
     <string name="latest_item_trailer">Trailer</string>
     <string name="latest_item_failed">The tracker could not be asked about this one right now</string>
     <string name="latest_item_runtime">%1$d min</string>
+    <string name="latest_item_search">Search the extensions</string>
+    <string name="latest_search_all">All extensions</string>
+    <string name="latest_search_title">Search for "%1$s"</string>
 </resources>
