@@ -75,7 +75,7 @@
         <item quantity="one">For %d entry</item>
         <item quantity="other">For %d entries</item>
     </plurals>
-    <plurals name="notification_episodes_generic">
+    <plurals name="notification_episodes_badge">
         <item quantity="one">%1$d new episode</item>
         <item quantity="other">%1$d new episodes</item>
     </plurals>

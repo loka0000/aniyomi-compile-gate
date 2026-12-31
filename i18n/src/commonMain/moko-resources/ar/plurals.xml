@@ -16,7 +16,7 @@
         <item quantity="many">الفصول %1$s و%2$d فصول أخرى</item>
         <item quantity="other">الفصول %1$s و%2$d فصول أخرى</item>
     </plurals>
-    <plurals name="notification_episodes_generic">
+    <plurals name="notification_episodes_badge">
         <item quantity="zero">لا توجد حلقات جديدة</item>
         <!-- The digit stays in every form that can be spoken: the badge is read out by TalkBack,
              and a form without one announced «حلقة جديدة» with no number. Arabic wants the

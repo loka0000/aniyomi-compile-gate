@@ -301,7 +301,7 @@ object HomeScreen : Screen() {
                                 val desc = when {
                                     episodes > 0 && chapters > 0 -> {
                                         val first = pluralStringResource(
-                                            MR.plurals.notification_episodes_generic,
+                                            MR.plurals.notification_episodes_badge,
                                             count = episodes,
                                             episodes,
                                         )
@@ -313,7 +313,7 @@ object HomeScreen : Screen() {
                                         "$first · $second"
                                     }
                                     episodes > 0 -> pluralStringResource(
-                                        MR.plurals.notification_episodes_generic,
+                                        MR.plurals.notification_episodes_badge,
                                         count = episodes,
                                         episodes,
                                     )
