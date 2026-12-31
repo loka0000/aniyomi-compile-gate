@@ -745,6 +745,7 @@ object AnimeParts {
             ?: return emptyList()
         val nodes = LinkedHashMap<Long, Node>()
         reading("anilist:entry", failures) { readAnilist(listOf(start)) }
+            ?.also { if (it.isEmpty()) failures.add("anilist:entry") }
             ?.forEach { nodes[it.id] = it }
         // The chain is walked both ways from the entry he is on: its precursors back to the first
         // part, then its sequels forward. Two rounds are enough for the neighbours to name the rest.
@@ -756,6 +757,10 @@ object AnimeParts {
                 .take(MAX_ENTRIES)
             if (wanted.isEmpty()) return@repeat
             reading("anilist:neighbours", failures) { readAnilist(wanted) }
+                // Fewer entries than were asked for is a cut chain, and a cut chain must not be
+                // cached as the whole series: the guide can write what this answer says over the
+                // parts it already holds.
+                ?.also { read -> if (read.size < wanted.size) failures.add("anilist:neighbours") }
                 ?.forEach { nodes[it.id] = it }
         }
         if (nodes.isEmpty()) return emptyList()
@@ -800,6 +805,40 @@ object AnimeParts {
             next = seriesBeyond(nodes, node, ahead) { it.sequelIds }
         }
         return ordered.toList()
+    }
+
+    /** How many links one walk follows past films and specials before it gives up. */
+    private const val MAX_LINK_HOPS = 4
+
+    /**
+     * The next television entry in one direction, walking past what is not a season.
+     *
+     * A catalogue files a film, a recap or an OVA between two seasons: Bangumi's subject 203526 lists
+     * the 2020 film as the sequel of the first season and does not list the second season beside it,
+     * and MAL and AniList do the same with recap films. Stepping only to a neighbour that is itself a
+     * series stopped the walk at the film, so the season behind it was never read - and the film was
+     * drawn as the next season instead. The links are the catalogue's own; walking through one is
+     * following them, and a film that is passed over is kept as a film, not as a season.
+     */
+    private fun seriesBeyond(
+        nodes: Map<Long, Node>,
+        from: Node,
+        seen: Set<Long>,
+        links: (Node) -> List<Long>,
+    ): Node? {
+        val queue = ArrayDeque(links(from))
+        val visited = seen.toMutableSet()
+        var hops = 0
+        while (queue.isNotEmpty() && hops < MAX_LINK_HOPS) {
+            hops++
+            val id = queue.removeFirst()
+            if (!visited.add(id)) continue
+            val node = nodes[id] ?: continue
+            if (node.kind == "series") return node
+            // Not a season: the series beyond it is still this one's next entry.
+            queue.addAll(links(node))
+        }
+        return null
     }
 
     /**
@@ -901,6 +940,29 @@ object AnimeParts {
      * in half there would be a split that never happened. A real cour break is a season, so it is
      * far past this line.
      */
+    /**
+     * How far apart two entries of one start year can start and still be the same season.
+     *
+     * Three months: a season runs about that long, so the next one to start in the same year starts
+     * after this line, and a part that slipped a few weeks stays on the near side of it.
+     */
+    private const val SAME_SEASON_DAYS = 90L
+
+    /**
+     * Whether two entries that share a season key started close enough to be one season.
+     *
+     * A missing day on either side is not evidence of a second season, so it keeps them together:
+     * the wrong that matters here is inventing a season break, not missing one.
+     */
+    private fun startsInSameSeason(first: String?, second: String?): Boolean {
+        val before = first?.let { runCatching { java.time.LocalDate.parse(it.take(10)) }.getOrNull() } ?: return true
+        val after = second?.let { runCatching { java.time.LocalDate.parse(it.take(10)) }.getOrNull() } ?: return true
+        return kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(before, after)) <= SAME_SEASON_DAYS
+    }
+
+    /** How short a run can be and still be a cour of its own. */
+    private const val MIN_COUR_EPISODES = 2
+
     private const val COUR_BREAK_DAYS = 60L
 
     /**
@@ -1716,6 +1778,22 @@ object AnimeParts {
         )
     }
 
+    /**
+     * A day as a catalogue writes it, as yyyy-mm-dd, or null when it names no whole day.
+     *
+     * Bangumi writes dates as 2022年9月28日, MAL and the rest as 2022-09-28: the three numbers are
+     * what both have, and a value that does not hold three of them is not a day.
+     */
+    private fun dayOf(value: String): String? {
+        val numbers = Regex("\\d+").findAll(value).map { it.value }.toList()
+        if (numbers.size < 3) return null
+        val year = numbers[0].toIntOrNull() ?: return null
+        val month = numbers[1].toIntOrNull() ?: return null
+        val day = numbers[2].toIntOrNull() ?: return null
+        if (year < 1900 || month !in 1..12 || day !in 1..31) return null
+        return String.format(java.util.Locale.ROOT, "%04d-%02d-%02d", year, month, day)
+    }
+
     // ---- Simkl ----
 
     /**
@@ -1894,14 +1972,19 @@ object AnimeParts {
                         state = when {
                             air == null -> State.UNKNOWN
                             air > today -> State.NOT_YET
-                            // Started, and still an episode ahead: running. A season with nothing ahead
-                            // is left unknown rather than called finished, which TMDB did not say.
+                            // Started, and still an episode ahead: running.
                             nextDay != null -> State.AIRING
+                            // Every episode the season has is dated, and all of them are behind us:
+                            // it is over, and TMDB said so with those dates. It used to fall to
+                            // unknown, so a completed twelve-episode season read «started <date>»
+                            // and was never struck through.
+                            dates.size >= (episodes ?: 0) && dates.isNotEmpty() -> State.FINISHED
                             else -> State.UNKNOWN
                         },
                         startDate = air,
                         nextEpisode = null,
                         nextAirDate = nextDay,
+                        aired = airedDays.takeIf { dates.isNotEmpty() },
                         seasonKey = air?.take(4).orEmpty(),
                     ),
                 ),
