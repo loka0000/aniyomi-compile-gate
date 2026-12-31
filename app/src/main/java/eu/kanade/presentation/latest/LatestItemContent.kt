@@ -57,9 +57,9 @@ fun LatestItemContent(
     state: LatestItemScreenModel.State,
     onBack: () -> Unit,
     onSearch: () -> Unit,
-    playingEpisode: Int? = null,
+    playingEpisode: Pair<Int?, Int>? = null,
     /** Why an episode would not play, by episode number, so the row says it instead of a toast. */
-    failures: Map<Int, CatalogPlayback.Result> = emptyMap(),
+    failures: Map<Pair<Int?, Int>, CatalogPlayback.Result> = emptyMap(),
     onPlay: (CatalogEpisode) -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
@@ -202,8 +202,8 @@ fun LatestItemContent(
                 items(detail.episodes, key = { "${it.season ?: 0}-${it.number}" }) { episode ->
                     EpisodeRow(
                         episode = episode,
-                        playing = playingEpisode == episode.number,
-                        failure = failures[episode.number],
+                        playing = playingEpisode == (episode.season to episode.number),
+                        failure = failures[episode.season to episode.number],
                         onClick = { onPlay(episode) },
                     )
                 }

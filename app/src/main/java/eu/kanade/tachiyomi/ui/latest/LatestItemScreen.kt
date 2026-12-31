@@ -33,8 +33,13 @@ class LatestItemScreen(
         val state by screenModel.state.collectAsState()
 
         var choosingExtension by remember { mutableStateOf(false) }
-        var playingEpisode by remember { mutableStateOf<Int?>(null) }
-        var failures by remember { mutableStateOf<Map<Int, CatalogPlayback.Result>>(emptyMap()) }
+        // Keyed by the episode's place in the list - its season and its number - and not by the
+        // number alone: a series with two seasons has an episode 1 in each, and a press on S2E1
+        // used to spin S1E1 and put the reason on the wrong row.
+        var playingEpisode by remember { mutableStateOf<Pair<Int?, Int>?>(null) }
+        var failures by remember {
+            mutableStateOf<Map<Pair<Int?, Int>, CatalogPlayback.Result>>(emptyMap())
+        }
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         val playerPreferences: PlayerPreferences by injectLazy()
@@ -50,9 +55,10 @@ class LatestItemScreen(
                 // One play at a time: a second press while the extensions are being asked would
                 // start a second search over the same title.
                 if (playingEpisode == null) {
-                    playingEpisode = episode.number
+                    val key = episode.season to episode.number
+                    playingEpisode = key
                     // The old reason goes as the new attempt starts, so the row never shows a stale one.
-                    failures = failures - episode.number
+                    failures = failures - key
                     scope.launch {
                         val result = CatalogPlayback.play(
                             context = context,
@@ -64,7 +70,7 @@ class LatestItemScreen(
                         // The reason goes on the episode's own row and stays there; a toast would
                         // have taken it away again before he could read it.
                         if (result != CatalogPlayback.Result.Started) {
-                            failures = failures + (episode.number to result)
+                            failures = failures + (key to result)
                         }
                     }
                 }
