@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.player.controls.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -60,6 +61,9 @@ fun SubtitleCoverBar(
     centerY: Float,
     movable: Boolean,
     onCenterChange: (Float, Float) -> Unit,
+    onTap: () -> Unit = {},
+    /** The tap's place across the screen, 0 at the left edge and 1 at the right. */
+    onDoubleTap: (fractionX: Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -126,6 +130,18 @@ fun SubtitleCoverBar(
                                     )
                                     dragX = 0f
                                     dragY = 0f
+                                },
+                            )
+                        }
+                        // The bar sits above the gesture layer, and a hit test stops at the
+                        // topmost pointer node: while it could be moved, every tap inside its
+                        // rectangle was swallowed - no controls, no double-tap seek. The same
+                        // gestures are answered here instead.
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onTap = { onTap() },
+                                onDoubleTap = { offset ->
+                                    onDoubleTap((offset.x / size.width).coerceIn(0f, 1f))
                                 },
                             )
                         }

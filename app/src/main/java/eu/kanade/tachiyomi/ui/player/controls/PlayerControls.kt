@@ -255,6 +255,26 @@ fun PlayerControls(
                 playerPreferences.subtitleCoverBarCenterX().set(x)
                 playerPreferences.subtitleCoverBarCenterY().set(y)
             },
+            // The same two gestures the layer under it answers: the bar is above that layer, so a
+            // tap inside its rectangle reached nothing else.
+            onTap = {
+                if (controlsShown) viewModel.hideControls() else viewModel.showControls()
+            },
+            onDoubleTap = { fraction ->
+                if (features.gestures().get() && !areControlsLocked) {
+                    when {
+                        fraction > 0.6f -> {
+                            if (!viewModel.isSeekingForwards.value) viewModel.updateSeekAmount(0)
+                            viewModel.handleRightDoubleTap()
+                        }
+                        fraction < 0.4f -> {
+                            if (viewModel.isSeekingForwards.value) viewModel.updateSeekAmount(0)
+                            viewModel.handleLeftDoubleTap()
+                        }
+                        else -> viewModel.handleCenterDoubleTap()
+                    }
+                }
+            },
         )
     }
     // The number leaves on its own a moment after the last tap, so nothing stays on the video.
