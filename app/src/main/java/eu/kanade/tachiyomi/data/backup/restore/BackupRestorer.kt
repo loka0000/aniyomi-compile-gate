@@ -127,10 +127,15 @@ class BackupRestorer(
 
         coroutineScope {
             if (options.categories) {
+                // Waited for, not launched beside the rest. The app settings map the default
+                // category and every category-id preference by the *name* of a category in the
+                // backup, and the library entries hang themselves off categories by name too - so
+                // whichever of them won the race found no categories and skipped itself in silence,
+                // and the restore then reported a clean run over settings it had not written.
                 restoreCategories(
                     backupAnimeCategories = backup.backupAnimeCategories,
                     backupMangaCategories = backup.backupCategories,
-                )
+                ).join()
             }
             if (options.appSettings) {
                 restoreAppPreferences(backup.backupPreferences, backup.backupCategories.takeIf { options.categories })
