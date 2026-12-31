@@ -40,10 +40,9 @@ fun ExtensionRepoCreateDialog(
         confirmButton = {
             TextButton(
                 enabled = name.isNotEmpty() && !nameAlreadyExists,
-                onClick = {
-                    onCreate(name)
-                    onDismissRequest()
-                },
+                // Closed by the model when the repo is really in: dismissing here closed it before
+                // the answer came back, so a URL it refused was gone by the time he read why.
+                onClick = { onCreate(name) },
             ) {
                 Text(text = stringResource(MR.strings.action_add))
             }
