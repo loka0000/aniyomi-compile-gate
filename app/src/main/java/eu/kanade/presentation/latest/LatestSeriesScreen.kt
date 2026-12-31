@@ -20,7 +20,6 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SwapVert
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,11 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImagePainter
-import coil3.compose.SubcomposeAsyncImage
-import coil3.compose.SubcomposeAsyncImageContent
+import coil3.compose.AsyncImage
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.tachiyomi.data.catalog.CatalogFailure
 import eu.kanade.tachiyomi.data.catalog.CatalogItem
@@ -206,27 +202,23 @@ private fun CatalogCard(entry: CatalogItem, onClick: () -> Unit) {
     ) {
         // A poster that does not come is drawn as a card with the title on it, not as an empty hole:
         // a tracker entry with no poster, a dead link and a host that refuses the request all used to
-        // look like the same grey rectangle, which is what «الصور ما بتجيش» looked like.
-        SubcomposeAsyncImage(
-            model = entry.posterUrl,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+        // look like the same grey rectangle, which is what «الصور ما بتجيش» looked like. The title
+        // card is drawn under the poster and stays there when the poster never arrives, so there is
+        // no state to get wrong.
+        Box(
             modifier = Modifier
                 .width(POSTER_WIDTH)
                 .height(POSTER_HEIGHT)
                 .clip(MaterialTheme.shapes.medium)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
-            when (painter.state) {
-                is AsyncImagePainter.State.Success -> SubcomposeAsyncImageContent()
-                is AsyncImagePainter.State.Loading -> Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.width(20.dp), strokeWidth = 2.dp)
-                }
-                else -> PosterFallback(entry.title)
-            }
+            PosterFallback(entry.title)
+            AsyncImage(
+                model = entry.posterUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
         Text(
             text = entry.title,
