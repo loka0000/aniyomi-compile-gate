@@ -20,7 +20,9 @@ object DownloadFailure {
     /** The sentence for [throwable]: no network, a refused request, a full disk, or none of those. */
     fun message(context: Context, throwable: Throwable): String = when (kind(throwable)) {
         Kind.NETWORK -> context.stringResource(AYMR.strings.download_failed_network)
-        Kind.HTTP -> context.stringResource(AYMR.strings.download_failed_http, httpCode(throwable))
+        // Empty rather than null: this branch is only reached with a code, and the sentence takes
+        // a string where the code cannot be read.
+        Kind.HTTP -> context.stringResource(AYMR.strings.download_failed_http, httpCode(throwable).orEmpty())
         Kind.STORAGE -> context.stringResource(AYMR.strings.download_failed_storage)
         Kind.UNKNOWN -> context.stringResource(AYMR.strings.download_failed_unknown)
     }
