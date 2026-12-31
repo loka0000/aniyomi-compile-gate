@@ -35,4 +35,6 @@ data class CatalogDetail(
     val seasonsShown: Int? = null,
     /** True when the tracker could not be asked; the page then shows only what the row knew. */
     val failed: Boolean = false,
+    /** Why the page is what it is, so it can say it instead of standing empty. */
+    val failure: CatalogFailure? = null,
 )

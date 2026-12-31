@@ -47,7 +47,20 @@ object CatalogDetailLoader {
         "tmdb" -> runCatching { tmdb(item) }
         "anilist" -> runCatching { anilist(item) }
         else -> Result.failure(IOException("no source"))
-    }.getOrElse { fallback(item) }
+    }.getOrElse { throwable ->
+        // The page says why it is empty. A missing TMDB key left it blank with nothing at all, while
+        // the rows above it already said «القسم ده محتاج مفتاح TMDB من الإعدادات».
+        fallback(item).copy(
+            failure = if (throwable is MissingTmdbKey) {
+                CatalogFailure.MissingTmdbKey
+            } else {
+                CatalogFailure.Unreachable(item.sourceId, throwable.javaClass.simpleName)
+            },
+        )
+    }
+
+    /** The TMDB key is not set, which is a different thing from TMDB being unreachable. */
+    private class MissingTmdbKey : IOException("no TMDB key")
 
     /** What the page can still say when the tracker could not be asked. */
     private fun fallback(item: CatalogItem) = CatalogDetail(
@@ -77,7 +90,9 @@ object CatalogDetailLoader {
         val episodes = if (type == "movies") {
             emptyList()
         } else {
-            val array = runCatching { JSONArray(get("$SIMKL_API/$type/episodes/${item.remoteId}?${simklParams()}", true)) }
+            val array = runCatching {
+                JSONArray(get("$SIMKL_API/$type/episodes/${item.remoteId}?${simklParams()}", true))
+            }
                 .getOrNull()
             readSimklEpisodes(array)
         }
@@ -125,7 +140,7 @@ object CatalogDetailLoader {
 
     private suspend fun tmdb(item: CatalogItem): CatalogDetail {
         val key = Injekt.get<TmdbPreferences>().apiKey().get()
-        if (key.isBlank()) throw IOException("no TMDB key")
+        if (key.isBlank()) throw MissingTmdbKey()
         val path = if (item.kind == CatalogKind.FILM) "movie" else "tv"
         val language = Locale.getDefault().language.ifBlank { "en" }
         var root = JSONObject(
@@ -142,7 +157,10 @@ object CatalogDetailLoader {
         val trailer = videos?.let { list ->
             (0 until list.length())
                 .mapNotNull { list.optJSONObject(it) }
-                .firstOrNull { it.optString("site").equals("YouTube", true) && it.optString("type").equals("Trailer", true) }
+                .firstOrNull {
+                    it.optString("site").equals("YouTube", true) &&
+                        it.optString("type").equals("Trailer", true)
+                }
                 ?.optString("key")
                 ?.takeIf { it.isNotBlank() }
         }?.let { "https://www.youtube.com/watch?v=$it" }
@@ -171,14 +189,22 @@ object CatalogDetailLoader {
                 .takeIf { it.isNotBlank() },
             endDate = root.optString("last_air_date").takeIf { it.isNotBlank() },
             status = root.optString("status").takeIf { it.isNotBlank() },
-            genres = readStrings(root.optJSONArray("genres")?.let { array ->
-                JSONArray((0 until array.length()).mapNotNull { array.optJSONObject(it)?.optString("name") })
-            }),
+            genres = readStrings(
+                root.optJSONArray("genres")?.let { array ->
+                    JSONArray((0 until array.length()).mapNotNull { array.optJSONObject(it)?.optString("name") })
+                },
+            ),
             runtimeMinutes = runtime,
             trailerUrl = trailer ?: item.trailerUrl,
             episodes = episodes,
             // The page reads at most this many seasons; when there are more it says so.
-            seasonsShown = if (item.kind != CatalogKind.FILM && seasons > TMDB_SEASON_LIMIT) TMDB_SEASON_LIMIT else null,
+            seasonsShown = if (item.kind != CatalogKind.FILM &&
+                seasons > TMDB_SEASON_LIMIT
+            ) {
+                TMDB_SEASON_LIMIT
+            } else {
+                null
+            },
         )
     }
 
@@ -275,8 +301,10 @@ object CatalogDetailLoader {
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 
     private fun simklParams(): String =
-        "client_id=" + encode(SimklApi.CLIENT_ID) +
-            "&app-name=aniyomi&app-version=" + encode(BuildConfig.VERSION_NAME)
+        "client_id=" +
+            encode(SimklApi.CLIENT_ID) +
+            "&app-name=aniyomi&app-version=" +
+            encode(BuildConfig.VERSION_NAME)
 
     private suspend fun get(url: String, withSimklToken: Boolean = false): String = withContext(Dispatchers.IO) {
         val body = fetch(url, withSimklToken)

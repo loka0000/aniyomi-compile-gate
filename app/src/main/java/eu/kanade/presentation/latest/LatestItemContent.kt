@@ -33,6 +33,7 @@ import coil3.compose.AsyncImage
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.tachiyomi.data.catalog.CatalogDetail
 import eu.kanade.tachiyomi.data.catalog.CatalogEpisode
+import eu.kanade.tachiyomi.data.catalog.CatalogFailure
 import eu.kanade.tachiyomi.data.catalog.CatalogItem
 import eu.kanade.tachiyomi.data.catalog.CatalogPlayback
 import eu.kanade.tachiyomi.ui.latest.LatestItemScreenModel
@@ -170,10 +171,31 @@ fun LatestItemContent(
                 }
                 if (detail.episodes.isEmpty()) {
                     item(key = "no-episodes") {
+                        // The reason the list is empty, when there is one: the page used to stand
+                        // blank beside a row that already knew why.
+                        val reason = when (val failure = detail.failure) {
+                            CatalogFailure.MissingTmdbKey ->
+                                stringResource(AYMR.strings.latest_section_no_tmdb_key)
+                            is CatalogFailure.Unreachable -> stringResource(
+                                AYMR.strings.latest_section_unreachable,
+                                failure.source,
+                                failure.exception,
+                            )
+                            is CatalogFailure.Http -> stringResource(
+                                AYMR.strings.latest_section_http,
+                                failure.source,
+                                failure.code.toString(),
+                            )
+                            null -> stringResource(AYMR.strings.latest_item_no_episodes)
+                        }
                         Text(
-                            text = stringResource(AYMR.strings.latest_item_no_episodes),
+                            text = reason,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (detail.failure != null) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
                     }
                 }
