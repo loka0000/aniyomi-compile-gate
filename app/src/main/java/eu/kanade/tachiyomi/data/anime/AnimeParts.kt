@@ -699,12 +699,19 @@ object AnimeParts {
                     // A read that came back empty is a failed read, not a neighbour that is not
                     // there: a 200 with no attributes, or a chain entry the service dropped, looked
                     // like a short series and was cached as one.
+                    val id = chunk[index]
+                    val gone = result.exceptionOrNull() is EntryGone ||
+                        (result.isSuccess && result.getOrNull() == null)
                     if (result.isFailure || result.getOrNull() == null) {
-                        // An entry that fails the same way on read after read is gone, not late:
-                        // counting the strikes lets the chain settle instead of staying partial for
-                        // good and never being cached.
-                        val id = chunk[index]
-                        if (strike(source, id)) failures.add("$id")
+                        // Only an answer that says there is no such entry is a strike: a timeout, a
+                        // refused connection or a 429 is the network, and counting it made a
+                        // catalogue's bad minute a season that vanished for good. An entry that
+                        // really is gone is struck, and three separate reads of that settle it.
+                        if (gone) strike(source, id)
+                        failures.add("$id")
+                    } else {
+                        // It answered: whatever was counted against it is not true any more.
+                        clearStrike(source, id)
                     }
                     result.getOrNull()
                 }.filterNotNull()
@@ -959,6 +966,9 @@ object AnimeParts {
     private fun nextSeasonNumber(seasons: List<Season>): Int =
         (seasons.maxOfOrNull { it.number } ?: 0) + 1
 
+    /** The catalogue's own answer that there is no such entry, as opposed to being busy. */
+    private class EntryGone(url: String) : IOException("the catalogue has no entry at $url")
+
     /** How many separate reads an entry may fail before it counts as gone. */
     private const val DEAD_AFTER = 3
 
@@ -980,6 +990,19 @@ object AnimeParts {
         val kept = stored.filterNot { it.startsWith("$key|") }
         preferences.set(kept.toSet() + "$key|$next")
         return next < DEAD_AFTER
+    }
+
+    /** Forgets what was counted against an entry that has just answered. */
+    private fun clearStrike(source: String, id: Long) {
+        if (source.isEmpty()) return
+        runCatching {
+            val preferences = Injekt.get<tachiyomi.domain.library.service.LibraryPreferences>()
+                .partsUnreadableNeighbours()
+            val stored = preferences.get()
+            val key = "$source:$id"
+            if (stored.none { it.startsWith("$key|") }) return
+            preferences.set(stored.filterNot { it.startsWith("$key|") }.toSet())
+        }
     }
 
     /** Whether [source] has failed entry [id] often enough that it is treated as gone. */
@@ -1423,6 +1446,7 @@ object AnimeParts {
             // and not turned into an empty answer: the guide has to tell a service it could not
             // reach from one that answered with nothing, and a swallowed error made the two look
             // exactly the same. Every caller of this sits inside a catch of its own.
+            if (response.code == 404 || response.code == 410) throw EntryGone("anilist")
             if (!response.isSuccessful) throw IOException("AniList answered ${response.code}")
             JSONObject(response.body.string())
         }
@@ -1437,6 +1461,7 @@ object AnimeParts {
         val call = Injekt.get<NetworkHelper>().client.newCall(request)
         call.timeout().timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
         call.execute().use { response ->
+            if (response.code == 404 || response.code == 410) throw EntryGone(url)
             if (!response.isSuccessful) throw IOException("$url answered ${response.code}")
             JSONObject(response.body.string())
         }
@@ -1452,6 +1477,7 @@ object AnimeParts {
         val call = Injekt.get<NetworkHelper>().client.newCall(request)
         call.timeout().timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
         call.execute().use { response ->
+            if (response.code == 404 || response.code == 410) throw EntryGone(url)
             if (!response.isSuccessful) throw IOException("$url answered ${response.code}")
             JSONObject(response.body.string())
         }
@@ -1466,6 +1492,7 @@ object AnimeParts {
         val call = Injekt.get<NetworkHelper>().client.newCall(request)
         call.timeout().timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
         call.execute().use { response ->
+            if (response.code == 404 || response.code == 410) throw EntryGone(url)
             if (!response.isSuccessful) throw IOException("$url answered ${response.code}")
             org.json.JSONArray(response.body.string())
         }
@@ -1485,7 +1512,11 @@ object AnimeParts {
     ): List<Season> {
         val start = remoteId ?: shikimoriSearch(title) ?: return emptyList()
         val nodes = LinkedHashMap<Long, Node>()
-        readShikimori(start)?.let { nodes[it.id] = it }
+        // A root read that came back with nothing is a failure, not a series with no parts: MAL
+        // and AniList already say so, and these four answered «nothing» as if it were the truth.
+        val root = reading("shikimori:entry", failures) { readShikimori(start) }
+        if (root == null) failures.add("shikimori:entry")
+        root?.let { nodes[it.id] = it }
         repeat(2) {
             val known = nodes.keys.toSet()
             val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
@@ -1607,7 +1638,11 @@ object AnimeParts {
     ): List<Season> {
         val start = remoteId ?: kitsuSearch(title) ?: return emptyList()
         val nodes = LinkedHashMap<Long, Node>()
-        readKitsu(start)?.let { nodes[it.id] = it }
+        // A root read that came back with nothing is a failure, not a series with no parts: MAL
+        // and AniList already say so, and these four answered «nothing» as if it were the truth.
+        val root = reading("kitsu:entry", failures) { readKitsu(start) }
+        if (root == null) failures.add("kitsu:entry")
+        root?.let { nodes[it.id] = it }
         repeat(2) {
             val known = nodes.keys.toSet()
             val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
@@ -1738,7 +1773,11 @@ object AnimeParts {
     ): List<Season> {
         val start = remoteId ?: bangumiSearch(title) ?: return emptyList()
         val nodes = LinkedHashMap<Long, Node>()
-        readBangumi(start)?.let { nodes[it.id] = it }
+        // A root read that came back with nothing is a failure, not a series with no parts: MAL
+        // and AniList already say so, and these four answered «nothing» as if it were the truth.
+        val root = reading("bangumi:entry", failures) { readBangumi(start) }
+        if (root == null) failures.add("bangumi:entry")
+        root?.let { nodes[it.id] = it }
         repeat(2) {
             val known = nodes.keys.toSet()
             val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
@@ -1887,7 +1926,11 @@ object AnimeParts {
     ): List<Season> {
         val start = remoteId ?: simklSearch(title) ?: return emptyList()
         val nodes = LinkedHashMap<Long, Node>()
-        readSimkl(start)?.let { nodes[it.id] = it }
+        // A root read that came back with nothing is a failure, not a series with no parts: MAL
+        // and AniList already say so, and these four answered «nothing» as if it were the truth.
+        val root = reading("simkl:entry", failures) { readSimkl(start) }
+        if (root == null) failures.add("simkl:entry")
+        root?.let { nodes[it.id] = it }
         repeat(2) {
             val known = nodes.keys.toSet()
             val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
