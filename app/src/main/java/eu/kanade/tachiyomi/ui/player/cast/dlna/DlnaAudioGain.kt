@@ -394,6 +394,8 @@ object DlnaAudioGain {
         // collect the audio PES packets: a PES owns only the packets of the audio pid
         val audioPacket = BooleanArray(count)
         val pesList = ArrayList<Pes>()
+        /** Where each PES that was read at all sits, so the ones that are rebuilt can be marked. */
+        val pesSpan = HashMap<Int, Int>()
         var open: Int = -1
         var streamId = 0xC0
         var buffer = ByteArray(0)
@@ -405,6 +407,7 @@ object DlnaAudioGain {
                 streamId = id
                 if (pts != null && adts.isNotEmpty()) {
                     pesList.add(Pes(open, id, pts, adts))
+                    pesSpan[open] = last
                 }
             }
             open = -1
@@ -413,7 +416,6 @@ object DlnaAudioGain {
 
         for (i in 0 until count) {
             if (pidAt(i) != audioPid) continue
-            audioPacket[i] = true
             if (pusiAt(i)) {
                 closeOpen(i)
                 open = i
@@ -467,6 +469,15 @@ object DlnaAudioGain {
             byFirst[last.firstPacket] = last.pts to chunk.toByteArray()
         }
         if (byFirst.isEmpty()) return null
+
+        // Only a PES this stage really rebuilds leaves the output. Every packet of the audio pid
+        // used to be flagged here and then skipped, so a PES that failed to parse - or one that
+        // ended with no frames to carry - had its audio taken out of the segment instead of being
+        // copied through as it came.
+        for ((first, last) in pesSpan) {
+            if (!byFirst.containsKey(first)) continue
+            for (i in first..last) audioPacket[i] = true
+        }
 
         // rebuild: everything copied, only the audio packets replaced
         val out = java.io.ByteArrayOutputStream(seg.size + 64 * 1024)
