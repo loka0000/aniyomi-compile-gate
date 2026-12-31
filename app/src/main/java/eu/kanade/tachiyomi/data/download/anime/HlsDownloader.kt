@@ -85,8 +85,13 @@ class HlsDownloader(client: OkHttpClient) {
         // A resume is only the same download when the fingerprint matches *and* the state describes
         // this playlist: a re-served playlist with a different segment count used to be joined from
         // the old segments, and the episode came out complete-looking with the wrong pieces in it.
+        // The state is tied to this playlist and not only to the video: the same video with a
+        // different list of segments - a re-served playlist, another rendition, a shifted window - is
+        // a different download, and joining the old bytes behind the new list gave a file that
+        // looked complete with the wrong pieces in it. The count alone was no evidence at all.
+        val playlistFingerprint = "$fingerprint:${plan.segments.joinToString(",").hashCode()}"
         val resumed = resume?.takeIf {
-            it.fingerprint == fingerprint &&
+            it.fingerprint == playlistFingerprint &&
                 it.segments.isNotEmpty() &&
                 it.totalBytes == plan.segments.size.toLong()
         }
@@ -95,10 +100,16 @@ class HlsDownloader(client: OkHttpClient) {
         // download paused at 1080p and started again at 720p was joined behind the 1080p
         // initialisation segment - a mux that either failed (and paid for the transfer twice) or
         // played wrong. The fingerprint already refused the state; the files it describes go too.
-        if (resume != null && resumed == null) {
+        if (resumed == null) {
+            // Cleared whether there was a state to refuse or none at all: a segment or an init file
+            // left in this folder by an earlier attempt is not part of this plan, and the init file
+            // was reused whenever it happened to exist.
             dir.listFiles()?.forEach { it.delete() }
         }
-        var state = resumed ?: PartialDownloadState(fingerprint = fingerprint, totalBytes = plan.segments.size.toLong())
+        var state = resumed ?: PartialDownloadState(
+            fingerprint = playlistFingerprint,
+            totalBytes = plan.segments.size.toLong(),
+        )
         onState(state)
 
         plan.initSegment?.let { initUrl ->
@@ -220,6 +231,9 @@ class HlsDownloader(client: OkHttpClient) {
     /** Reads a media playlist, or returns null when it is not something this downloader can join. */
     private fun parseMedia(text: String, playlistUrl: String): HlsPlan? {
         if (!text.contains("#EXTINF")) return null
+        // A live playlist has no end: downloading its current window and calling it a finished
+        // episode cut the episode short at whatever was published when he pressed.
+        if (!text.lineSequence().any { it.trim() == "#EXT-X-ENDLIST" }) return null
         if (text.contains("#EXT-X-BYTERANGE")) return null
         if (text.lineSequence().any { it.startsWith("#EXT-X-KEY:") && !it.contains("METHOD=NONE") }) return null
 
