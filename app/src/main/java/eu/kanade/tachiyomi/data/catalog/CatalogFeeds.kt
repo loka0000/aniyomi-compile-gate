@@ -143,7 +143,9 @@ object CatalogFeeds {
                         CatalogKind.SERIES,
                     )
                 } +
-                    quiet(reads, "Simkl") {
+                    // A TMDB call, so a failure blames TMDB: labelled «Simkl» it sent him to the
+                    // wrong source, which he had not asked and which had not answered.
+                    quiet(reads, "TMDB") {
                         tmdb(
                             reads,
                             key,
@@ -211,7 +213,7 @@ object CatalogFeeds {
             // there is no «play» genre anywhere. The extensions are where plays really live, so the
             // row is both, and a play an extension has opens as the entry it is.
             CatalogSection.PLAYS ->
-                quiet(reads, "extensions") {
+                quiet(reads, "TMDB") {
                     tmdb(
                         reads,
                         key,
