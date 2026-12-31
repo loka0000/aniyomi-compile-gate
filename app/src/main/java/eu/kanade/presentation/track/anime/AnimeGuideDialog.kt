@@ -48,8 +48,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONArray
-import org.json.JSONObject
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -103,65 +101,116 @@ private data class GuideSearch(
     val selected: Set<String> = emptySet(),
     val failed: Set<String> = emptySet(),
 ) {
-    fun toJson(): String = JSONObject()
-        .put("q", query)
-        .put("s", searchedFor)
-        .put("sel", JSONArray(selected.toList()))
-        .put("fail", JSONArray(failed.toList()))
-        .put(
-            "blocks",
-            JSONArray().apply {
-                blocks.forEach { block ->
-                    put(
-                        JSONObject()
-                            .put("key", block.service.key)
-                            .put(
-                                "results",
-                                JSONArray().apply {
-                                    block.results.forEach { result ->
-                                        put(
-                                            JSONObject()
-                                                .put("id", result.id)
-                                                .put("title", result.title)
-                                                .put("episodes", result.episodes ?: JSONObject.NULL)
-                                                .put("year", result.year ?: JSONObject.NULL)
-                                                .put("cover", result.cover ?: JSONObject.NULL)
-                                                .put("type", result.type ?: JSONObject.NULL)
-                                                .put("aired", result.aired ?: JSONObject.NULL)
-                                                .put("nextAirDate", result.nextAirDate ?: JSONObject.NULL),
-                                        )
-                                    }
-                                },
-                            ),
-                    )
-                }
-            },
+    /**
+     * The search as one plain string.
+     *
+     * A saver writes during composition, and a JSON library on that path took the home screen down
+     * once. Every field is written length first, so a title that holds a space, a quote or a newline
+     * still reads back whole, and nothing here can call into a library the device may not have.
+     */
+    fun toSaved(): String = buildString {
+        field(SAVED_VERSION)
+        field(query)
+        field(searchedFor)
+        field(selected.size.toString())
+        selected.forEach { field(it) }
+        field(failed.size.toString())
+        failed.forEach { field(it) }
+        field(blocks.size.toString())
+        blocks.forEach { block ->
+            field(block.service.key)
+            field(block.results.size.toString())
+            block.results.forEach { result ->
+                field(result.id.toString())
+                field(result.title)
+                field(result.episodes?.toString())
+                field(result.year)
+                field(result.cover)
+                field(result.type)
+                field(result.aired?.toString())
+                field(result.nextAirDate)
+            }
+        }
+    }
+}
+
+/** The version [GuideSearch.toSaved] writes; a string that does not start with it is not read. */
+private const val SAVED_VERSION = "1"
+
+/** One field, its length first, so its content can hold any character at all. */
+private fun StringBuilder.field(value: String?) {
+    if (value == null) {
+        append("-1 ")
+    } else {
+        append(value.length).append(' ').append(value)
+    }
+}
+
+/** Reads back the fields [GuideSearch.toSaved] wrote, in the same order. */
+private class SavedFields(private val raw: String) {
+    private var at = 0
+
+    /** The next field, or null when it was written as null. */
+    fun next(): String? {
+        val space = raw.indexOf(' ', at)
+        if (space < 0) error("saved search is damaged")
+        val length = raw.substring(at, space).toIntOrNull() ?: error("saved search is damaged")
+        at = space + 1
+        if (length < 0) return null
+        if (at + length > raw.length) error("saved search ended early")
+        val value = raw.substring(at, at + length)
+        at += length
+        return value
+    }
+
+    /** A count followed by that many values. */
+    fun readSet(): Set<String> {
+        val count = next()?.toIntOrNull() ?: 0
+        return (0 until count).mapNotNull { next()?.takeIf(String::isNotBlank) }.toSet()
+    }
+
+    fun readCandidate(): AnimeParts.Candidate? {
+        val id = next()?.toLongOrNull()
+        val title = next().orEmpty()
+        val episodes = next()?.toIntOrNull()
+        val year = next()
+        val cover = next()
+        val type = next()
+        val aired = next()?.toIntOrNull()
+        val nextAirDate = next()
+        if (id == null) return null
+        return AnimeParts.Candidate(
+            id = id,
+            title = title,
+            episodes = episodes,
+            year = year,
+            cover = cover,
+            type = type,
+            aired = aired,
+            nextAirDate = nextAirDate,
         )
-        .toString()
+    }
 }
 
 /** The search back from what was saved, with each block tied to its service again by its key. */
-private fun searchFromJson(raw: String, services: List<GuideService>): GuideSearch = runCatching {
-    val json = JSONObject(raw)
-    val blocksJson = json.optJSONArray("blocks") ?: JSONArray()
-    val blocks = (0 until blocksJson.length()).mapNotNull { at ->
-        val block = blocksJson.optJSONObject(at) ?: return@mapNotNull null
-        val service = services.firstOrNull { it.key == block.optString("key") } ?: return@mapNotNull null
-        val resultsJson = block.optJSONArray("results") ?: JSONArray()
-        val results = (0 until resultsJson.length()).mapNotNull { position ->
-            val result = resultsJson.optJSONObject(position) ?: return@mapNotNull null
-            AnimeParts.Candidate(
-                id = result.optLong("id"),
-                title = result.optString("title"),
-                episodes = if (result.isNull("episodes")) null else result.optInt("episodes"),
-                year = if (result.isNull("year")) null else result.optString("year"),
-                cover = if (result.isNull("cover")) null else result.optString("cover"),
-                type = if (result.isNull("type")) null else result.optString("type"),
-                aired = if (result.isNull("aired")) null else result.optInt("aired"),
-                nextAirDate = if (result.isNull("nextAirDate")) null else result.optString("nextAirDate"),
-            )
+private fun searchFromSaved(raw: String, services: List<GuideService>): GuideSearch = runCatching {
+    val fields = SavedFields(raw)
+    if (fields.next() != SAVED_VERSION) return@runCatching GuideSearch()
+    val query = fields.next().orEmpty()
+    val searchedFor = fields.next().orEmpty()
+    val selected = fields.readSet()
+    val failed = fields.readSet()
+    val blockCount = fields.next()?.toIntOrNull() ?: 0
+    val blocks = buildList {
+        repeat(blockCount) {
+            val key = fields.next().orEmpty()
+            val count = fields.next()?.toIntOrNull() ?: 0
+            // Every entry is read even when its service is not on screen yet, so one dropped block
+            // cannot shift the fields that follow it.
+            val results = (0 until count).mapNotNull { fields.readCandidate() }
+            val service = services.firstOrNull { it.key == key } ?: return@repeat
+            add(GuideBlock(service, results))
         }
-        GuideBlock(service, results)
     }
     // What was ticked and what had failed are kept only where they can still be seen: a block whose
     // service has not been handed to the dialog yet is dropped above, and a tick or a failure left
@@ -169,20 +218,13 @@ private fun searchFromJson(raw: String, services: List<GuideService>): GuideSear
     // confirm that saves nothing.
     val visible = blocks.flatMap { block -> block.results.map { "${block.service.key}|${it.id}" } }.toSet()
     GuideSearch(
-        query = json.optString("q"),
-        searchedFor = json.optString("s"),
+        query = query,
+        searchedFor = searchedFor,
         blocks = blocks,
-        selected = json.optJSONArray("sel").toStringSet() intersect visible,
-        failed = json.optJSONArray("fail").toStringSet()
-            .filter { key -> services.any { it.key == key } }
-            .toSet(),
+        selected = selected intersect visible,
+        failed = failed.filter { key -> services.any { it.key == key } }.toSet(),
     )
 }.getOrElse { GuideSearch() }
-
-private fun JSONArray?.toStringSet(): Set<String> {
-    if (this == null) return emptySet()
-    return (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }.toSet()
-}
 
 /**
  * «دليل المسلسلات»: every linked service's catalogue searched at once, and the lines he picks from
@@ -210,8 +252,8 @@ fun AnimeGuideDialog(
         // A search that cannot be written or read back costs the search, not the screen: a saver
         // that throws takes the composition down with it, and this one runs on the home screen.
         stateSaver = Saver(
-            save = { runCatching { it.toJson() }.getOrNull() },
-            restore = { raw -> runCatching { searchFromJson(raw, services) }.getOrNull() },
+            save = { runCatching { it.toSaved() }.getOrNull() },
+            restore = { raw -> runCatching { searchFromSaved(raw, services) }.getOrNull() },
         ),
     ) {
         mutableStateOf(GuideSearch(query = initialQuery))
