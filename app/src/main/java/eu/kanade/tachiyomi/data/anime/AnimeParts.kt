@@ -1527,7 +1527,12 @@ object AnimeParts {
             ?: return null
         val sequels = mutableListOf<Long>()
         val prequels = mutableListOf<Long>()
-        val edges = getObject("$KITSU_URL/anime/$id/media-relationships?page[limit]=20")?.optJSONArray("data")
+        // Kitsu fills a relationship's `data` node only when it is asked for that
+            // side: without the include the answer carries links and no destination, every edge
+            // was skipped, and the series drew a single season.
+            val edges = getObject(
+                "$KITSU_URL/anime/$id/media-relationships?page[limit]=20&include=destination",
+            )?.optJSONArray("data")
         if (edges != null) {
             for (index in 0 until edges.length()) {
                 val edge = edges.optJSONObject(index) ?: continue
