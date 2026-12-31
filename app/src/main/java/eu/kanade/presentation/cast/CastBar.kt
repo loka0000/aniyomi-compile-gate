@@ -150,8 +150,10 @@ private fun CastBarContent(
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     var dragVolume by remember { mutableStateOf<Float?>(null) }
     var pendingVolume by remember { mutableStateOf<Float?>(null) }
-    var lastReportedVolume by remember { mutableStateOf(info.volume) }
-    var volumeUnsupported by remember { mutableStateOf(false) }
+    // Keyed on the set, like everything else on this bar: remembered with no key, one television's
+    // volume verdict and «unsupported» flag carried over to the next one that was cast to.
+    var lastReportedVolume by remember(info.deviceName) { mutableStateOf(info.volume) }
+    var volumeUnsupported by remember(info.deviceName) { mutableStateOf(false) }
     // How far the sound is taken down on its way to the set. 100 is the stream as it came; every
     // step below is re-encoded quieter on this phone, which is the only way under a set's own
     // lowest step.
