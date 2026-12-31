@@ -356,11 +356,14 @@ object CastController : SessionManagerListener<CastSession> {
     /**
      * True while the television is reading the stream from this phone.
      *
-     * Only a DLNA set is served by this phone: a Chromecast fetches the link itself, so nothing here
-     * is uploaded for it and nothing on this phone has to be kept awake for it.
+     * Not only a DLNA set: a Chromecast fetches a plain link itself, but a downloaded episode, a
+     * link that only answers with headers, and an episode being watched as it downloads all go
+     * through the relay in this app, and the receiver pulls them from here one range at a time. The
+     * locks are keyed off this, so keying it off DLNA alone left a Google cast with none: the
+     * processor dozed, the wifi parked, and the picture stalled the moment the screen went off.
      */
     val isServingTheStream: Boolean
-        get() = dlnaSession != null
+        get() = dlnaSession != null || googleRelay?.isServing == true
 
     /** The timer that takes the "connecting" line away when no TV ever comes up. */
     private var connectWatchdog: Job? = null

@@ -271,6 +271,16 @@ class DlnaRelay(
         }.getOrNull()
     }
 
+    /**
+     * True while this relay has something to hand out: a file, a link, or a stream it is making.
+     *
+     * A cast that goes out over Google Cast can still be served by this phone - a downloaded
+     * episode, a header-only link, an episode being watched as it downloads - and the phone has to
+     * stay awake for that exactly as it does for a DLNA set.
+     */
+    val isServing: Boolean
+        get() = targets.isNotEmpty() || lives.isNotEmpty()
+
     fun clear() {
         synchronized(orderLock) {
             targets.clear()
