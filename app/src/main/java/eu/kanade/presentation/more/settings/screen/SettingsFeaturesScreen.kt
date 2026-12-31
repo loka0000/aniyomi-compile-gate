@@ -150,13 +150,6 @@ object SettingsFeaturesScreen : SearchableSettings {
                             true
                         },
                     ),
-                    // One switch per installed extension lives on its own screen, so the list stays
-                    // as long as the extensions he has and every one of them can be turned off.
-                    Preference.PreferenceItem.TextPreference(
-                        title = stringResource(AYMR.strings.pref_cloudflare_sites_title),
-                        subtitle = stringResource(AYMR.strings.pref_features_cloudflare_summary),
-                        onClick = { navigator.push(SettingsCloudflareScreen) },
-                    ),
                 ),
             ),
             Preference.PreferenceGroup(
@@ -286,6 +279,10 @@ object SettingsFeaturesScreen : SearchableSettings {
                         title = stringResource(AYMR.strings.pref_features_cloudflare_main_page_first_title),
                         subtitle = stringResource(AYMR.strings.pref_features_cloudflare_main_page_first_summary),
                     ),
+                    // One switch per installed extension lives on its own screen, so this list stays
+                    // as long as the extensions he has and every one of them can be turned off.
+                    // Drawn once: it used to be in the player group as well, with the bypass
+                    // sentence under it, and both opened this same screen.
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(AYMR.strings.pref_features_cloudflare_sites_title),
                         subtitle = stringResource(AYMR.strings.pref_features_cloudflare_sites_summary),
