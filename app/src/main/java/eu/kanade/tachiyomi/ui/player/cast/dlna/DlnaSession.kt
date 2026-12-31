@@ -214,6 +214,10 @@ class DlnaSession(
         // and re-casting the same episode never found its cache.
         currentEpisodeId = episodeId
         val burned = burnForStart(video)
+        // He pressed stop while the burn ran: the session is closed, and the set is not handed a link
+        // after that. The check at the top of this function was the only one, and a burn takes long
+        // enough for a stop to land inside it.
+        if (closed) return false
         val burnedLink = burned?.let { copy ->
             relay?.publishFile(Uri.fromFile(copy), "video/mp4")
         }
