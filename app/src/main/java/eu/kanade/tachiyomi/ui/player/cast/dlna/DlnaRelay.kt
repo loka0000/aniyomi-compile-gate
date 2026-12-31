@@ -44,7 +44,13 @@ class DlnaRelay(
     private val client: OkHttpClient,
 ) : NanoHTTPD(0) {
 
-    private data class Target(val url: String, val headers: Headers?, val mimeType: String? = null)
+    private data class Target(
+        val url: String,
+        val headers: Headers?,
+        val mimeType: String? = null,
+        /** The player wrote this playlist itself, so its own loopback links are ours to publish. */
+        val own: Boolean = false,
+    )
 
     init {
     }
@@ -142,7 +148,10 @@ class DlnaRelay(
         val host = lanAddress() ?: return null
         if (!ensureStarted()) return null
         val token = tokens[url] ?: UUID.randomUUID().toString().replace("-", "").also { tokens[url] = it }
-        targets[token] = Target(url, headers)
+        // A link the player published stays the player's own, whichever way it is published again:
+        // the fact travels with the link so the playlist's rewrite knows its 127.0.0.1 lines are ours.
+        val wasOwn = targets[token]?.own == true
+        targets[token] = Target(url, headers, own = own || wasOwn)
         pinned?.add(token)
         trimPublished(token, pinned ?: emptySet())
         return "http://$host:$listeningPort/s/$token.${CastStreams.extensionOf(CastStreams.mimeOf(url))}"
@@ -389,7 +398,7 @@ class DlnaRelay(
             if (text.isNullOrEmpty()) {
                 return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", "playlist failed")
             }
-            val rewritten = rewrite(text, target.url, target.headers)
+            val rewritten = rewrite(text, target.url, target.headers, own = target.own)
             if (session.method == Method.HEAD) {
                 // A playlist asked for with HEAD is a length and a type, not a body, exactly like a
                 // file asked for with HEAD.
@@ -566,7 +575,7 @@ class DlnaRelay(
             url.substringBefore('?').lowercase().endsWith(".m3u8")
 
     /** Points every link inside a playlist back at the relay, so segments keep the same headers. */
-    private fun rewrite(text: String, baseUrl: String, headers: Headers?): String {
+    private fun rewrite(text: String, baseUrl: String, headers: Headers?, own: Boolean = false): String {
         var segments = 0
         var allTransportStream = true
         // Every link this response names, so the cap cannot evict one of them while it is built.
@@ -583,7 +592,7 @@ class DlnaRelay(
                     // they resolved against this relay and answered 404 - an fMP4 playlist played
                     // nothing at all, and the television sat on a black screen. They are published
                     // and pointed back here, the same way the segments are.
-                    rewriteTag(trimmed, baseUrl, headers, pinned)
+                    rewriteTag(trimmed, baseUrl, headers, pinned, own)
                 } else {
                     val absolute = runCatching { URL(URL(baseUrl), trimmed).toString() }.getOrNull()
                     if (absolute != null) {
@@ -599,7 +608,13 @@ class DlnaRelay(
                         // publish answers with the link the set can fetch, or with nothing when the
                         // segment cannot be served: the line itself is kept then, instead of the
                         // word "null" being written into the playlist where a link should be.
-                        publish(absolute, headers, pinned = pinned) ?: line
+                        // The refusal of loopback and private addresses is right for a playlist a
+                        // source wrote; it is wrong for one this app wrote. A downloading HLS episode
+                        // is served from a playlist whose segment lines are the phone's own
+                        // 127.0.0.1, and those were refused and written back unchanged, so the set
+                        // was handed this phone's loopback and showed nothing while the phone played
+                        // fine.
+                        publish(absolute, headers, own = own, pinned = pinned) ?: line
                     } else {
                         line
                     }
@@ -619,7 +634,13 @@ class DlnaRelay(
      * A tag with no URI is returned as it came; so is one whose link cannot be published, so the
      * playlist keeps a line rather than gaining the word "null".
      */
-    private fun rewriteTag(line: String, baseUrl: String, headers: Headers?, pinned: MutableSet<String>): String {
+    private fun rewriteTag(
+        line: String,
+        baseUrl: String,
+        headers: Headers?,
+        pinned: MutableSet<String>,
+        own: Boolean,
+    ): String {
         val key = "URI=\""
         val start = line.indexOf(key)
         if (start < 0) return line
@@ -627,7 +648,7 @@ class DlnaRelay(
         if (end < 0) return line
         val uri = line.substring(start + key.length, end)
         val absolute = runCatching { URL(URL(baseUrl), uri).toString() }.getOrNull() ?: return line
-        val published = publish(absolute, headers, pinned = pinned) ?: return line
+        val published = publish(absolute, headers, own = own, pinned = pinned) ?: return line
         return line.substring(0, start + key.length) + published + line.substring(end)
     }
 
