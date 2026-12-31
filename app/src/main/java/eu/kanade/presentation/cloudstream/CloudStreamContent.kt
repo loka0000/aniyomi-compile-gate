@@ -372,7 +372,7 @@ private fun PluginRow(
     plugin: CloudStreamPluginInfo,
     installed: InstalledCloudStreamPlugin?,
     providerCount: Int?,
-    loadProblem: String?,
+    loadProblem: PluginProblem?,
     onInstall: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
@@ -396,7 +396,8 @@ private fun PluginRow(
             // An installed plugin that registered nothing used to look exactly like a working one.
             if (installed != null) {
                 val line = when {
-                    loadProblem != null -> stringResource(AYMR.strings.cloudstream_plugin_failed, loadProblem)
+                    loadProblem != null ->
+                        stringResource(AYMR.strings.cloudstream_plugin_failed, pluginProblemText(loadProblem))
                     providerCount != null ->
                         stringResource(AYMR.strings.cloudstream_plugin_providers, providerCount.toString())
                     else -> null
@@ -467,4 +468,28 @@ private fun pluginFailureText(problem: PluginProblem): String = when (problem.co
     PluginProblem.UNREACHABLE ->
         stringResource(AYMR.strings.cloudstream_plugins_unreachable, problem.detail.orEmpty())
     else -> stringResource(AYMR.strings.cloudstream_plugins_not_a_list)
+}
+
+/** Why an installed plugin loaded nothing, in the words of the screen. */
+@Composable
+private fun pluginProblemText(problem: PluginProblem): String = when (problem.code) {
+    PluginProblem.FILE_GONE -> stringResource(AYMR.strings.cloudstream_problem_file_gone)
+    PluginProblem.FILE_WRITABLE -> stringResource(AYMR.strings.cloudstream_problem_file_writable)
+    PluginProblem.CLASSLOADER -> stringResource(
+        AYMR.strings.cloudstream_problem_classloader,
+        problem.detail.orEmpty(),
+    )
+    PluginProblem.MANIFEST -> stringResource(AYMR.strings.cloudstream_problem_manifest, problem.detail.orEmpty())
+    PluginProblem.NO_CLASS -> stringResource(AYMR.strings.cloudstream_problem_no_class)
+    PluginProblem.CLASS_LOAD -> stringResource(
+        AYMR.strings.cloudstream_problem_class_load,
+        problem.detail.orEmpty(),
+    )
+    PluginProblem.CREATE -> stringResource(AYMR.strings.cloudstream_problem_create, problem.detail.orEmpty())
+    PluginProblem.NOT_A_PLUGIN -> stringResource(AYMR.strings.cloudstream_problem_not_a_plugin)
+    PluginProblem.LOAD_THREW -> stringResource(
+        AYMR.strings.cloudstream_problem_load_threw,
+        problem.detail.orEmpty(),
+    )
+    else -> stringResource(AYMR.strings.cloudstream_problem_no_provider)
 }

@@ -38,7 +38,7 @@ class CloudStreamScreenModel(
         /** How many providers each installed plugin registered, by internal name. */
         val providerCounts: Map<String, Int> = emptyMap(),
         /** Why a plugin registered nothing, by internal name. */
-        val loadProblems: Map<String, String> = emptyMap(),
+        val loadProblems: Map<String, PluginProblem> = emptyMap(),
         /** Why a repository's plugin list could not be read, by repository url. */
         val pluginFailures: Map<String, PluginProblem> = emptyMap(),
         /** The repository being read right now, so a slow one is named while it happens. */

@@ -1164,6 +1164,16 @@
     <string name="cloudstream_install">Install</string>
     <string name="cloudstream_no_video_reason">%1$s returned no video: %2$s</string>
     <string name="cloudstream_plugin_providers">%1$s providers</string>
+    <string name="cloudstream_problem_file_gone">the plugin file is gone</string>
+    <string name="cloudstream_problem_file_writable">the plugin file is still writable, and Android 14 will not load it</string>
+    <string name="cloudstream_problem_classloader">the plugin file could not be opened (%1$s)</string>
+    <string name="cloudstream_problem_manifest">its manifest.json is unreadable (%1$s)</string>
+    <string name="cloudstream_problem_no_class">its manifest names no plugin class</string>
+    <string name="cloudstream_problem_class_load">the class its manifest names is not there (%1$s)</string>
+    <string name="cloudstream_problem_create">the plugin class could not be created (%1$s)</string>
+    <string name="cloudstream_problem_not_a_plugin">that class is not a CloudStream plugin</string>
+    <string name="cloudstream_problem_load_threw">it failed while loading (%1$s)</string>
+    <string name="cloudstream_problem_no_provider">it registered no provider</string>
     <string name="cloudstream_plugin_failed">did not load: %1$s</string>
     <string name="cloudstream_remove_confirm_title">Remove %1$s?</string>
     <string name="cloudstream_remove_confirm_body">The plugin is taken off this app and its sources stop appearing in browse and search.</string>

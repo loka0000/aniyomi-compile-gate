@@ -75,10 +75,10 @@ object CloudStreamBridge {
     /** How many providers each installed plugin registered, by internal name. */
     val providerCounts: StateFlow<Map<String, Int>> = _providerCounts.asStateFlow()
 
-    private val _loadProblems = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val _loadProblems = MutableStateFlow<Map<String, PluginProblem>>(emptyMap())
 
     /** Why a plugin registered nothing, by internal name. Empty for a plugin that loaded. */
-    val loadProblems: StateFlow<Map<String, String>> = _loadProblems.asStateFlow()
+    val loadProblems: StateFlow<Map<String, PluginProblem>> = _loadProblems.asStateFlow()
 
     private var started = false
 
@@ -239,12 +239,15 @@ object CloudStreamBridge {
 
         val loaded = mutableListOf<AnimeSource>()
         val counts = mutableMapOf<String, Int>()
-        val problems = mutableMapOf<String, String>()
+        val problems = mutableMapOf<String, PluginProblem>()
         plugins.forEach { plugin ->
             val result = runCatching {
                 CloudStreamPluginLoader.load(context, File(plugin.path))
             }.getOrElse {
-                CloudStreamPluginLoader.Loaded(emptyList(), "load: ${it.javaClass.simpleName}")
+                CloudStreamPluginLoader.Loaded(
+                    emptyList(),
+                    PluginProblem(PluginProblem.LOAD_THREW, it.javaClass.simpleName),
+                )
             }
             result.providers.forEach { provider -> loaded += CloudStreamSource(plugin, provider) }
             counts[plugin.internalName] = result.providers.size

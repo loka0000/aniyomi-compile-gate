@@ -95,6 +95,19 @@ data class PluginProblem(val code: String, val detail: String? = null) {
         const val HTTP = "http"
         const val UNREACHABLE = "unreachable"
         const val NOT_A_LIST = "not_a_list"
+
+        // Why a plugin that is installed did not load. The screen turns each code into its own
+        // Arabic sentence; an English sentence built here could never be translated.
+        const val FILE_GONE = "file_gone"
+        const val FILE_WRITABLE = "file_writable"
+        const val CLASSLOADER = "classloader"
+        const val MANIFEST = "manifest"
+        const val NO_CLASS = "no_class"
+        const val CLASS_LOAD = "class_load"
+        const val CREATE = "create"
+        const val NOT_A_PLUGIN = "not_a_plugin"
+        const val LOAD_THREW = "load_threw"
+        const val NO_PROVIDER = "no_provider"
     }
 }
 

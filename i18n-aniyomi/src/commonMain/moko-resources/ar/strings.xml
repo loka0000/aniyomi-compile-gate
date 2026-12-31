@@ -1125,6 +1125,16 @@
     <string name="cloudstream_install">تثبيت</string>
     <string name="cloudstream_no_video_reason">«%1$s» ما رجّعش فيديو: %2$s</string>
     <string name="cloudstream_plugin_providers">%1$s مزوّد</string>
+    <string name="cloudstream_problem_file_gone">ملف الإضافة مش موجود</string>
+    <string name="cloudstream_problem_file_writable">ملف الإضافة لسه قابل للكتابة، وأندرويد ١٤ ما بيحمّلش منه</string>
+    <string name="cloudstream_problem_classloader">ما قدرتش أفتح ملف الإضافة (%1$s)</string>
+    <string name="cloudstream_problem_manifest">ملف manifest.json بتاعها بايظ (%1$s)</string>
+    <string name="cloudstream_problem_no_class">الـ manifest مش بيقول اسم كلاس الإضافة</string>
+    <string name="cloudstream_problem_class_load">الكلاس اللي في الـ manifest مش موجود (%1$s)</string>
+    <string name="cloudstream_problem_create">ما قدرتش أشغّل كلاس الإضافة (%1$s)</string>
+    <string name="cloudstream_problem_not_a_plugin">الكلاس ده مش إضافة كلاود ستريم</string>
+    <string name="cloudstream_problem_load_threw">وقعت وهي بتتحمّل (%1$s)</string>
+    <string name="cloudstream_problem_no_provider">ما سجلتش أي مزوّد</string>
     <string name="cloudstream_plugin_failed">ما اتحمّلش: %1$s</string>
     <string name="cloudstream_remove_confirm_title">تشيل %1$s؟</string>
     <string name="cloudstream_remove_confirm_body">الإضافة هتتشال من التطبيق ومصادرها هتختفي من التصفح والبحث.</string>

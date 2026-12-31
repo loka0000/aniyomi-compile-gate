@@ -21,43 +21,51 @@ object CloudStreamPluginLoader {
     /**
      * What loading one plugin produced.
      *
-     * [problem] is why there are no providers, in words the screen can show: a plugin that downloads
-     * and installs but registers nothing used to look exactly like a working one, and the only thing
-     * he could see was «متثبّت».
+     * [problem] is why there are no providers, as a code the screen turns into its own words: a
+     * plugin that downloads and installs but registers nothing used to look exactly like a working
+     * one, and the only thing he could see was «متثبّت».
      */
-    data class Loaded(val providers: List<MainAPI>, val problem: String?)
+    data class Loaded(val providers: List<MainAPI>, val problem: PluginProblem?)
 
     fun load(context: Context, file: File): Loaded {
-        if (!file.exists()) return Loaded(emptyList(), "the file is gone")
+        if (!file.exists()) return Loaded(emptyList(), PluginProblem(PluginProblem.FILE_GONE))
 
         // Android 14 will not load code out of a file the app can still write: a plugin installed
         // before this was handled is made read-only here, and a file that refuses to become
         // read-only is reported as such instead of as a classloader failure.
         if (file.canWrite() && !file.setReadOnly()) {
-            return Loaded(emptyList(), "the plugin file is still writable")
+            return Loaded(emptyList(), PluginProblem(PluginProblem.FILE_WRITABLE))
         }
 
         val loader = runCatching { PathClassLoader(file.absolutePath, context.classLoader) }
-            .getOrElse { return Loaded(emptyList(), "classloader: ${it.javaClass.simpleName}") }
+            .getOrElse {
+                return Loaded(emptyList(), PluginProblem(PluginProblem.CLASSLOADER, it.javaClass.simpleName))
+            }
 
         val manifest = runCatching {
             loader.getResourceAsStream("manifest.json")?.use { stream ->
                 stream.bufferedReader().readText()
             }
-        }.getOrElse { return Loaded(emptyList(), "manifest: ${it.javaClass.simpleName}") }
-            ?: return Loaded(emptyList(), "no manifest.json")
+        }.getOrElse {
+            return Loaded(emptyList(), PluginProblem(PluginProblem.MANIFEST, it.javaClass.simpleName))
+        } ?: return Loaded(emptyList(), PluginProblem(PluginProblem.MANIFEST))
 
         val className = runCatching { JSONObject(manifest).optString("pluginClassName") }
-            .getOrElse { return Loaded(emptyList(), "manifest: ${it.javaClass.simpleName}") }
+            .getOrElse {
+                return Loaded(emptyList(), PluginProblem(PluginProblem.MANIFEST, it.javaClass.simpleName))
+            }
             .takeIf { it.isNotBlank() }
-            ?: return Loaded(emptyList(), "the manifest names no class")
+            ?: return Loaded(emptyList(), PluginProblem(PluginProblem.NO_CLASS))
 
         val pluginClass = runCatching { loader.loadClass(className) }
-            .getOrElse { return Loaded(emptyList(), "class: ${it.javaClass.simpleName}") }
+            .getOrElse {
+                return Loaded(emptyList(), PluginProblem(PluginProblem.CLASS_LOAD, it.javaClass.simpleName))
+            }
         val plugin = runCatching {
             pluginClass.getDeclaredConstructor().newInstance() as? Plugin
-        }.getOrElse { return Loaded(emptyList(), "create: ${it.javaClass.simpleName}") }
-            ?: return Loaded(emptyList(), "the class is not a plugin")
+        }.getOrElse {
+            return Loaded(emptyList(), PluginProblem(PluginProblem.CREATE, it.javaClass.simpleName))
+        } ?: return Loaded(emptyList(), PluginProblem(PluginProblem.NOT_A_PLUGIN))
 
         plugin.filename = file.absolutePath
 
@@ -80,8 +88,8 @@ object CloudStreamPluginLoader {
             providers = providers,
             problem = when {
                 providers.isNotEmpty() -> null
-                thrown != null -> "load: ${thrown.javaClass.simpleName}"
-                else -> "no provider was registered"
+                thrown != null -> PluginProblem(PluginProblem.LOAD_THREW, thrown.javaClass.simpleName)
+                else -> PluginProblem(PluginProblem.NO_PROVIDER)
             },
         )
     }
