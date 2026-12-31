@@ -54,6 +54,9 @@ object CatalogPlayback {
         data object NoServer : Result
         data object NoVideo : Result
         data object TookTooLong : Result
+
+        /** More than one episode carries this number and nothing says which season it belongs to. */
+        data object SeasonUnclear : Result
     }
 
     private data class Candidate(
@@ -77,6 +80,10 @@ object CatalogPlayback {
         data object NoEpisode : Attempt
         data object NoServer : Attempt
         data object NoVideo : Attempt
+
+        /** This extension's list holds more than one episode with that number, and none of them
+         *  says which season it is: playing one of them would be a guess. */
+        data object SeasonUnclear : Attempt
     }
 
     /** What the search found, or why it found nothing. */
@@ -124,7 +131,10 @@ object CatalogPlayback {
             when (val attempt = resolve(candidate, number, season)) {
                 is Attempt.Ready -> return Lookup.Found(candidate, attempt.resolved)
                 Attempt.NoEpisode -> Unit
-                Attempt.NoServer -> if (reason == Result.NoEpisode) reason = Result.NoServer
+                Attempt.SeasonUnclear -> if (reason == Result.NoEpisode) reason = Result.SeasonUnclear
+                Attempt.NoServer -> if (reason == Result.NoEpisode || reason == Result.SeasonUnclear) {
+                    reason = Result.NoServer
+                }
                 Attempt.NoVideo -> reason = Result.NoVideo
             }
         }
@@ -196,6 +206,25 @@ object CatalogPlayback {
         return if (other == wanted) 0 else kotlin.math.abs(other.length - wanted.length) + 1
     }
 
+    /**
+     * The season an episode's own name states, or null when it states none.
+     *
+     * Only what is written in the name: «S2E5», «Season 2», «2x05». Reading it anywhere else would
+     * be the same guess this replaces.
+     */
+    private fun seasonInName(name: String): Int? {
+        for (pattern in SEASON_IN_NAME) {
+            pattern.find(name)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { return it }
+        }
+        return null
+    }
+
+    private val SEASON_IN_NAME = listOf(
+        Regex("""(?i)\bS(\d{1,2})\s*[.\-_ ]?E\d{1,4}\b"""),
+        Regex("""(?i)\bseason\s*(\d{1,2})\b"""),
+        Regex("""\b(\d{1,2})x\d{1,4}\b"""),
+    )
+
     /** The episode's servers and videos, from this extension. */
     private suspend fun resolve(candidate: Candidate, number: Int, season: Int?): Attempt {
         val detailed = withTimeoutOrNull(DETAIL_TIMEOUT_MS) {
@@ -209,16 +238,24 @@ object CatalogPlayback {
 
         // The episode with that number, not the row in that place: an episode list can run newest
         // first, and reading it by position handed him a different episode than the one he pressed.
-        // Each season numbers its episodes from one, and the list runs season by season, so the
-        // season decides which of the episodes carrying this number was pressed: season two's
-        // episode one is the second episode one in the list. Matching on the number alone played
-        // season one's episode under a season two row.
+        //
+        // Several seasons of one series all number their episodes from one, so the number alone can
+        // land on another season's episode. Which row is the right one is read from the row's own
+        // name where it says so («S2E5», «Season 2», «2x05»); when it does not, a number that only
+        // one episode carries is that episode, and a number several carry is reported instead of
+        // played - the count of how many rows carry it said nothing about which season came first,
+        // and every way of guessing it played a different episode than the one he pressed.
         val sameNumber = episodes.filter { abs(it.episode_number.toDouble() - number) < 0.01 }
         val target = if (sameNumber.isNotEmpty()) {
-            if (season != null && season > 1) {
-                sameNumber.getOrNull(season - 1) ?: sameNumber.last()
+            val named = if (season != null) {
+                sameNumber.firstOrNull { seasonInName(it.name) == season }
             } else {
-                sameNumber.first()
+                null
+            }
+            when {
+                named != null -> named
+                sameNumber.size == 1 -> sameNumber.first()
+                else -> return Attempt.SeasonUnclear
             }
         } else {
             episodes.minByOrNull { abs(it.episode_number.toDouble() - number) }

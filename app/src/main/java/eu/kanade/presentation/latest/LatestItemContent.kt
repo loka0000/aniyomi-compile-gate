@@ -314,6 +314,7 @@ private fun EpisodeRow(
                 CatalogPlayback.Result.NoServer -> AYMR.strings.latest_play_no_server
                 CatalogPlayback.Result.NoVideo -> AYMR.strings.latest_play_no_video
                 CatalogPlayback.Result.TookTooLong -> AYMR.strings.latest_play_took_too_long
+                CatalogPlayback.Result.SeasonUnclear -> AYMR.strings.latest_play_season_unclear
                 CatalogPlayback.Result.Started -> null
             }
             if (reason != null) {

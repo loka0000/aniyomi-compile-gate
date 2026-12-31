@@ -1165,6 +1165,7 @@
     <string name="latest_play_no_server">الإضافات عندها الحلقة دي بس مافيش سيرفر رد</string>
     <string name="latest_play_tap_to_retry">اضغط لتجربتها تاني</string>
     <string name="latest_play_took_too_long">خد وقت أطول من اللازم، جرّب تاني</string>
+    <string name="latest_play_season_unclear">أكتر من موسم فيهم حلقة بنفس الرقم، والمصدر مش بيقول الصف ده تابع لأنهي موسم</string>
     <string name="cloudstream_title">مستودعات كلاود ستريم</string>
     <string name="cloudstream_enabled">شغّل الجسر</string>
     <string name="cloudstream_enabled_summary">إضافات كلاود ستريم تظهر جنب إضافاتك كمصادر لوحدها. لو قفلت الخيار ده بتتشال من التطبيق من غير ما تلمس أي حاجة تانية.</string>

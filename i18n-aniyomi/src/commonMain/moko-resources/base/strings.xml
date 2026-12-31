@@ -1204,6 +1204,7 @@
     <string name="latest_play_no_server">The extensions have this episode but no server answered</string>
     <string name="latest_play_tap_to_retry">tap to try again</string>
     <string name="latest_play_took_too_long">This took too long - try again</string>
+    <string name="latest_play_season_unclear">More than one season has an episode with this number, and the source does not say which season this row is</string>
     <string name="cloudstream_title">CloudStream repositories</string>
     <string name="cloudstream_enabled">Turn the bridge on</string>
     <string name="cloudstream_enabled_summary">CloudStream providers appear beside your extensions, as their own sources. Turning this off removes them from the app without touching anything else.</string>
