@@ -306,6 +306,7 @@
     <string name="lock_with_biometrics">اطلب فتح القفل</string>
     <string name="pref_category_security">الأمان و الخصوصية</string>
     <string name="pref_manage_notifications">أدر الإشعارات</string>
+    <string name="pref_navigation_style">شكل التنقل</string>
     <string name="pref_date_format">صيغة التاريخ</string>
     <string name="theme_system">النظام</string>
     <string name="theme_dark">داكن</string>
