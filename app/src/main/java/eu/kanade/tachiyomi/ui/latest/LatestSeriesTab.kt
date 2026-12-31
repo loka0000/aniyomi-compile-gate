@@ -21,9 +21,8 @@ import eu.kanade.presentation.latest.LatestSeriesScreen
 import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.animesource.model.SAnime
-import eu.kanade.tachiyomi.data.catalog.CatalogKind
-import eu.kanade.tachiyomi.data.catalog.CatalogSource
 import eu.kanade.tachiyomi.ui.entries.anime.AnimeScreen
+import eu.kanade.tachiyomi.ui.latest.LatestItemScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collect
@@ -81,24 +80,12 @@ data object LatestSeriesTab : Tab {
             onClickItem = { entry ->
                 val ref = entry.fromExtension
                 if (ref == null) {
-                    // A tracker's card opens the ordinary series page too, through the catalogue
-                    // source: the page he asked for is that page, not a page that resembles it.
-                    scope.launch {
-                        val kind = if (entry.kind == CatalogKind.FILM) "movie" else "tv"
-                        val remoteId = if (entry.sourceId == "tmdb") entry.remoteId else 0L
-                        val anime = networkToLocalAnime.await(
-                            SAnime.create().apply {
-                                url = CatalogSource.url(kind, remoteId)
-                                title = entry.title
-                                thumbnail_url = entry.posterUrl
-                                description = entry.description
-                                genre = null
-                                status = SAnime.UNKNOWN
-                                initialized = false
-                            }.toDomainAnime(CatalogSource.ID),
-                        )
-                        navigator.push(AnimeScreen(anime.id, fromSource = true))
-                    }
+                    // A tracker's card opens the page built for it. It used to open the ordinary
+                    // series page through the catalogue source, and that source has no servers of
+                    // its own: the episode tap ended in «مفيش سيرفرات» blaming the extension, or in
+                    // a black player, and the page that can actually find the episode - with the
+                    // extension search, the ranking and the per-row reason - was never opened at all.
+                    navigator.push(LatestItemScreen(entry))
                 } else {
                     // A play lives in the extension itself: open the real entry, with its own
                     // episodes and servers, instead of a tracker page that knows nothing of them.
