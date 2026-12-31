@@ -518,7 +518,9 @@ internal class TsSegment(
         // too low and the set read the top of the clock wrong.
         target[at] = ((marker or ((((value shr 30) and 0x07).toInt()) shl 1) or 0x01)).toByte()
         target[at + 1] = (((value shr 22) and 0xFF).toInt()).toByte()
-        target[at + 2] = ((((value shr 15) and 0x7F) or 0x01).toInt()).toByte()
+        // The same shift the byte above and the byte below have: without it the middle seven bits
+        // of the clock were written one bit low, so the stamp came out short and stepped backwards.
+        target[at + 2] = (((((value shr 15) and 0x7F).toInt()) shl 1) or 0x01).toByte()
         target[at + 3] = (((value shr 7) and 0xFF).toInt()).toByte()
         target[at + 4] = ((((value shl 1) and 0xFE) or 0x01).toInt()).toByte()
     }
