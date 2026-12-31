@@ -32,6 +32,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.ui.player.Panels
 import eu.kanade.tachiyomi.ui.player.controls.components.panels.AudioDelayPanel
@@ -51,13 +53,18 @@ fun PlayerPanels(
     onSubtitleDelayChange: (Int) -> Unit = {},
     onSubtitleScaleChange: (Float) -> Unit = {},
 ) {
+    // The panel docks at the end of the row, so it has to slide in from that same side: a fixed
+    // positive offset brought it in from the right in Arabic too, where it lands on the left.
+    val fromTheRight = LocalLayoutDirection.current == LayoutDirection.Ltr
     AnimatedContent(
         targetState = panelShown,
         label = "panels",
         contentAlignment = Alignment.CenterEnd,
         contentKey = { it.name },
         transitionSpec = {
-            fadeIn() + slideInHorizontally { it / 3 } togetherWith fadeOut() + slideOutHorizontally { it / 2 }
+            val way = if (fromTheRight) 1 else -1
+            fadeIn() + slideInHorizontally { way * it / 3 } togetherWith
+                fadeOut() + slideOutHorizontally { way * it / 2 }
         },
         modifier = modifier,
     ) { currentPanel ->
