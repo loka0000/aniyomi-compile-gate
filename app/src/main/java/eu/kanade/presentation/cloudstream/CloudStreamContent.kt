@@ -207,6 +207,11 @@ fun CloudStreamContent(
                             },
                             providerCount = state.providerCounts[plugin.internalName],
                             loadProblem = state.loadProblems[plugin.internalName],
+                            // A plugin whose language he has not enabled is filtered out of browse
+                            // and search by the app's own rule, so the row says that rather than
+                            // letting the plugin look installed and working and never appear.
+                            hiddenLanguage = plugin.language
+                                .takeIf { it.isNotBlank() && it !in state.enabledLanguages },
                             onInstall = { onInstall(plugin) },
                             onRemove = { removingPlugin = plugin },
                             modifier = Modifier.padding(start = 16.dp),
@@ -373,6 +378,7 @@ private fun PluginRow(
     installed: InstalledCloudStreamPlugin?,
     providerCount: Int?,
     loadProblem: PluginProblem?,
+    hiddenLanguage: String?,
     onInstall: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
@@ -391,6 +397,16 @@ private fun PluginRow(
                     text = stringResource(AYMR.strings.cloudstream_plugin_version, plugin.version),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (hiddenLanguage != null) {
+                Text(
+                    text = stringResource(
+                        AYMR.strings.cloudstream_plugin_language_hidden,
+                        languageName(hiddenLanguage),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
                 )
             }
             // An installed plugin that registered nothing used to look exactly like a working one.
@@ -493,3 +509,9 @@ private fun pluginProblemText(problem: PluginProblem): String = when (problem.co
     )
     else -> stringResource(AYMR.strings.cloudstream_problem_no_provider)
 }
+
+/** A language code written the way the phone names that language. */
+private fun languageName(code: String): String =
+    runCatching { java.util.Locale.forLanguageTag(code).getDisplayName() }
+        .getOrDefault(code)
+        .ifBlank { code }

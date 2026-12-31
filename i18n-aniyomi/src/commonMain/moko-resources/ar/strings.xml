@@ -1124,6 +1124,7 @@
     <string name="cloudstream_remove">إزالة</string>
     <string name="cloudstream_install">تثبيت</string>
     <string name="cloudstream_no_video_reason">«%1$s» ما رجّعش فيديو: %2$s</string>
+    <string name="cloudstream_plugin_language_hidden">الإضافة دي لغتها %1$s، ومش مفعّلة عندك، فمصادرها مش بتظهر في التصفح ولا البحث.</string>
     <string name="cloudstream_plugin_providers">%1$s مزوّد</string>
     <string name="cloudstream_problem_file_gone">ملف الإضافة مش موجود</string>
     <string name="cloudstream_problem_file_writable">ملف الإضافة لسه قابل للكتابة، وأندرويد ١٤ ما بيحمّلش منه</string>

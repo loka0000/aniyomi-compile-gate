@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.cloudstream
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import dev.icerock.moko.resources.StringResource
+import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.cloudstream.CloudStreamBridge
 import eu.kanade.tachiyomi.cloudstream.CloudStreamPluginInfo
 import eu.kanade.tachiyomi.cloudstream.CloudStreamRepo
@@ -12,6 +13,8 @@ import eu.kanade.tachiyomi.cloudstream.PluginProblem
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import tachiyomi.i18n.aniyomi.AYMR
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 /**
  * The CloudStream repositories screen.
@@ -21,6 +24,7 @@ import tachiyomi.i18n.aniyomi.AYMR
  */
 class CloudStreamScreenModel(
     private val bridge: CloudStreamBridge = CloudStreamBridge,
+    private val sourcePreferences: SourcePreferences = Injekt.get(),
 ) : StateScreenModel<CloudStreamScreenModel.State>(State()) {
 
     /** A line the screen shows once, with the detail that belongs to it when there is one. */
@@ -43,6 +47,8 @@ class CloudStreamScreenModel(
         val pluginFailures: Map<String, PluginProblem> = emptyMap(),
         /** The repository being read right now, so a slow one is named while it happens. */
         val readingRepository: String? = null,
+        /** The languages he has enabled: a plugin in another one is filtered out of browse. */
+        val enabledLanguages: Set<String> = emptySet(),
         val busy: Boolean = false,
         val message: Message? = null,
     )
@@ -52,6 +58,7 @@ class CloudStreamScreenModel(
         mutableState.update {
             it.copy(
                 enabled = bridge.isEnabled,
+                enabledLanguages = sourcePreferences.enabledLanguages().get(),
                 repositories = bridge.repositories.value,
                 installed = bridge.installed.value,
             )
