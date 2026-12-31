@@ -349,6 +349,38 @@ class DlnaRelay(
     }
 
     override fun serve(session: IHTTPSession): Response {
+        if (session.method == Method.OPTIONS) {
+            // A preflight from a Cast receiver: the answer is the headers below and no body.
+            return withCastCors(
+                newFixedLengthResponse(Response.Status.OK, "text/plain", ByteArrayInputStream(ByteArray(0)), 0L),
+            )
+        }
+        return withCastCors(answer(session))
+    }
+
+    /**
+     * Adds the headers a Cast receiver needs to every answer this relay gives.
+     *
+     * Google Cast fetches media through CORS: an adaptive stream, a media item that carries tracks
+     * and a subtitle file are all refused unless the answer names the origin, the methods and the
+     * headers. The track is attached to the load itself, so a subtitle the receiver will not read is
+     * a cast with no subtitles. A DLNA set ignores these headers and is served exactly as before.
+     */
+    private fun withCastCors(response: Response): Response {
+        response.addHeader("Access-Control-Allow-Origin", "*")
+        response.addHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+        response.addHeader(
+            "Access-Control-Allow-Headers",
+            "Range, Content-Type, Accept, Origin, If-Modified-Since, If-None-Match",
+        )
+        response.addHeader(
+            "Access-Control-Expose-Headers",
+            "Content-Length, Content-Range, Accept-Ranges, Content-Type",
+        )
+        return response
+    }
+
+    private fun answer(session: IHTTPSession): Response {
         if (session.uri.substringBefore('?').startsWith("/l/")) {
             return serveLive(session)
         }
