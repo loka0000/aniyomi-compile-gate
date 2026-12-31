@@ -16,7 +16,6 @@ import java.net.URLEncoder
 import java.time.LocalDate
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * The rows of the «آخر المسلسلات» page.
