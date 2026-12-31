@@ -381,7 +381,8 @@ fun CastButton(modifier: Modifier = Modifier) {
     if (!castEnabled) return
 
     val context = LocalContext.current
-    var pickerOpen by remember { mutableStateOf(false) }
+    // Shared, so the Cast row in the actions sheet opens the same picker this icon does.
+    val pickerOpen = CastPickerState.open
     var castButton by remember { mutableStateOf<MediaRouteButton?>(null) }
 
     Box(modifier = modifier) {
@@ -391,20 +392,7 @@ fun CastButton(modifier: Modifier = Modifier) {
             tint = Color.White,
             modifier = Modifier
                 .size(24.dp)
-                .clickable {
-                    // What would stop the cast is said before the TV window opens, so a set is not
-                    // picked only to have nothing arrive on it.
-                    val refusal = CastController.fileRefusalFor(CastController.playerItem()?.video)
-                    if (refusal != null) {
-                        Toast.makeText(
-                            context,
-                            CastController.refusalText(context, refusal),
-                            Toast.LENGTH_LONG,
-                        ).show()
-                    } else {
-                        pickerOpen = true
-                    }
-                },
+                .clickable { openCastPicker(context) },
         )
         // The Google Cast chooser the window's last row opens. It stays off screen: the window is the
         // one thing he presses, and whichever TV he picks receives what the player is playing now.
@@ -424,13 +412,40 @@ fun CastButton(modifier: Modifier = Modifier) {
             item = CastController.playerItem(),
             castQueue = CastController.currentPlayerQueue(),
             fromPlayer = true,
-            onDismiss = { pickerOpen = false },
+            onDismiss = { CastPickerState.open = false },
             onGoogleCast = {
-                pickerOpen = false
+                CastPickerState.open = false
                 CastController.markConnecting()
                 castButton?.performClick()
             },
         )
+    }
+}
+
+/**
+ * Whether the cast picker is open, and the one way to open it.
+ *
+ * The picker used to be a state of the cast icon alone, so the Cast row in the actions sheet - which
+ * has no icon of its own to press - did nothing at all.
+ */
+object CastPickerState {
+    var open by mutableStateOf(false)
+}
+
+/**
+ * Opens the cast picker, or says what would stop the cast before the TV window opens, so a set is not
+ * picked only to have nothing arrive on it.
+ */
+fun openCastPicker(context: android.content.Context) {
+    val refusal = CastController.fileRefusalFor(CastController.playerItem()?.video)
+    if (refusal != null) {
+        Toast.makeText(
+            context,
+            CastController.refusalText(context, refusal),
+            Toast.LENGTH_LONG,
+        ).show()
+    } else {
+        CastPickerState.open = true
     }
 }
 

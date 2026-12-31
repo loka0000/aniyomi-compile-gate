@@ -36,10 +36,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import eu.kanade.presentation.player.components.PlayerSheet
 import eu.kanade.presentation.util.formatEpisodeNumber
 import eu.kanade.tachiyomi.ui.player.PlayerAction
 import eu.kanade.tachiyomi.ui.player.controls.CastButton
+import eu.kanade.tachiyomi.ui.player.controls.openCastPicker
 import eu.kanade.tachiyomi.ui.player.engine.PlayerEngineType
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.material.padding
@@ -89,11 +91,15 @@ fun PlayerActionsSheet(
                 // The cast button is Google's own MediaRoute button: its chooser needs the button
                 // itself, so this row carries the real one instead of a stand-in that opens nothing.
                 if (action == PlayerAction.Cast) {
+                    // The whole row opens the picker now: with the click on nothing, only the small
+                    // icon inside the row did anything, and with casting turned off the row was a
+                    // label with no action at all.
+                    val castContext = LocalContext.current
                     PlayerActionRow(
                         action = action,
                         pinned = action.name in pinnedActions,
                         state = null,
-                        onClick = null,
+                        onClick = { openCastPicker(castContext) },
                         onLongClick = { onTogglePin(action) },
                     ) {
                         CastButton()
