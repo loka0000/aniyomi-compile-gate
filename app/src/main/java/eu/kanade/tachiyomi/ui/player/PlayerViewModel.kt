@@ -2982,15 +2982,18 @@ class PlayerViewModel @JvmOverloads constructor(
         val index = getCurrentEpisodeIndex()
         if (index !in list.indices) return -1L
 
-        val current = list[index].episodeNumber
+        // The playlist carries the database episode, whose number is a float and is negative when the
+        // source gave none.
+        val current = list[index].episode_number.toDouble()
         if (current >= 0) {
             val candidate = list.withIndex()
                 .filter { (i, episode) ->
-                    i != index &&
-                        if (previous) episode.episodeNumber < current else episode.episodeNumber > current
+                    val number = episode.episode_number.toDouble()
+                    i != index && if (previous) number < current else number > current
                 }
                 .minByOrNull { (_, episode) ->
-                    if (previous) current - episode.episodeNumber else episode.episodeNumber - current
+                    val number = episode.episode_number.toDouble()
+                    if (previous) current - number else number - current
                 }
             return candidate?.value?.id ?: -1L
         }

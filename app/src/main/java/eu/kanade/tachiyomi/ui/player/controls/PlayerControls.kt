@@ -168,6 +168,10 @@ fun PlayerControls(
     val speedBoostActive by viewModel.speedBoostActive.collectAsState()
     val autoPlayEnabled by playerPreferences.autoplayEnabled().collectAsState()
     val playerActivity = LocalContext.current as PlayerActivity
+    // The three dialogs a list row opens, declared here because the runner below reaches them.
+    var aspectScopeDialogShown by remember { mutableStateOf(false) }
+    var rotationScopeDialogShown by remember { mutableStateOf(false) }
+    var coverBarDialogShown by remember { mutableStateOf(false) }
     // What every option does, in one place: the strip and the list both come here, so a press means
     // the same thing wherever it is made. An option that opens something leaves the list to it; the
     // rest close it.
@@ -219,10 +223,6 @@ fun PlayerControls(
         coverBarLocked = !coverBarLocked
         playerPreferences.subtitleCoverBarLocked().set(coverBarLocked)
     }
-    var aspectScopeDialogShown by remember { mutableStateOf(false) }
-    var rotationScopeDialogShown by remember { mutableStateOf(false) }
-    var coverBarDialogShown by remember { mutableStateOf(false) }
-
     val chapters = remember(indexedChapters) {
         indexedChapters.map { it.toSegment() }.toImmutableList()
     }
