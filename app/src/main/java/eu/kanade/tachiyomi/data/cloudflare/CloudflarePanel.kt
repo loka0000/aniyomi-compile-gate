@@ -37,6 +37,12 @@ class CloudflarePanel {
     private var status: TextView? = null
     private var owner: Activity? = null
 
+    /** The one-line strip it starts as, and the card it opens into. */
+    private var card: LinearLayout? = null
+    private var header: LinearLayout? = null
+    private var expandedHeight = 0
+    private var collapsed = true
+
     /** When the box was last tapped, so a challenge that is still working is left alone. */
     private var lastTapAt = 0L
 
@@ -64,16 +70,23 @@ class CloudflarePanel {
         val height = minOf(metrics.heightPixels / 2, (420 * density).toInt())
         val padding = (12 * density).toInt()
 
+        expandedHeight = height
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(CARD_COLOR)
             setPadding(padding, padding, padding, padding)
+            // A strip by default: one line, out of the way, and a tap opens the card he knows.
+            setOnClickListener { expand() }
         }
+        this.card = card
 
         val header = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            // The title and the ✕ belong to the open card: a strip is one line of state.
+            visibility = android.view.View.GONE
         }
+        this.header = header
         header.addView(
             TextView(activity).apply {
                 text = activity.stringResource(AYMR.strings.pref_cloudflare_panel_title)
@@ -122,6 +135,10 @@ class CloudflarePanel {
             }
         }
         webView = web
+        // Hidden while it is a strip: the page still loads and the cookie is still what decides, but
+        // nothing of it covers the app. It comes back the moment the card is opened, or the moment a
+        // challenge draws a box that needs a real tap.
+        web.visibility = android.view.View.GONE
         card.addView(
             web,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
@@ -133,6 +150,10 @@ class CloudflarePanel {
             window?.apply {
                 setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                 addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
+                // A strip that took input focus would stop him using the app under it, which is the
+                // whole point of it. It is focusable again once he opens it, so a challenge that
+                // wants typing can have the keyboard.
+                addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
                 setDimAmount(0f)
                 setGravity(Gravity.BOTTOM or Gravity.END)
             }
@@ -141,7 +162,7 @@ class CloudflarePanel {
         dialog = newDialog
         shown = try {
             newDialog.show()
-            newDialog.window?.setLayout(width, height)
+            newDialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
             true
         } catch (e: Exception) {
             logcat(LogPriority.WARN, e) { "cloudflare: the window could not be shown" }
@@ -195,6 +216,25 @@ class CloudflarePanel {
         // The challenge is up and waiting for a hand. The window stays a few seconds more so he can
         // tap it, and then closes on its own.
         return awaitClearance(url, before, 10_000, null) {}
+    }
+
+    /** Opens the strip into the card, which is what a tap on it, or a box needing a tap, does. */
+    private fun expand() {
+        if (!collapsed) return
+        collapsed = false
+        card?.setOnClickListener(null)
+        header?.visibility = android.view.View.VISIBLE
+        webView?.visibility = android.view.View.VISIBLE
+        dialog?.window?.apply {
+            setLayout(
+                minOf(
+                    owner?.resources?.displayMetrics?.widthPixels ?: 0,
+                    (360 * (owner?.resources?.displayMetrics?.density ?: 1f)).toInt(),
+                ).takeIf { it > 0 } ?: ViewGroup.LayoutParams.MATCH_PARENT,
+                expandedHeight,
+            )
+            clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+        }
     }
 
     /** Whether the window is on screen and usable, so an attempt never waits on one that is not. */
@@ -259,6 +299,9 @@ class CloudflarePanel {
                 when {
                     value.startsWith("pt:") -> {
                         onSeen(true)
+                        // A picture grid or a slider cannot be answered without a hand: the strip
+                        // opens itself for this site rather than failing in silence.
+                        expand()
                         val point = value.removePrefix("pt:").split(",")
                         val x = point.getOrNull(0)?.toFloatOrNull()
                         val y = point.getOrNull(1)?.toFloatOrNull()
