@@ -16,6 +16,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 
 /**
  * The subtitle a cast is asked to carry.
@@ -61,6 +62,20 @@ object CastSubtitleSource {
  * process that fails - the cast stays on the original stream with no subtitle and says so.
  */
 object SubtitleBurn {
+    /** The size libass draws at for a scale of 1, and the bounds the panel offers around it. */
+    private const val BASE_FONT_SIZE = 22
+    private const val MIN_FONT_SIZE = 12
+    private const val MAX_FONT_SIZE = 64
+
+    /**
+     * The size a burn draws at, from the player's own subtitle scale.
+     *
+     * The scale is what both engines honour, and 1.0 is the ordinary size. It was never passed to
+     * the burn, so every television drew the 22 the code names while the phone drew the size he set.
+     */
+    fun fontSizeFor(scale: Float): Int =
+        (BASE_FONT_SIZE * scale).roundToInt().coerceIn(MIN_FONT_SIZE, MAX_FONT_SIZE)
+
 
     private const val DIR = "cast-subs"
 
@@ -144,7 +159,9 @@ object SubtitleBurn {
         // The episode is part of the name for the same reason as the audio copy: the cleaned
         // address is not an identity when a source signs its links in the path, and two episodes
         // would then share one burned file.
-        val raw = "$address|${subtitle.embeddedIndex}|${subtitle.filePath}|$levelPercent|$episodeId"
+        // The size is part of the name too: a copy burned at the old size is not the copy for the
+        // size he has moved to, and it would be reused and look wrong.
+        val raw = "$address|${subtitle.embeddedIndex}|${subtitle.filePath}|$levelPercent|$episodeId|${subtitle.fontSize}"
         val digest = MessageDigest.getInstance("SHA-1").digest(raw.toByteArray())
         return digest.joinToString("") { String.format(java.util.Locale.ROOT, "%02x", it) }.take(16)
     }
@@ -409,7 +426,7 @@ object SubtitleBurn {
             else -> return null
         }
         val index = subtitle.embeddedIndex?.let { ":si=$it" } ?: ""
-        val size = subtitle.fontSize?.coerceIn(12, 64) ?: 22
+        val size = subtitle.fontSize?.coerceIn(MIN_FONT_SIZE, MAX_FONT_SIZE) ?: BASE_FONT_SIZE
         // The font travels with the app and the style names it: the encoder has none of the phone's
         // fonts, so an Arabic subtitle was drawn in whatever it fell back to - empty boxes for the
         // letters it had no glyph for - and the burn looked like a subtitle that had not been

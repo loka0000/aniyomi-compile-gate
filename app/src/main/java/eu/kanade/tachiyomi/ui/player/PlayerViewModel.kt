@@ -82,6 +82,7 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.ui.player.cast.CastController
 import eu.kanade.tachiyomi.ui.player.cast.dlna.CastSubtitle
 import eu.kanade.tachiyomi.ui.player.cast.dlna.CastSubtitleSource
+import eu.kanade.tachiyomi.ui.player.cast.dlna.SubtitleBurn
 import eu.kanade.tachiyomi.ui.player.controls.components.IndexedSegment
 import eu.kanade.tachiyomi.ui.player.controls.components.VisibilityScope
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.HosterState
@@ -1517,6 +1518,7 @@ class PlayerViewModel @JvmOverloads constructor(
         CastSubtitleSource.current = CastSubtitle(
             videoUrl = currentVideo.value?.videoUrl.orEmpty(),
             filePath = path,
+            fontSize = castSubtitleFontSize(),
         )
         val name = if (isContentUri) uri.getFileName(activity) else null
         val label = name ?: url.substringAfterLast('/')
@@ -1808,6 +1810,10 @@ class PlayerViewModel @JvmOverloads constructor(
      * Says which subtitle a cast should carry: the track that is selected, as its index in the file,
      * or nothing when the subtitle is off. The cast reads this when it starts.
      */
+    /** The size the burn draws at, from the scale both engines honour. */
+    private fun castSubtitleFontSize(): Int =
+        SubtitleBurn.fontSizeFor(Injekt.get<SubtitlePreferences>().subtitleFontScale().get())
+
     private fun publishCastSubtitle() {
         val video = currentVideo.value?.videoUrl ?: return
         // A cast already running cannot take a subtitle that changes under it: the subtitle reaches a
@@ -1836,12 +1842,20 @@ class PlayerViewModel @JvmOverloads constructor(
                 // A file he picked, or one fetched for the episode, is not inside the video: the
                 // burn reads it by path. Sent as an embedded index it named a stream that is not
                 // there, so the TV drew nothing.
-                CastSubtitle(videoUrl = video, filePath = Uri.parse(added.uri).path ?: added.uri)
+                CastSubtitle(
+                    videoUrl = video,
+                    filePath = Uri.parse(added.uri).path ?: added.uri,
+                    fontSize = castSubtitleFontSize(),
+                )
             } else {
                 // The burn names the subtitle by its place among the file's own subtitle streams, and
                 // the id held here is the engine's: a 0-based index on Media3, but mpv's track id on
                 // libmpv, where the first subtitle is usually 1. The ordinal is what the burn needs.
-                CastSubtitle(videoUrl = video, embeddedIndex = subtitleOrdinal(index))
+                CastSubtitle(
+                    videoUrl = video,
+                    embeddedIndex = subtitleOrdinal(index),
+                    fontSize = castSubtitleFontSize(),
+                )
             }
         } else {
             // Off is off. A subtitle file picked earlier was kept here when the selection went off,
@@ -3595,6 +3609,7 @@ class PlayerViewModel @JvmOverloads constructor(
         CastSubtitleSource.current = CastSubtitle(
             videoUrl = currentVideo.value?.videoUrl.orEmpty(),
             filePath = file.absolutePath,
+            fontSize = castSubtitleFontSize(),
         )
     }
 
