@@ -319,10 +319,20 @@ object CloudStreamBridge {
             if (!response.isSuccessful) return false
             target.parentFile?.mkdirs()
             val temporary = File(target.absolutePath + ".part")
+            // A plugin installed before this rule was applied is read-only, and a read-only target
+            // cannot be replaced in place: it is removed first, which the app may do because the
+            // directory is its own.
+            target.delete()
+            temporary.delete()
             temporary.outputStream().use { output ->
                 response.body.byteStream().copyTo(output)
             }
-            temporary.renameTo(target)
+            temporary.renameTo(target).also { moved ->
+                // Android 14 refuses to load code from a file the app can still write, and says so
+                // only as a SecurityException from the classloader. The plugin is made read-only
+                // here, before anything tries to load it.
+                if (moved) target.setReadOnly()
+            }
         }
     }.getOrDefault(false)
 

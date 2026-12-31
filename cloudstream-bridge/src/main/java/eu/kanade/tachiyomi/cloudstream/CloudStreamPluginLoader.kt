@@ -30,6 +30,13 @@ object CloudStreamPluginLoader {
     fun load(context: Context, file: File): Loaded {
         if (!file.exists()) return Loaded(emptyList(), "the file is gone")
 
+        // Android 14 will not load code out of a file the app can still write: a plugin installed
+        // before this was handled is made read-only here, and a file that refuses to become
+        // read-only is reported as such instead of as a classloader failure.
+        if (file.canWrite() && !file.setReadOnly()) {
+            return Loaded(emptyList(), "the plugin file is still writable")
+        }
+
         val loader = runCatching { PathClassLoader(file.absolutePath, context.classLoader) }
             .getOrElse { return Loaded(emptyList(), "classloader: ${it.javaClass.simpleName}") }
 
