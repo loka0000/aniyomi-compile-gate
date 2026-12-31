@@ -66,6 +66,16 @@ class PlayerPreferences(
      * A mark set on the seek bar belongs to the series he set it on: one series can be counted as
      * seen earlier than another, and the app-wide value is what a series without one uses.
      */
+    /**
+     * The mark this series counts as watched at: its own when it has one, the app-wide one after.
+     *
+     * One question, asked everywhere a watched decision is made - the player, the library's
+     * continue-watching rows, the cast and the next-unseen search - so a series set to 50% does not
+     * sit in two different states on two screens.
+     */
+    fun watchedFraction(animeId: Long?): Float =
+        animeId?.let { seriesProgress(it) } ?: progressPreference().get()
+
     fun seriesProgress(animeId: Long): Float? =
         preferenceStore.getFloat("pref_series_progress_$animeId", -1f).get().takeIf { it in 0.01f..0.99f }
 
@@ -254,11 +264,24 @@ class PlayerPreferences(
      * had a mode of its own is copied the same way, so nothing moves when he turns the phone.
      */
     private fun migrateAspectToOrientations() {
+        // The first version of this split filled both orientations with Fit even when nothing had
+        // ever been stored, so a phone that updated before stretching became the automatic mode
+        // holds a Fit nobody chose. That value is put right once.
+        if (!preferenceStore.getBoolean(ASPECT_DEFAULT_FIX_KEY, false).get()) {
+            if (!preferenceStore.getEnum(LEGACY_ASPECT_KEY, VideoAspect.Stretch).isSet()) {
+                if (storedAspect(true) == VideoAspect.Fit) setAspectState(true, VideoAspect.Stretch)
+                if (storedAspect(false) == VideoAspect.Fit) setAspectState(false, VideoAspect.Stretch)
+            }
+            preferenceStore.getBoolean(ASPECT_DEFAULT_FIX_KEY, false).set(true)
+        }
         if (preferenceStore.getBoolean(ASPECT_SPLIT_KEY, false).get()) return
 
         // Each orientation is filled only where it is still empty, so a re-run can never overwrite a
-        // mode he has picked since - a lost flag over a restored backup, for one.
-        val appWide = preferenceStore.getEnum(LEGACY_ASPECT_KEY, VideoAspect.Fit).get()
+        // mode he has picked since - a lost flag over a restored backup, for one. A legacy value
+        // that was really stored is what is copied; when there is none, the automatic mode is
+        // stretching to the screen.
+        val legacy = preferenceStore.getEnum(LEGACY_ASPECT_KEY, VideoAspect.Stretch)
+        val appWide = if (legacy.isSet()) legacy.get() else VideoAspect.Stretch
         if (storedAspect(true) == null) setAspectState(true, appWide)
         if (storedAspect(false) == null) setAspectState(false, appWide)
 
@@ -329,7 +352,10 @@ class PlayerPreferences(
         private const val LEGACY_SERIES_ASPECT_PREFIX = "pref_player_aspect_series_"
 
         /** Set once the old single mode has been copied into both orientations. */
-        private const val ASPECT_SPLIT_KEY = "pref_player_aspect_split_done"
+        /** Set once the automatic mode was made stretching. */
+    private const val ASPECT_DEFAULT_FIX_KEY = "pref_player_aspect_default_fix"
+
+    private const val ASPECT_SPLIT_KEY = "pref_player_aspect_split_done"
 
         private const val PORTRAIT = "portrait"
         private const val LANDSCAPE = "landscape"

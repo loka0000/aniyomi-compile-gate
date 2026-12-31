@@ -117,6 +117,8 @@ import eu.kanade.tachiyomi.util.system.toast
 import `is`.xyz.mpv.MPVLib
 import `is`.xyz.mpv.Utils
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -276,6 +278,15 @@ class PlayerViewModel @JvmOverloads constructor(
     val engineState = MutableStateFlow<PlayerEngineState?>(null)
 
     /** Subtitle timing offset in milliseconds, shared by the panel and both engines. */
+    /**
+     * Work that has to finish after this screen is gone.
+     *
+     * viewModelScope is closed before onCleared runs, so anything launched there as the player goes
+     * away never ran at all - the leaving decision among them, which is why nothing was marked
+     * watched on the phone. This scope is the player's own and is never cancelled.
+     */
+    private val leavingScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val _subtitleDelayMs = MutableStateFlow(0)
     val subtitleDelayMs = _subtitleDelayMs.asStateFlow()
 
@@ -2446,9 +2457,12 @@ class PlayerViewModel @JvmOverloads constructor(
         episodeOrientation ?: seriesOrientation() ?: playerPreferences.defaultPlayerOrientationType().get()
 
     /**
-     * Changes how the picture is fitted. Called with no scope it changes the app-wide setting, which
-     * is what a single tap on the button does; the long-press dialog passes the scope it picked, and
-     * that is the only thing that ever writes a series or a single episode.
+     * Changes how the picture is fitted.
+     *
+     * A single tap on the button or a pick from the mode list passes [PlayerChangeScope.Series] and
+     * keeps the mode for the whole series he is watching; the scope dialog passes what it picked,
+     * and «all videos» is the only thing that writes the app-wide setting. Nothing here writes a
+     * series' mode on its own.
      */
     fun changeVideoAspect(
         aspect: VideoAspect,
@@ -2825,6 +2839,13 @@ class PlayerViewModel @JvmOverloads constructor(
             return
         }
 
+        // Moving to the next episode is leaving this one, and the decision belongs here while the
+        // scope is alive: it used to run only as the player closed, so an episode finished by
+        // pressing next was never marked watched.
+        currentEpisode.value?.let { leaving ->
+            livePositionMs()?.let { leaving.last_second_seen = it }
+            leavingScope.launch { decideWatchedOnLeave(leaving) }
+        }
         activity.changeEpisode(episodeId = episodeId, autoPlay = autoPlay)
     }
 
@@ -2926,10 +2947,19 @@ class PlayerViewModel @JvmOverloads constructor(
         // process. It goes with the playback that needed it.
         PartialStreamServer.stop()
         flushWatchedEpisodes()
-        if (currentEpisode.value != null) {
-            // The live position first, so the decision below is made from where he actually left it.
-            saveCurrentEpisodeWatchingProgress()
-            decideWatchedOnLeave()
+        val leaving = currentEpisode.value
+        if (leaving != null) {
+            // The live position first, so the decision below is made from where he actually left
+            // it, and all of it in a scope that is still alive when this method returns.
+            livePositionMs()?.let { position ->
+                leaving.last_second_seen = position
+                episodePosition = position
+            }
+            leavingScope.launch {
+                saveEpisodeProgress(leaving)
+                saveEpisodeHistory(leaving)
+                decideWatchedOnLeave(leaving)
+            }
             episodeToDownload?.let {
                 downloadManager.addDownloadsToStartOfQueue(listOf(it))
             }
@@ -4096,7 +4126,7 @@ class PlayerViewModel @JvmOverloads constructor(
             val shouldTrack = !incognitoMode || hasTrackers
             if (shouldTrack) {
                 completedEpisodeId = currentEp.id
-                viewModelScope.launchNonCancellable {
+                leavingScope.launch {
                     updateEpisodeProgressOnComplete(currentEp)
                 }
             }
@@ -4116,9 +4146,15 @@ class PlayerViewModel @JvmOverloads constructor(
         currentAnimeId()?.let { playerPreferences.seriesProgress(it) }
             ?: playerPreferences.progressPreference().get()
 
-    /** Keeps a mark he set on the seek bar for this series alone. */
+    /**
+     * Keeps a mark he set on the seek bar for this series alone.
+     *
+     * A mark dragged to the far left is no mark at all: it drops the series' own value and the
+     * app-wide one comes back, which is the only way out of a series that was set once.
+     */
     fun setSeriesWatchedFraction(fraction: Float) {
-        currentAnimeId()?.let { playerPreferences.setSeriesProgress(it, fraction) }
+        val animeId = currentAnimeId() ?: return
+        playerPreferences.setSeriesProgress(animeId, fraction.takeIf { it > 0f })
     }
 
     /**
@@ -4128,14 +4164,19 @@ class PlayerViewModel @JvmOverloads constructor(
      * the one the picture showed: the same test the deletion after watching uses, because both read
      * this decision.
      */
-    private fun decideWatchedOnLeave() {
-        val episode = currentEpisode.value ?: return
+    private suspend fun decideWatchedOnLeave(episode: Episode?) {
+        if (episode == null) return
         // While it casts, the TV is what is being watched and its own end is the end.
         if (CastController.isCastingFromPlayer()) return
         val total = episode.total_seconds
         if (total <= 0L) return
         if (episode.last_second_seen < total * watchedFraction()) return
-        afterTheSecond(episode.last_second_seen, total, completed = true)
+        if (completedEpisodeId == episode.id) return
+        completedEpisodeId = episode.id
+        updateEpisodeProgressOnComplete(episode)
+        // His rule: the file goes as soon as he leaves the player. The queue is emptied here, after
+        // the completion that put it there, not at the next app start.
+        downloadManager.deletePendingEpisodes()
     }
 
     fun onCastEpisodeFinished(episodeId: Long) {
@@ -4145,11 +4186,12 @@ class PlayerViewModel @JvmOverloads constructor(
         // this one. The same check the cast's own watched mark makes.
         if (episode.id != episodeId) return
         val total = if (duration.value > 0f) (duration.value * 1000L).toLong() else episode.total_seconds
-        // The same test as the phone's: the TV's own last position against the mark. It used to
-        // count the episode watched merely for reaching the end of the stream, which the phone no
-        // longer does - his rule is that casting marks and deletes exactly as the player does.
-        if (total <= 0L || episode.last_second_seen < total * watchedFraction()) return
-        afterTheSecond(episode.last_second_seen, total, completed = true)
+        // The same test as the phone's, against the TV's own last position: the phone's copy is
+        // paused while it casts, so reading it said the episode had barely started and a cast that
+        // played to the end delivered nothing at all.
+        val tvPosition = maxOf((_pos.value * 1000f).toLong(), episode.last_second_seen)
+        if (total <= 0L || tvPosition < total * watchedFraction()) return
+        afterTheSecond(tvPosition, total, completed = true)
     }
 
     private suspend fun updateEpisodeProgressOnComplete(currentEp: Episode) {
