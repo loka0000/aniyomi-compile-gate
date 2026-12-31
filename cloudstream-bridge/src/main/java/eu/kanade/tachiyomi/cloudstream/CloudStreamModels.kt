@@ -56,9 +56,6 @@ data class CloudStreamPluginInfo(
     /** The repository states an icon per plugin; it is what CloudStream itself draws. */
     val iconUrl: String? = null,
 ) {
-    /** CloudStream marks a plugin 3 when only beta builds of the app should load it. */
-    val isBetaOnly: Boolean get() = status == 3
-
     companion object {
         /** The list CloudStream reads: an array of plugins, each with its own download url. */
         fun parseList(repoUrl: String, text: String): List<CloudStreamPluginInfo> = runCatching {

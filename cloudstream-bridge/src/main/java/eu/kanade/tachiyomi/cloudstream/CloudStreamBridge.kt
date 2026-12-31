@@ -61,6 +61,7 @@ object CloudStreamBridge {
     val repositories: StateFlow<List<CloudStreamRepo>> = _repositories.asStateFlow()
 
     private val _installed = MutableStateFlow<List<InstalledCloudStreamPlugin>>(emptyList())
+
     /** Why a repository's plugin list could not be read, by repository url. */
     private val _pluginFailures = MutableStateFlow<Map<String, PluginProblem>>(emptyMap())
     val pluginFailures: StateFlow<Map<String, PluginProblem>> = _pluginFailures
@@ -227,7 +228,12 @@ object CloudStreamBridge {
     fun remove(internalName: String) {
         val plugins = InstalledCloudStreamPlugin.parseList(preferences.plugins().get())
         val removed = plugins.firstOrNull { it.internalName == internalName }
-        removed?.let { runCatching { File(it.path).delete() } }
+        removed?.let {
+            runCatching { File(it.path).delete() }
+            // The reload only forgets the plugins that are still installed, so the removed one's
+            // providers stayed registered in CloudStream's holder and kept answering.
+            forgetLoaded(setOf(it.path))
+        }
         savePlugins(plugins.filterNot { it.internalName == internalName })
         scope.launch { reload() }
     }
