@@ -21,6 +21,7 @@ import eu.kanade.tachiyomi.animesource.UnmeteredSource
 import eu.kanade.tachiyomi.animesource.model.HttpServer
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.ui.player.declaredMimeType
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.download.DownloadFailure
 import eu.kanade.tachiyomi.data.download.DownloadSchedule
@@ -1195,6 +1196,10 @@ class AnimeDownloader(
 
     private fun isHls(video: Video?): Boolean {
         val url = video?.videoUrl ?: return false
+        // What the source itself said first: a bridge that hands HLS over on an address with no
+        // extension was downloaded as a file - a few kilobytes of "#EXTM3U" stored as the episode
+        // and marked ready - because only the address was ever asked.
+        if (video.declaredMimeType()?.contains("mpegurl", ignoreCase = true) == true) return true
         return url.substringBefore('?').lowercase().endsWith(".m3u8")
     }
 
