@@ -21,6 +21,7 @@ import aniyomi.core.common.torrent.TorrentPreferences
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.SearchableSettings
 import eu.kanade.tachiyomi.data.torrent.service.TorrentServerService
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.toPersistentMap
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
@@ -39,6 +40,7 @@ object PlayerSettingsTorrentScreen : SearchableSettings {
     @Composable
     override fun getPreferences(): List<Preference> {
         var isDialogShown by rememberSaveable { mutableStateOf(false) }
+        val context = LocalContext.current
 
         val torrentPreferences = remember { Injekt.get<TorrentPreferences>() }
 
@@ -129,7 +131,12 @@ object PlayerSettingsTorrentScreen : SearchableSettings {
                     torrentEnable && trackersPref.get() != trackersPref.defaultValue()
                 },
                 onClick = {
+                    // The server reads the trackers when it is built, so deleting them alone did
+                    // nothing he could see until the switch was toggled or the app restarted: it is
+                    // stopped here, and the next start reads the list as it is now.
+                    TorrentServerService.stop()
                     trackersPref.delete()
+                    context.toast(AYMR.strings.pref_player_torrents_trackers_reset_done)
                 },
             ),
             Preference.PreferenceItem.ListPreference(

@@ -1040,6 +1040,7 @@
     <string name="pref_player_torrents_port_summary">اكتب 0 والنظام يختار البورت</string>
     <string name="pref_player_torrents_port_error">البورت لازم يكون رقم من 0 لـ 65535</string>
     <string name="pref_player_torrents_trackers">تراكرات التورنت</string>
+    <string name="pref_player_torrents_trackers_reset_done">قائمة التراكرز رجعت للأصل، والسيرفر اتوقف عشان يقراها.</string>
     <string name="pref_player_torrents_trackers_reset">رجّع التراكرات الافتراضية</string>
     <string name="pref_player_torrents_proxy_mode">وضع البروكسي</string>
     <string name="pref_player_torrents_proxy_mode_none">بدون</string>

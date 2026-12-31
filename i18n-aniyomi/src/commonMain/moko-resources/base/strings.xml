@@ -229,6 +229,7 @@
     <string name="pref_player_torrents_port_summary">Enter 0 to let system choose a port</string>
     <string name="pref_player_torrents_port_error">Port must be a number between 0 and 65535</string>
     <string name="pref_player_torrents_trackers">Torrent trackers</string>
+    <string name="pref_player_torrents_trackers_reset_done">The tracker list is back to its default, and the server is stopped so it reads it.</string>
     <string name="pref_player_torrents_trackers_reset">Reset default torrent trackers string</string>
     <string name="pref_player_torrents_proxy_mode">Proxy mode</string>
     <string name="pref_player_torrents_proxy_mode_none">None</string>
