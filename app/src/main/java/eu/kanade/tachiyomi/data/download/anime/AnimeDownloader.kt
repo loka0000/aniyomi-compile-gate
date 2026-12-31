@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import okhttp3.Headers
 import okhttp3.OkHttpClient
@@ -887,25 +888,6 @@ class AnimeDownloader(
                     }
                 }
             }
-            // The Arabic subtitle is written beside the episode before the folder is moved into
-            // place, so a downloaded episode keeps its subtitle with no connection.
-            runCatching {
-                val subtitlePreferences = Injekt.get<SubtitlePreferences>()
-                if (!subtitlePreferences.autoArabicSubtitles().get()) return@runCatching
-                val subtitle = ArabicSubtitles.fetch(
-                    context = context,
-                    preferences = subtitlePreferences,
-                    seriesName = download.anime.title,
-                    // Same season the player sends, from the same field on the series.
-                    season = download.anime.seasonNumber.takeIf { it > 0 }?.toInt(),
-                    episode = download.episode.episodeNumber.toInt(),
-                    videoUrl = "download:${download.episode.url}",
-                ) ?: return@runCatching
-                val subtitleName = videoBaseName?.let { "$it.ar.srt" } ?: return@runCatching
-                val target = tmpDir.findFile(subtitleName) ?: tmpDir.createFile(subtitleName)
-                target?.openOutputStream()?.use { output -> output.write(subtitle.readBytes()) }
-            }.onFailure { logcat(LogPriority.WARN, it) { "Arabic subtitle: not saved with the episode" } }
-
             // The sidecars above are what the success test counts, so a rename that did not happen
             // left the folder with three files: every later attempt failed the check and set ERROR,
             // with the bytes still on disk and no way to finish the episode but clearing the folder
@@ -913,8 +895,34 @@ class AnimeDownloader(
             // way the next attempt expects to find it.
             if (!tmpDir.renameTo(episodeDirname)) {
                 tmpDir.findFile(DOWNLOADED_QUALITY_FILE)?.delete()
-                videoBaseName?.let { tmpDir.findFile("$it.ar.srt")?.delete() }
                 throw IOException("Could not move the download into place")
+            }
+
+            // The Arabic subtitle is fetched once the episode is in its own folder, not while it is
+            // still <episode>_tmp: with a key set that was up to three requests on the shared client
+            // before the rename, so a finished episode kept saying «downloading N%» and the episode
+            // behind it in the queue waited. The ceiling is what keeps a slow site from holding the
+            // queue: a subtitle that misses it is simply not saved.
+            val episodeDir = animeDir.findFile(episodeDirname)
+            if (episodeDir != null) {
+                runCatching {
+                    val subtitlePreferences = Injekt.get<SubtitlePreferences>()
+                    if (!subtitlePreferences.autoArabicSubtitles().get()) return@runCatching
+                    val subtitle = withTimeoutOrNull(SUBTITLE_TIMEOUT_MS) {
+                        ArabicSubtitles.fetch(
+                            context = context,
+                            preferences = subtitlePreferences,
+                            seriesName = download.anime.title,
+                            // Same season the player sends, from the same field on the series.
+                            season = download.anime.seasonNumber.takeIf { it > 0 }?.toInt(),
+                            episode = download.episode.episodeNumber.toInt(),
+                            videoUrl = "download:${download.episode.url}",
+                        )
+                    } ?: return@runCatching
+                    val subtitleName = videoBaseName?.let { "$it.ar.srt" } ?: return@runCatching
+                    val target = episodeDir.findFile(subtitleName) ?: episodeDir.createFile(subtitleName)
+                    target?.openOutputStream()?.use { output -> output.write(subtitle.readBytes()) }
+                }.onFailure { logcat(LogPriority.WARN, it) { "Arabic subtitle: not saved with the episode" } }
             }
 
             cache.addEpisode(episodeDirname, animeDir, download.anime)
@@ -1964,6 +1972,9 @@ class AnimeDownloader(
 
         /** How many times the whole transfer may restart before the episode is given up on. */
         private const val MAX_ATTEMPTS = 12
+
+        /** How long a downloaded episode waits for its Arabic subtitle before going on without it. */
+        private const val SUBTITLE_TIMEOUT_MS = 20_000L
 
         private const val MAX_LINK_REFRESHES = 2
         const val WARNING_NOTIF_TIMEOUT_MS = 30_000L
