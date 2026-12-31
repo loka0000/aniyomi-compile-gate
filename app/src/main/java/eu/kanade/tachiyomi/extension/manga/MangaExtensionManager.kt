@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.extension.manga.util.MangaExtensionLoader
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -94,6 +95,11 @@ class MangaExtensionManager(
     init {
         initExtensions()
         MangaExtensionInstallReceiver(InstallationListener()).register(context)
+        // The switch acts when it is touched, the same as the anime manager's: the loader read it
+        // once per process and nothing watched it.
+        scope.launch {
+            preferences.showNsfwSource().changes().collect { initExtensions() }
+        }
     }
 
     private var subLanguagesEnabledOnFirstRun = preferences.enabledLanguages().isSet()

@@ -34,9 +34,14 @@ internal object AnimeExtensionLoader {
 
     private val preferences: SourcePreferences by injectLazy()
     private val trustExtension: TrustAnimeExtension by injectLazy()
-    private val loadNsfwSource by lazy {
-        preferences.showNsfwSource().get()
-    }
+    /**
+     * Read every time an extension is loaded, not once per process.
+     *
+     * Held in a `by lazy` it was read at the first load and never again, so turning the switch on
+     * changed nothing until the process restarted, and turning it off left the sources that were
+     * already registered answering for the rest of the session.
+     */
+    private fun loadNsfwSource(): Boolean = preferences.showNsfwSource().get()
 
     private const val EXTENSION_FEATURE = "tachiyomi.animeextension"
     private const val METADATA_SOURCE_CLASS = "tachiyomi.animeextension.class"
@@ -331,7 +336,7 @@ internal object AnimeExtensionLoader {
 
         val isNsfw = appInfo.metaData.getInt(METADATA_CONTENT_WARNING) > 0 ||
             appInfo.metaData.getInt(METADATA_NSFW) == 1
-        if (!loadNsfwSource && isNsfw) {
+        if (!loadNsfwSource() && isNsfw) {
             logcat(LogPriority.WARN) { "NSFW extension $pkgName not allowed" }
             return broken(pkgInfo, extensionInfo.isShared, extName, versionName, ExtensionLoadError.NSFW)
         }

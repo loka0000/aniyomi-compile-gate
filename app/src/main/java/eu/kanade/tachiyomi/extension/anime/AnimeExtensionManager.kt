@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.extension.anime.util.AnimeExtensionLoader
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -97,6 +98,12 @@ class AnimeExtensionManager(
     init {
         initAnimeExtensions()
         AnimeExtensionInstallReceiver(AnimeInstallationListener()).register(context)
+        // The switch acts when it is touched. The loader read it once per process, and nothing here
+        // watched it: turning it on did nothing until a restart, and turning it off left the sources
+        // that were already registered answering for the rest of the session.
+        scope.launch {
+            preferences.showNsfwSource().changes().collect { initAnimeExtensions() }
+        }
     }
 
     private var subLanguagesEnabledOnFirstRun = preferences.enabledLanguages().isSet()
