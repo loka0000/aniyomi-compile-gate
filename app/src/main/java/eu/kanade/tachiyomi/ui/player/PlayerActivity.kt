@@ -213,7 +213,14 @@ class PlayerActivity : BaseActivity() {
                 positionMs = if (posIsThisEpisode) {
                     (viewModel.pos.value * 1000L).toLong()
                 } else {
-                    episode.lastSecondSeen
+                    // Through the rule the player and the picker use, not the raw saved number: an
+                    // episode already at its end starts again instead of reporting the end the
+                    // moment the set opens it, and the setting for it still decides.
+                    EpisodeResume.positionMs(
+                        episode.lastSecondSeen,
+                        episode.totalSeconds,
+                        playerPreferences.preserveWatchingPosition().get(),
+                    )
                 },
                 // What the player knows the episode to be, so the bar and the end of the episode
                 // have a length even when the TV is given a stream that carries none. Zero while the
@@ -221,7 +228,10 @@ class PlayerActivity : BaseActivity() {
                 durationMs = if (posIsThisEpisode) {
                     (viewModel.duration.value * 1000L).toLong()
                 } else {
-                    0L
+                    // The episode's own length as soon as it is known, so the bar and the end test
+                    // have one while the engine is still loading. Zero is "no length", which a bar
+                    // draws as an empty line and the end test can never pass.
+                    episode.totalSeconds
                 },
             )
         }
