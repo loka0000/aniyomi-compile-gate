@@ -303,7 +303,15 @@ object CatalogFeeds {
                 }
             }
         } else {
-            items
+            // The ordinary rows are discovery calls sorted by date with no upper bound, so they
+            // opened on titles that are not out yet - often with no poster, because a poster for an
+            // unreleased title is often not there either. A release date ahead of today is not new.
+            // AniList's date is a next-episode date, which is ahead for a series that is airing, so
+            // it is left alone: only the sources whose date is a release date are filtered.
+            items.filter { item ->
+                val releaseDated = item.sourceId == "tmdb" || item.sourceId == "simkl"
+                !releaseDated || item.airDate == null || item.airDate <= today
+            }
         }
         val distinct = dated
             .distinctBy { it.key }
