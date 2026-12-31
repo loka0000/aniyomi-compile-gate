@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.entries.components.DotSeparatorText
 import eu.kanade.tachiyomi.data.download.manga.model.MangaDownload
@@ -157,8 +158,14 @@ fun MangaChapterListItem(
                             if (scanlator != null) DotSeparatorText()
                         }
                         if (scanlator != null) {
+                            // One line in the width that is left: as the last child of a plain Row
+                            // with no weight, a long scanlator name wrapped into a narrow two-to-four
+                            // line column and made the whole chapter row tall.
                             Text(
                                 text = scanlator,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                         }
                     }
