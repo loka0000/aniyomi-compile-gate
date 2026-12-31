@@ -1192,10 +1192,10 @@ object AnimeParts {
             val year = date.optInt("year")
             val month = date.optInt("month")
             val day = date.optInt("day")
+            // A year on its own is not a day. It used to be written as 1 January, and a series
+            // that has not come out yet then printed that made-up day as the day it lands.
             if (year > 0 && month > 0 && day > 0) {
                 String.format(java.util.Locale.ROOT, "%04d-%02d-%02d", year, month, day)
-            } else if (year > 0) {
-                String.format(java.util.Locale.ROOT, "%04d-01-01", year)
             } else {
                 null
             }
