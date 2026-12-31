@@ -1222,8 +1222,26 @@ class AnimeDownloader(
             onWaiting = { waiting -> download.waiting = waiting },
         )
 
-        return storeInDownloadDir(partials.dataFile(key), tmpDir, filename, key)
+        val data = partials.dataFile(key)
+        // A playlist can be served from an address that names no file: fetched as one it is a few
+        // kilobytes of text stored as the episode and marked ready, and the address said nothing.
+        // The bytes are read here because nothing else in this path looks at them.
+        if (looksLikePlaylist(data)) {
+            partials.clear(key)
+            throw IOException("the link answers with a playlist, not a file")
+        }
+        return storeInDownloadDir(data, tmpDir, filename, key)
     }
+
+    /** Whether the file starts like an HLS manifest, whatever the address called it. */
+    private fun looksLikePlaylist(file: File): Boolean = runCatching {
+        if (!file.exists() || file.length() == 0L) return false
+        file.inputStream().use { input ->
+            val head = ByteArray(7)
+            val read = input.read(head)
+            read == head.size && String(head, Charsets.US_ASCII).startsWith("#EXTM3U")
+        }
+    }.getOrDefault(false)
 
     /**
      * Downloads an HLS stream segment by segment, resuming the segments that are already there, then
