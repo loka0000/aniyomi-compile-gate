@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -63,6 +64,9 @@ fun CloudStreamContent(
     onMessageShown: () -> Unit,
 ) {
     val context = LocalContext.current
+    // What he asked to take away, held until he confirms it: an uninstall is not a press he can take
+    // back, and the row's own button was one press away from it.
+    var removingPlugin by remember { mutableStateOf<CloudStreamPluginInfo?>(null) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
     var seenRepositories by remember { mutableStateOf(state.repositories.map { it.url }.toSet()) }
     LaunchedEffect(state.repositories) {
@@ -187,13 +191,36 @@ fun CloudStreamContent(
                             providerCount = state.providerCounts[plugin.internalName],
                             loadProblem = state.loadProblems[plugin.internalName],
                             onInstall = { onInstall(plugin) },
-                            onRemove = { onRemovePlugin(plugin.internalName) },
+                            onRemove = { removingPlugin = plugin },
                             modifier = Modifier.padding(start = 16.dp),
                         )
                     }
                 }
             }
         }
+    }
+
+    removingPlugin?.let { plugin ->
+        AlertDialog(
+            onDismissRequest = { removingPlugin = null },
+            title = { Text(stringResource(AYMR.strings.cloudstream_remove_confirm_title, plugin.name)) },
+            text = { Text(stringResource(AYMR.strings.cloudstream_remove_confirm_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onRemovePlugin(plugin.internalName)
+                        removingPlugin = null
+                    },
+                ) {
+                    Text(stringResource(AYMR.strings.cloudstream_remove))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { removingPlugin = null }) {
+                    Text(stringResource(AYMR.strings.cloudstream_cancel))
+                }
+            },
+        )
     }
 }
 
@@ -284,8 +311,15 @@ private fun PluginRow(
             }
         }
         if (installed != null) {
-            OutlinedButton(onClick = onRemove) {
-                Text(stringResource(AYMR.strings.cloudstream_installed))
+            // «متثبّت» is a state, not a button: it used to uninstall the plugin on a single tap,
+            // under the same word the screen uses for taking a repository away.
+            Text(
+                text = stringResource(AYMR.strings.cloudstream_installed),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            TextButton(onClick = onRemove) {
+                Text(stringResource(AYMR.strings.cloudstream_remove))
             }
         } else {
             Button(onClick = onInstall) {

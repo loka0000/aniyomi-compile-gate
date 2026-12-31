@@ -1126,6 +1126,9 @@
     <string name="cloudstream_no_video_reason">«%1$s» ما رجّعش فيديو: %2$s</string>
     <string name="cloudstream_plugin_providers">%1$s مزوّد</string>
     <string name="cloudstream_plugin_failed">ما اتحمّلش: %1$s</string>
+    <string name="cloudstream_remove_confirm_title">تشيل %1$s؟</string>
+    <string name="cloudstream_remove_confirm_body">الإضافة هتتشال من التطبيق ومصادرها هتختفي من التصفح والبحث.</string>
+    <string name="cloudstream_cancel">إلغاء</string>
     <string name="cloudstream_installed">متثبّت</string>
     <string name="cloudstream_plugin_version">إصدار %1$d</string>
     <string name="cloudstream_no_repositories">مفيش مستودع مضاف لسه</string>

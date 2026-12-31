@@ -1165,6 +1165,9 @@
     <string name="cloudstream_no_video_reason">%1$s returned no video: %2$s</string>
     <string name="cloudstream_plugin_providers">%1$s providers</string>
     <string name="cloudstream_plugin_failed">did not load: %1$s</string>
+    <string name="cloudstream_remove_confirm_title">Remove %1$s?</string>
+    <string name="cloudstream_remove_confirm_body">The plugin is taken off this app and its sources stop appearing in browse and search.</string>
+    <string name="cloudstream_cancel">Cancel</string>
     <string name="cloudstream_installed">Installed</string>
     <string name="cloudstream_plugin_version">Version %1$d</string>
     <string name="cloudstream_no_repositories">No repository added yet</string>
