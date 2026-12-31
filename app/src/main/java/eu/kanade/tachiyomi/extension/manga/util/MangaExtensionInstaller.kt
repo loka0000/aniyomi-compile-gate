@@ -94,7 +94,9 @@ internal class MangaExtensionInstaller(private val context: Context) {
         val id = downloadManager.enqueue(request)
         activeDownloads[pkgName] = id
 
-        val downloadStateFlow = MutableStateFlow(InstallStep.Pending)
+        // The type is spelled out: a flow built from one of the steps would otherwise be a flow of
+        // that step alone, and the flow the caller holds is of every step.
+        val downloadStateFlow = MutableStateFlow<InstallStep>(InstallStep.Pending)
         downloadsStateFlows[id] = downloadStateFlow
 
         // Poll download status
