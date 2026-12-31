@@ -865,8 +865,11 @@ object AnimeParts {
         if (parts.isNotEmpty()) seasons += Season(seasonNumber ?: (seasons.size + 1), parts)
         // What is not a season of the series comes last, one line each: a film is not a cour.
         if (extras.isNotEmpty()) {
+            // One past the highest season there is, not past how many there are: a chain whose
+            // titles name their seasons (1 and 3) has two of them, and the films were numbered 3 -
+            // the same number as the season that follows them.
             seasons += Season(
-                seasons.size + 1,
+                (seasons.maxOfOrNull { it.number } ?: 0) + 1,
                 extras.map { node ->
                     Part(
                         title = node.title,
