@@ -770,7 +770,14 @@ object AnimeParts {
                 // Fewer entries than were asked for is a cut chain, and a cut chain must not be
                 // cached as the whole series: the guide can write what this answer says over the
                 // parts it already holds.
-                ?.also { read -> if (read.size < wanted.size) failures.add("anilist:neighbours") }
+                ?.also { read ->
+                    val got = read.mapTo(mutableSetOf()) { it.id }
+                    // The ones that did not come back are struck, and only a live one makes the
+                    // answer partial: an entry AniList has merged away must not pin it for good.
+                    if (wanted.filterNot { it in got }.any { strike("anilist", it) }) {
+                        failures.add("anilist:neighbours")
+                    }
+                }
                 ?.forEach { nodes[it.id] = it }
         }
         if (nodes.isEmpty()) return emptyList()
