@@ -92,6 +92,7 @@ import eu.kanade.tachiyomi.ui.player.settings.SubtitlePreferences
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.custombuttons.model.CustomButton
 import tachiyomi.domain.feature.service.FeaturePreferences
 import tachiyomi.domain.tmdb.service.TmdbPreferences
