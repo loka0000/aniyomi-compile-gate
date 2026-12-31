@@ -3646,7 +3646,9 @@ class PlayerViewModel @JvmOverloads constructor(
                 season = anime.seasonNumber.takeIf { it > 0 }?.toInt(),
                 episode = episode.episode_number.toInt(),
                 videoUrl = video.videoUrl,
-                episodeId = episode.id,
+                // The id is what keeps one episode's subtitle off another: an episode the database
+                // has not given an id yet is its own key, never a shared one.
+                episodeId = episode.id ?: -1L,
             ) ?: return@launchIO
             if (loadToken == itemLoadToken) {
                 addSubtitleFile(file, OPEN_SUBTITLES_LABEL, SubtitleSources.OPEN_SUBTITLES)
