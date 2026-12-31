@@ -339,6 +339,10 @@ object CloudflareBypass {
     }
 
     private suspend fun warmUp() {
+        // Put back before every pass, not only from onCreate: that first call is the app's first
+        // touch of the cookie store, before any WebView exists, and a store that was not ready then
+        // left nothing restored for the whole run.
+        restoreClearance()
         val targets = awaitTargets()
         targets.forEach { managedHosts.add(it.host) }
         logcat { "cloudflare: ${targets.size} extension sites to check" }
@@ -493,12 +497,10 @@ object CloudflareBypass {
             logcat(LogPriority.WARN) { "cloudflare: ${target.host} found no screen to open the window on" }
             return@withLock false
         }
-        // A clearance the site has just refused is taken out first, so the window starts as a
-        // stranger with no cookie instead of presenting the one that was refused.
-        if (hasClearance(target.url)) {
-            removeClearance(target.url)
-            forgetClearance(target.url)
-        }
+        // The clearance is kept for the attempt. It used to be deleted before it: the probe that
+        // decided the site was challenging is an OkHttp request with a different fingerprint, and it
+        // refuses a clearance that is still good inside the window - so a launch where the probe was
+        // refused wiped a working clearance, showed the panel, and the next launch did it again.
         val before = clearance(target.url)
         val userAgent = browserUserAgent() ?: target.userAgent
 
@@ -531,6 +533,12 @@ object CloudflareBypass {
             logcat { "cloudflare: ${target.host} passed" }
             record(target, Result.SOLVED)
         } else {
+            // The attempt failed, so the clearance it presented really is spent: it goes now, and
+            // the window opens as a stranger next time instead of presenting a refused cookie.
+            if (hasClearance(target.url)) {
+                removeClearance(target.url)
+                forgetClearance(target.url)
+            }
             failedAt[target.host] = now()
             logcat { "cloudflare: ${target.host} is left to the manual bypass" }
             record(target, Result.FAILED)
@@ -631,9 +639,9 @@ object CloudflareBypass {
 
     /** Puts the saved clearances back into the cookie store, with their user agent, before any use. */
     private fun restoreClearance() {
-        runCatching {
-            val stored = features.cloudflareSavedClearance().get()
-            if (stored.isBlank()) return
+        val stored = features.cloudflareSavedClearance().get()
+        if (stored.isBlank()) return
+        try {
             val manager = CookieManager.getInstance()
             stored.split('\n').forEach { line ->
                 val parts = line.split('\t')
@@ -641,6 +649,11 @@ object CloudflareBypass {
                 val url = parts[0]
                 val value = parts[1]
                 url.toHttpUrlOrNull()?.host?.let { managedHosts.add(it) }
+                // The browser the clearance was earned with: presenting another one is presenting a
+                // stranger with someone else's cookie, and the site answers with a challenge.
+                parts.getOrNull(2)
+                    ?.takeIf { it.isNotBlank() && cachedUserAgent == null }
+                    ?.let { cachedUserAgent = it }
                 if (url.startsWith("https://", ignoreCase = true)) {
                     // Written as a session cookie: the app puts it back on every start, so nothing
                     // here claims a lifetime the site did not give it. A clearance the site has
@@ -652,6 +665,10 @@ object CloudflareBypass {
                 }
             }
             manager.flush()
+        } catch (e: Exception) {
+            // Said rather than swallowed: this is the one call the whole survival of a clearance
+            // across a restart rests on, and it used to fail in silence.
+            logcat(LogPriority.WARN, e) { "cloudflare: the saved clearances could not be put back" }
         }
     }
 
