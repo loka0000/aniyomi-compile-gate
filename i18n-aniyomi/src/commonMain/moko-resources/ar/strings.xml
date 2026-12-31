@@ -960,6 +960,7 @@
     <string name="action_open_random_anime">افتح أنمي عشوائي</string>
     <string name="updates_older_horizon">التحديثات الأقدم من %1$d شهور مش في القايمة دي. دوس تشوفها</string>
     <string name="updates_row_cap">القايمة بتقف عند %1$d تحديث، واللي أقدم مش ظاهر</string>
+    <string name="extension_update_unavailable">مفيش نسخة أحدث من الإضافة دي في المستودع لسه</string>
     <string name="extension_uninstall_failed">مش قادر أشيل الإضافة دي</string>
     <string name="confirm_set_image_as_background">هل تريد تعيين هذه الصورة كخلفية؟</string>
     <string name="confirm_set_image_as_thumbnail">هل تريد تعيين هذه الصورة كمصغّرة؟</string>

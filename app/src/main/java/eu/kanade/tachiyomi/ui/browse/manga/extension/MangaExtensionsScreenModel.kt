@@ -180,7 +180,16 @@ class MangaExtensionsScreenModel(
 
     fun updateExtension(extension: MangaExtension.Installed) {
         screenModelScope.launchIO {
-            extensionManager.updateExtension(extension).collectToInstallUpdate(extension)
+            // The manager answers nothing when the repository has no entry for this package yet, and
+            // a press that does nothing and says nothing is the shape we keep removing.
+            val update = extensionManager.updateExtension(extension)
+            if (update == null) {
+                withUIContext {
+                    Injekt.get<Application>().toast(AYMR.strings.extension_update_unavailable)
+                }
+                return@launchIO
+            }
+            update.collectToInstallUpdate(extension)
         }
     }
 

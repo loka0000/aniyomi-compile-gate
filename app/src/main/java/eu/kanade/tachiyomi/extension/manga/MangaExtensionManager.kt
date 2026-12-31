@@ -240,14 +240,13 @@ class MangaExtensionManager(
     }
 
     /**
-     * Returns a flow of the installation process for the given extension. It will complete
-     * once the extension is updated or throws an error. The process will be canceled if
-     * unsubscribed before its completion.
+     * The update of an installed extension, or null when there is nothing to update it to.
      *
-     * @param extension The extension to be updated.
+     * It answered an empty flow in that case, so a press that came before the available list had
+     * been read did nothing at all: no progress, no error, nothing on the screen.
      */
-    fun updateExtension(extension: MangaExtension.Installed): Flow<InstallStep> {
-        val availableExt = availableExtensionsMapFlow.value[extension.pkgName] ?: return emptyFlow()
+    fun updateExtension(extension: MangaExtension.Installed): Flow<InstallStep>? {
+        val availableExt = availableExtensionsMapFlow.value[extension.pkgName] ?: return null
         return installExtension(availableExt)
     }
 

@@ -1069,6 +1069,7 @@
     <string name="action_open_random_anime">Open random anime</string>
     <string name="updates_older_horizon">Updates older than %1$d months are not in this list. Tap to show them.</string>
     <string name="updates_row_cap">The list stops at %1$d updates; anything older is not shown.</string>
+    <string name="extension_update_unavailable">The repository has no newer version of this extension yet</string>
     <string name="extension_uninstall_failed">Could not remove that extension.</string>
     <string name="confirm_set_image_as_background">Use this image as the background?</string>
     <string name="confirm_set_image_as_thumbnail">Use this image as the thumbnail?</string>
