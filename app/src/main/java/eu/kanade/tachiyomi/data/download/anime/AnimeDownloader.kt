@@ -1268,7 +1268,12 @@ class AnimeDownloader(
             val head = ByteArray(256)
             val read = input.read(head)
             if (read <= 0) return false
-            val text = String(head, 0, read, Charsets.US_ASCII).trimStart()
+            // A byte-order mark, or a comment before the declaration, is still a manifest: the head
+            // is trimmed of both before it is judged.
+            val text = String(head, 0, read, Charsets.UTF_8)
+                .removePrefix("\uFEFF")
+                .trimStart()
+                .let { if (it.startsWith("<!--")) it.substringAfter("-->").trimStart() else it }
             text.startsWith("#EXTM3U") || text.startsWith("<?xml") || text.startsWith("<MPD")
         }
     }.getOrDefault(false)
