@@ -105,9 +105,14 @@ class CloudStreamSource(
         fetchDetails: Boolean,
         fetchEpisodes: Boolean,
     ): SAnimeEpisodeUpdate {
-        val response = load(anime.url)
+        val ref = EntryRef.of(anime.url)
+        val response = load(ref.url)
         val updated = if (fetchDetails && response != null) response.toSAnime(anime) else anime
-        val list = if (fetchEpisodes && response != null) response.toSEpisodes() else episodes
+        val list = if (fetchEpisodes && response != null) {
+            response.toSEpisodes(ref.season, ref.variant)
+        } else {
+            episodes
+        }
         return SAnimeEpisodeUpdate(updated, list)
     }
 
