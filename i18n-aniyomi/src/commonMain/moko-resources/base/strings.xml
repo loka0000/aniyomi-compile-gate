@@ -1166,6 +1166,8 @@
     <string name="cloudstream_no_video_reason">%1$s returned no video: %2$s</string>
     <string name="cloudstream_plugin_language_hidden">This plugin is in %1$s, which you have not enabled, so its sources do not appear in browse or search.</string>
     <string name="cloudstream_plugin_providers">%1$s providers</string>
+    <string name="cloudstream_problem_download">the plugin could not be downloaded</string>
+    <string name="cloudstream_install_failed_reason">Not installed: %1$s</string>
     <string name="cloudstream_problem_file_gone">the plugin file is gone</string>
     <string name="cloudstream_problem_file_writable">the plugin file is still writable, and Android 14 will not load it</string>
     <string name="cloudstream_problem_classloader">the plugin file could not be opened (%1$s)</string>

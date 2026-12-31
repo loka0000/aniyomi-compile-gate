@@ -108,6 +108,9 @@ data class PluginProblem(val code: String, val detail: String? = null) {
         const val NOT_A_PLUGIN = "not_a_plugin"
         const val LOAD_THREW = "load_threw"
         const val NO_PROVIDER = "no_provider"
+
+        // Why an install did not happen.
+        const val DOWNLOAD = "download"
     }
 }
 

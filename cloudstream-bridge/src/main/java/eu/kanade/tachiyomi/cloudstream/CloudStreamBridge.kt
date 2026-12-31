@@ -158,7 +158,9 @@ object CloudStreamBridge {
         val failures = mutableMapOf<String, PluginProblem>()
         val found = repositories.flatMap { repo ->
             _readingRepository.value = repo.url
-            repo.pluginLists.flatMap { listUrl ->
+            repo.pluginLists.flatMap { list ->
+                // A repository may write its lists, and its plugins' downloads, relative to itself.
+                val listUrl = resolve(repo.url, list)
                 when (val text = fetch(listUrl)) {
                     is Fetch.Ok -> {
                         val plugins = CloudStreamPluginInfo.parseList(repo.url, text.text)
@@ -185,18 +187,24 @@ object CloudStreamBridge {
         found.distinctBy { it.internalName }
     }
 
+    /** What came of an install, with the reason kept so the row he pressed can say it. */
+    sealed interface InstallResult {
+        data class Installed(val plugin: InstalledCloudStreamPlugin) : InstallResult
+        data class Failed(val problem: PluginProblem) : InstallResult
+    }
+
     /** Downloads one plugin and loads it. */
-    suspend fun install(info: CloudStreamPluginInfo): Result<InstalledCloudStreamPlugin> =
+    suspend fun install(info: CloudStreamPluginInfo): InstallResult =
         withContext(Dispatchers.IO) {
             val file = File(pluginFolder(), "${info.internalName}.cs3")
-            if (!download(info.url, file)) {
-                return@withContext Result.failure(IllegalStateException("the plugin could not be downloaded"))
+            if (!download(resolve(info.repoUrl, info.url), file)) {
+                return@withContext InstallResult.Failed(PluginProblem(PluginProblem.DOWNLOAD))
             }
             // A file that is not a plugin would fail at load time with nothing to show for it, so it
             // is checked here, where the failure can still be reported.
             if (!isPluginFile(file)) {
                 file.delete()
-                return@withContext Result.failure(IllegalStateException("this file is not a CloudStream plugin"))
+                return@withContext InstallResult.Failed(PluginProblem(PluginProblem.NOT_A_PLUGIN))
             }
 
             val plugin = InstalledCloudStreamPlugin(
@@ -213,7 +221,7 @@ object CloudStreamBridge {
                 plugin
             savePlugins(plugins)
             reload()
-            Result.success(plugin)
+            InstallResult.Installed(plugin)
         }
 
     fun remove(internalName: String) {
@@ -339,6 +347,17 @@ object CloudStreamBridge {
     }
 
     // ---- network ----
+
+    /**
+     * An address a repository wrote, made absolute against the repository's own url.
+     *
+     * A repository that names its plugin lists or its plugin downloads relatively was fetched as a
+     * path that belongs to nothing, and the row said it could not be read.
+     */
+    private fun resolve(base: String, path: String): String {
+        if (path.isBlank()) return base
+        return runCatching { java.net.URI(base).resolve(path).toString() }.getOrDefault(path)
+    }
 
     /** The body of a URL, or why there was none, so the screen can say what happened. */
     private fun fetch(url: String): Fetch = try {

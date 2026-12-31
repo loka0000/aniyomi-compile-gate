@@ -207,6 +207,7 @@ fun CloudStreamContent(
                             },
                             providerCount = state.providerCounts[plugin.internalName],
                             loadProblem = state.loadProblems[plugin.internalName],
+                            installProblem = state.installFailures[plugin.internalName],
                             // A plugin whose language he has not enabled is filtered out of browse
                             // and search by the app's own rule, so the row says that rather than
                             // letting the plugin look installed and working and never appear.
@@ -367,6 +368,7 @@ private fun PluginRow(
     installed: InstalledCloudStreamPlugin?,
     providerCount: Int?,
     loadProblem: PluginProblem?,
+    installProblem: PluginProblem?,
     hiddenLanguage: String?,
     onInstall: () -> Unit,
     onRemove: () -> Unit,
@@ -386,6 +388,17 @@ private fun PluginRow(
                     text = stringResource(AYMR.strings.cloudstream_plugin_version, plugin.version),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            // Why the last install did not happen, on the row he pressed.
+            if (installProblem != null) {
+                Text(
+                    text = stringResource(
+                        AYMR.strings.cloudstream_install_failed_reason,
+                        pluginProblemText(installProblem),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
                 )
             }
             if (hiddenLanguage != null) {
@@ -496,6 +509,7 @@ private fun pluginProblemText(problem: PluginProblem): String = when (problem.co
         AYMR.strings.cloudstream_problem_load_threw,
         problem.detail.orEmpty(),
     )
+    PluginProblem.DOWNLOAD -> stringResource(AYMR.strings.cloudstream_problem_download)
     else -> stringResource(AYMR.strings.cloudstream_problem_no_provider)
 }
 

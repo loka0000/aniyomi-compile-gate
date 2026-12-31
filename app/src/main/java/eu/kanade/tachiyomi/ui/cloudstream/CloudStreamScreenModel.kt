@@ -49,6 +49,8 @@ class CloudStreamScreenModel(
         val readingRepository: String? = null,
         /** The languages he has enabled: a plugin in another one is filtered out of browse. */
         val enabledLanguages: Set<String> = emptySet(),
+        /** Why an install did not happen, by internal name, so the row he pressed can say it. */
+        val installFailures: Map<String, PluginProblem> = emptyMap(),
         val busy: Boolean = false,
         val message: Message? = null,
     )
@@ -165,14 +167,22 @@ class CloudStreamScreenModel(
 
     fun install(info: CloudStreamPluginInfo) {
         if (state.value.busy) return
-        mutableState.update { it.copy(busy = true) }
+        mutableState.update {
+            it.copy(busy = true, installFailures = it.installFailures - info.internalName)
+        }
         screenModelScope.launch {
             val result = bridge.install(info)
             mutableState.update { current ->
                 current.copy(
                     busy = false,
                     installed = bridge.installed.value,
-                    message = if (result.isSuccess) null else Message(AYMR.strings.cloudstream_install_failed),
+                    // The bridge's own reason stays, and it is drawn on the plugin's row rather than
+                    // under the link field: the row is what he pressed.
+                    installFailures = when (result) {
+                        is CloudStreamBridge.InstallResult.Failed ->
+                            current.installFailures + (info.internalName to result.problem)
+                        is CloudStreamBridge.InstallResult.Installed -> current.installFailures
+                    },
                 )
             }
         }
@@ -180,7 +190,12 @@ class CloudStreamScreenModel(
 
     fun removePlugin(internalName: String) {
         bridge.remove(internalName)
-        mutableState.update { it.copy(installed = bridge.installed.value) }
+        mutableState.update {
+            it.copy(
+                installed = bridge.installed.value,
+                installFailures = it.installFailures - internalName,
+            )
+        }
     }
 
     fun dismissMessage() = mutableState.update { it.copy(message = null) }
