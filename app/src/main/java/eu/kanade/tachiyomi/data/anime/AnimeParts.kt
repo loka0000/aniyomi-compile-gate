@@ -760,6 +760,9 @@ object AnimeParts {
             val known = nodes.keys.toSet()
             val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
                 .filterNot { it in known }
+                // An entry that failed on read after read is not asked again: it is gone, and a
+                // chain that keeps failing on it is never cached and never written down.
+                .filterNot { isDead("anilist", it) }
                 .distinct()
                 .take(MAX_ENTRIES)
             if (wanted.isEmpty()) return@repeat
@@ -1480,9 +1483,12 @@ object AnimeParts {
             val known = nodes.keys.toSet()
             val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
                 .filterNot { it in known }
+                // An entry that failed on read after read is not asked again: it is gone, and a
+                // chain that keeps failing on it is never cached and never written down.
+                .filterNot { isDead("shikimori", it) }
                 .distinct()
                 .take(MAX_ENTRIES)
-            readNeighbours(wanted, failures) { id -> readShikimori(id) }.forEach { nodes[it.id] = it }
+            readNeighbours(wanted, failures, source = "shikimori") { id -> readShikimori(id) }.forEach { nodes[it.id] = it }
         }
         if (nodes.isEmpty()) return emptyList()
         val ordered = chain(nodes, start)
@@ -1599,9 +1605,12 @@ object AnimeParts {
             val known = nodes.keys.toSet()
             val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
                 .filterNot { it in known }
+                // An entry that failed on read after read is not asked again: it is gone, and a
+                // chain that keeps failing on it is never cached and never written down.
+                .filterNot { isDead("kitsu", it) }
                 .distinct()
                 .take(MAX_ENTRIES)
-            readNeighbours(wanted, failures) { id -> readKitsu(id) }.forEach { nodes[it.id] = it }
+            readNeighbours(wanted, failures, source = "kitsu") { id -> readKitsu(id) }.forEach { nodes[it.id] = it }
         }
         if (nodes.isEmpty()) return emptyList()
         // A season aired in two cours is one entry here, and only its own episode dates say so.
@@ -1727,9 +1736,12 @@ object AnimeParts {
             val known = nodes.keys.toSet()
             val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
                 .filterNot { it in known }
+                // An entry that failed on read after read is not asked again: it is gone, and a
+                // chain that keeps failing on it is never cached and never written down.
+                .filterNot { isDead("bangumi", it) }
                 .distinct()
                 .take(MAX_ENTRIES)
-            readNeighbours(wanted, failures) { id -> readBangumi(id) }.forEach { nodes[it.id] = it }
+            readNeighbours(wanted, failures, source = "bangumi") { id -> readBangumi(id) }.forEach { nodes[it.id] = it }
         }
         if (nodes.isEmpty()) return emptyList()
         // A season aired in two cours is one entry here, and only its own episode dates say so.
@@ -1873,9 +1885,12 @@ object AnimeParts {
             val known = nodes.keys.toSet()
             val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
                 .filterNot { it in known }
+                // An entry that failed on read after read is not asked again: it is gone, and a
+                // chain that keeps failing on it is never cached and never written down.
+                .filterNot { isDead("simkl", it) }
                 .distinct()
                 .take(MAX_ENTRIES)
-            readNeighbours(wanted, failures) { id -> readSimkl(id) }.forEach { nodes[it.id] = it }
+            readNeighbours(wanted, failures, source = "simkl") { id -> readSimkl(id) }.forEach { nodes[it.id] = it }
         }
         if (nodes.isEmpty()) return emptyList()
         val ordered = chain(nodes, start)
@@ -2130,9 +2145,12 @@ object AnimeParts {
             val known = nodes.keys.toSet()
             val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
                 .filterNot { it in known }
+                // An entry that failed on read after read is not asked again: it is gone, and a
+                // chain that keeps failing on it is never cached and never written down.
+                .filterNot { isDead("mal", it) }
                 .distinct()
                 .take(MAX_ENTRIES)
-            readNeighbours(wanted, failures) { id -> readMal(api, id) }.forEach { nodes[it.id] = it }
+            readNeighbours(wanted, failures, source = "mal") { id -> readMal(api, id) }.forEach { nodes[it.id] = it }
         }
         if (nodes.isEmpty()) return emptyList()
         // MAL carries no date for the next episode; AniList does, and the two entries are tied by
