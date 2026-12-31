@@ -39,6 +39,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import eu.kanade.presentation.entries.anime.FACT_SEPARATOR
+import eu.kanade.presentation.entries.anime.nextEpisodeText
 import eu.kanade.presentation.entries.anime.prettyShortDate
 import eu.kanade.presentation.util.formatEpisodeNumber
 import eu.kanade.tachiyomi.R
@@ -63,7 +64,11 @@ private data class AiredLine(val aired: Int, val total: Int, val next: String?)
  * device only.
  */
 @Composable
-fun TmdbLinkItem(animeId: Long, animeTitle: String) {
+fun TmdbLinkItem(
+    animeId: Long,
+    animeTitle: String,
+    nowMs: Long = System.currentTimeMillis(),
+) {
     val preferences = remember { Injekt.get<TmdbPreferences>() }
     var choice by remember(animeId) { mutableStateOf(TmdbLink.get(animeId)) }
     var picking by remember(animeId) { mutableStateOf(false) }
@@ -130,14 +135,16 @@ fun TmdbLinkItem(animeId: Long, animeTitle: String) {
                 style = MaterialTheme.typography.bodySmall,
             )
             aired?.let { line ->
-                val airedText = stringResource(AYMR.strings.parts_aired, line.aired, line.total)
-                val nextText = line.next?.let { date ->
-                    stringResource(AYMR.strings.parts_next_episode, prettyShortDate(date) ?: date)
-                }
                 Text(
-                    text = if (nextText == null) airedText else "$airedText · $nextText",
+                    text = stringResource(AYMR.strings.parts_aired, line.aired, line.total),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                // The day the next episode lands, in the same red slot a tracker row uses: the
+                // weekday and the date, and the wait in days. TMDB states a day and no time, so no
+                // hours are invented here.
+                line.next?.let { date ->
+                    nextEpisodeText(date, nowMs)?.let { text -> serviceNextEpisode(text = text) }
+                }
             }
         }
         if (linked != null) {

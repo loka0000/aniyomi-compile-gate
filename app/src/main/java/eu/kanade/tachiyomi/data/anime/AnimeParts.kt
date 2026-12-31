@@ -1830,24 +1830,30 @@ object AnimeParts {
             // TMDB states the air date of every episode of the season, so a season that was aired in
             // two cours is read off those dates: the second cour starts weeks after the first ended,
             // and each half keeps its own count and its own aired count.
-            val cours = if ((episodes ?: 0) > 12) {
-                val dated = enriching("tmdb:season:$number") {
-                    getObject("$TMDB_URL/tv/$id/season/$number?api_key=$key&language=en")
-                        ?.optJSONArray("episodes")
-                }
-                val dates = dated?.let { array ->
-                    (0 until array.length()).mapNotNull { at ->
-                        val episode = array.optJSONObject(at) ?: return@mapNotNull null
-                        val numberInSeason = episode.optInt("episode_number")
-                        val day = episode.optString("air_date").take(10)
-                        if (numberInSeason <= 0 || day.length != 10) {
-                            null
-                        } else {
-                            // TMDB states a day and no time of day, so a cour split off it counts in days.
-                            EpisodeDate(numberInSeason, day)
-                        }
+            // The season's own episode list is read for every season, not only for the ones long
+            // enough to split: it is the only place TMDB states the day the next episode lands, and a
+            // season built without it left the sheet's red slot empty for every running TMDB series.
+            val dated = enriching("tmdb:season:$number") {
+                getObject("$TMDB_URL/tv/$id/season/$number?api_key=$key&language=en")
+                    ?.optJSONArray("episodes")
+            }
+            val dates = dated?.let { array ->
+                (0 until array.length()).mapNotNull { at ->
+                    val episode = array.optJSONObject(at) ?: return@mapNotNull null
+                    val numberInSeason = episode.optInt("episode_number")
+                    val day = episode.optString("air_date").take(10)
+                    if (numberInSeason <= 0 || day.length != 10) {
+                        null
+                    } else {
+                        // TMDB states a day and no time of day, so a cour split off it counts in days.
+                        EpisodeDate(numberInSeason, day)
                     }
-                }.orEmpty()
+                }
+            }.orEmpty()
+            // A day and no time: the moment stays null on purpose, so the count is in days and no row
+            // ever invents hours TMDB did not state.
+            val nextDay = dates.map { it.day }.filter { day -> day >= today }.minOrNull()
+            val cours = if ((episodes ?: 0) > 12) {
                 coursOf(name, episodes, "series", air?.take(4).orEmpty(), dates)
             } else {
                 null
@@ -1861,11 +1867,14 @@ object AnimeParts {
                         state = when {
                             air == null -> State.UNKNOWN
                             air > today -> State.NOT_YET
+                            // Started, and still an episode ahead: running. A season with nothing ahead
+                            // is left unknown rather than called finished, which TMDB did not say.
+                            nextDay != null -> State.AIRING
                             else -> State.UNKNOWN
                         },
                         startDate = air,
                         nextEpisode = null,
-                        nextAirDate = null,
+                        nextAirDate = nextDay,
                         seasonKey = air?.take(4).orEmpty(),
                     ),
                 ),

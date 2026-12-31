@@ -209,6 +209,13 @@ fun AnimeTrackInfoDialogHome(
             onClick = { showGuide = true },
         )
 
+        // The TMDB row is a service row like the trackers', in the same list and the same place: it
+        // used to be drawn after every tracker block, at the bottom of a long sheet, so a series
+        // linked to both showed what looked like one service.
+        if (animeId != null) {
+            TmdbLinkItem(animeId = animeId, animeTitle = animeTitle, nowMs = nowMs)
+        }
+
         // One block per service: its own row first, then the extra entries he linked on it, then
         // the button that links one more.
         trackItems.filter { it.extra == null }.forEach { item ->
@@ -343,7 +350,6 @@ fun AnimeTrackInfoDialogHome(
                     },
                 )
             }
-            TmdbLinkItem(animeId = animeId, animeTitle = animeTitle)
             if (showGuide) {
                 AnimeGuideDialog(
                     animeId = animeId,
