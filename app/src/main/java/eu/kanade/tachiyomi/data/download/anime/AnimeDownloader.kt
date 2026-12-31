@@ -826,6 +826,9 @@ class AnimeDownloader(
         // it used to throw out of this function, which the caller read as «the downloader failed»
         // and answered with a stop that reddened the whole queue. Everything below is one try, so
         // that failure lands on the row it belongs to.
+        // Held here so the failure path can take it: the temporary folder belongs to this attempt,
+        // and nothing else ever cleans it - the cache skips *_tmp names on purpose.
+        var attemptTmpDir: UniFile? = null
         try {
             val animeDir = provider.getAnimeDir(download.anime.title, download.source)
 
@@ -850,6 +853,7 @@ class AnimeDownloader(
 
             val episodeDirname = provider.getEpisodeDirName(download.episode.name, download.episode.scanlator)
             val tmpDir = animeDir.createDirectory(episodeDirname + TMP_DIR_SUFFIX)!!
+            attemptTmpDir = tmpDir
 
             if (download.video == null) {
                 // Pull video from network and add them to download object
@@ -932,6 +936,11 @@ class AnimeDownloader(
 
             download.status = AnimeDownload.State.DOWNLOADED
         } catch (error: Throwable) {
+            // A cancelled, cleared or failed episode leaves no temporary folder behind: the cache
+            // skips *_tmp names, so one left in the series folder stayed for ever, and on the ffmpeg
+            // road the half-written file stayed inside it. A pause keeps its own place in the
+            // partials store, not here, so resuming is unaffected.
+            runCatching { attemptTmpDir?.delete() }
             if (error is CancellationException) throw error
             logcat(LogPriority.ERROR, error)
             // Only a row that is still in the queue is written back. A row removed while the transfer ran -
