@@ -36,6 +36,17 @@ class EpisodeLoader {
          * @param anime the anime of the episode.
          * @param source the source of the anime.
          */
+
+        /**
+         * The episode says it is downloaded, but the file it points at is not there: the folder was
+         * deleted, the card was unmounted, or the grant that reached it was revoked.
+         *
+         * The list came back empty and the player said «مفيش سيرفرات للحلقة دي دلوقتي», which reads as
+         * the extension's fault. It is not the extension's fault, and it is not a server problem.
+         */
+        class DownloadedFileMissing(val reason: Throwable?) :
+            IllegalStateException("the downloaded file is not there", reason)
+
         suspend fun getHosters(episode: Episode, anime: Anime, source: AnimeSource): List<Hoster> {
             val isDownloaded = isDownload(episode, anime)
             return when {
@@ -136,7 +147,8 @@ class EpisodeLoader {
                 val video = downloadManager.buildVideo(source, anime, episode)
                 listOf(video).toHosterList()
             } catch (e: Throwable) {
-                emptyList()
+                // Said as what it is: the download is gone, not that the episode has no servers.
+                throw DownloadedFileMissing(e)
             }
         }
 

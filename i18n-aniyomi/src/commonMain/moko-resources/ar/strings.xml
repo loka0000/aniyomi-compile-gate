@@ -751,6 +751,7 @@
     <string name="trailer_load_failed">الصفحة مش راضية تفتح. اتأكد من النت وجرّب تاني.</string>
     <string name="trailer_retry">جرّب تاني</string>
     <string name="http_server_start_failure">فشل تشغيل سيرفر التشغيل المحلي</string>
+    <string name="download_file_missing">تحميل الحلقة دي مش موجود على الجهاز خلاص. نزّلها تاني.</string>
     <string name="no_hosters">قائمة السيرفرات فاضية</string>
     <string name="thumbnail_updated">الصورة المصغّرة اتحدثت</string>
     <string name="background_updated">الخلفية اتحدثت</string>

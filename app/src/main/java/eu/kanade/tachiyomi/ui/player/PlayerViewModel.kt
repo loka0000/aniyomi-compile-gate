@@ -3359,8 +3359,15 @@ class PlayerViewModel @JvmOverloads constructor(
                 _selectedHosterVideoIndex.update { _ -> Pair(-1, -1) }
                 updateIsLoadingEpisode(false)
                 // And say why, instead of leaving a black player with nothing written on it.
-                if (e is ExceptionWithStringResource) {
-                    withUIContext { Injekt.get<Application>().toast(e.stringResource) }
+                when (e) {
+                    is ExceptionWithStringResource ->
+                        withUIContext { Injekt.get<Application>().toast(e.stringResource) }
+                    // A download that is gone is not an extension that has no servers: the episode
+                    // row says «مفيش سيرفرات» for that, and it blames the wrong thing.
+                    is EpisodeLoader.DownloadedFileMissing -> withUIContext {
+                        Injekt.get<Application>().toast(AYMR.strings.download_file_missing)
+                    }
+                    else -> Unit
                 }
             }
         }

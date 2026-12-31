@@ -284,6 +284,7 @@
     <string name="cast_no_episode_list">The episode list for this series could not be loaded</string>
     <string name="no_available_videos">No available videos</string>
     <string name="crash_logs_failed">Failed to get logs</string>
+    <string name="download_file_missing">The download for this episode is not on the device any more. Download it again.</string>
     <string name="no_hosters">Hoster list is empty</string>
     <string name="no_episode_loaded">No episode loaded</string>
     <string name="select_hoster_from_empty_list">Hoster selected from empty list</string>
