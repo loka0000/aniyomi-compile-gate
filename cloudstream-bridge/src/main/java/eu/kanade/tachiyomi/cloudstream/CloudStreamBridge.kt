@@ -83,21 +83,28 @@ object CloudStreamBridge {
     }
 
     /** Reads one repository's manifest and remembers it. */
-    suspend fun addRepository(url: String): Result<CloudStreamRepo> = withContext(Dispatchers.IO) {
-        val text = fetchText(url.trim()) ?: return@withContext Result.failure(
-            IllegalStateException("the repository could not be read"),
-        )
-        val repo = CloudStreamRepo.parse(url.trim(), text) ?: return@withContext Result.failure(
-            IllegalStateException("this is not a CloudStream repository"),
-        )
+    suspend fun addRepository(url: String): CloudStreamRepositoryResult = withContext(Dispatchers.IO) {
+        val target = url.trim()
+        val fetched = fetch(target)
+        if (fetched is Fetch.Failed) {
+            return@withContext CloudStreamRepositoryResult.Failed(fetched.cause, fetched.detail)
+        }
+
+        val text = (fetched as Fetch.Ok).text
+        val repo = CloudStreamRepo.parse(target, text)
+            ?: return@withContext CloudStreamRepositoryResult.Failed(
+                CloudStreamRepositoryResult.Failed.Cause.NotJson,
+            )
         if (repo.pluginLists.isEmpty()) {
-            return@withContext Result.failure(IllegalStateException("the repository lists no plugins"))
+            return@withContext CloudStreamRepositoryResult.Failed(
+                CloudStreamRepositoryResult.Failed.Cause.NoPlugins,
+            )
         }
 
         val repositories = readRepositories().filterNot { it.url == repo.url } + repo
         saveRepositories(repositories)
         _repositories.value = repositories
-        Result.success(repo)
+        CloudStreamRepositoryResult.Added(repo)
     }
 
     suspend fun removeRepository(url: String) {
@@ -259,12 +266,30 @@ object CloudStreamBridge {
 
     // ---- network ----
 
-    private fun fetchText(url: String): String? = runCatching {
+    /** The body of a URL, or why there was none, so the screen can say what happened. */
+    private fun fetch(url: String): Fetch = try {
         val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) null else response.body.string()
+            if (!response.isSuccessful) {
+                Fetch.Failed(CloudStreamRepositoryResult.Failed.Cause.Http, response.code.toString())
+            } else {
+                Fetch.Ok(response.body.string())
+            }
         }
-    }.getOrNull()
+    } catch (throwable: Throwable) {
+        Fetch.Failed(
+            CloudStreamRepositoryResult.Failed.Cause.Unreachable,
+            throwable.javaClass.simpleName,
+        )
+    }
+
+    private sealed interface Fetch {
+        data class Ok(val text: String) : Fetch
+        data class Failed(
+            val cause: CloudStreamRepositoryResult.Failed.Cause,
+            val detail: String? = null,
+        ) : Fetch
+    }
 
     private fun download(url: String, target: File): Boolean = runCatching {
         val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()

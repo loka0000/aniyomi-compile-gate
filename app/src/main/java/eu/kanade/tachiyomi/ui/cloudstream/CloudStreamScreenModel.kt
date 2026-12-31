@@ -6,6 +6,7 @@ import dev.icerock.moko.resources.StringResource
 import eu.kanade.tachiyomi.cloudstream.CloudStreamBridge
 import eu.kanade.tachiyomi.cloudstream.CloudStreamPluginInfo
 import eu.kanade.tachiyomi.cloudstream.CloudStreamRepo
+import eu.kanade.tachiyomi.cloudstream.CloudStreamRepositoryResult
 import eu.kanade.tachiyomi.cloudstream.InstalledCloudStreamPlugin
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -21,13 +22,20 @@ class CloudStreamScreenModel(
     private val bridge: CloudStreamBridge = CloudStreamBridge,
 ) : StateScreenModel<CloudStreamScreenModel.State>(State()) {
 
+    /** A line the screen shows once, with the detail that belongs to it when there is one. */
+    data class Message(
+        val resource: StringResource,
+        val detail: String? = null,
+    )
+
     data class State(
         val enabled: Boolean = true,
+        val link: String = "",
         val repositories: List<CloudStreamRepo> = emptyList(),
         val plugins: List<CloudStreamPluginInfo> = emptyList(),
         val installed: List<InstalledCloudStreamPlugin> = emptyList(),
         val busy: Boolean = false,
-        val message: StringResource? = null,
+        val message: Message? = null,
     )
 
     init {
@@ -47,20 +55,51 @@ class CloudStreamScreenModel(
         mutableState.update { it.copy(enabled = enabled) }
     }
 
+    fun setLink(value: String) = mutableState.update { it.copy(link = value) }
+
     fun addRepository(url: String) {
         if (url.isBlank() || state.value.busy) return
         mutableState.update { it.copy(busy = true) }
         screenModelScope.launch {
-            val result = bridge.addRepository(url)
-            mutableState.update { current ->
-                current.copy(
-                    busy = false,
-                    repositories = bridge.repositories.value,
-                    message = if (result.isSuccess) null else AYMR.strings.cloudstream_repository_failed,
-                )
+            when (val result = bridge.addRepository(url)) {
+                is CloudStreamRepositoryResult.Added -> {
+                    mutableState.update { current ->
+                        current.copy(
+                            busy = false,
+                            repositories = bridge.repositories.value,
+                            // The link stays in the field when it fails, so it can be corrected.
+                            link = "",
+                            message = null,
+                        )
+                    }
+                    readPlugins()
+                }
+
+                is CloudStreamRepositoryResult.Failed -> {
+                    mutableState.update { current ->
+                        current.copy(
+                            busy = false,
+                            repositories = bridge.repositories.value,
+                            message = result.toMessage(),
+                        )
+                    }
+                }
             }
-            if (result.isSuccess) readPlugins()
         }
+    }
+
+    private fun CloudStreamRepositoryResult.Failed.toMessage(): Message = when (cause) {
+        CloudStreamRepositoryResult.Failed.Cause.Http ->
+            Message(AYMR.strings.cloudstream_repository_http, detail)
+
+        CloudStreamRepositoryResult.Failed.Cause.Unreachable ->
+            Message(AYMR.strings.cloudstream_repository_unreachable, detail)
+
+        CloudStreamRepositoryResult.Failed.Cause.NotJson ->
+            Message(AYMR.strings.cloudstream_repository_not_json)
+
+        CloudStreamRepositoryResult.Failed.Cause.NoPlugins ->
+            Message(AYMR.strings.cloudstream_repository_no_plugins)
     }
 
     fun removeRepository(url: String) {
@@ -80,7 +119,7 @@ class CloudStreamScreenModel(
                 current.copy(
                     busy = false,
                     installed = bridge.installed.value,
-                    message = if (result.isSuccess) null else AYMR.strings.cloudstream_install_failed,
+                    message = if (result.isSuccess) null else Message(AYMR.strings.cloudstream_install_failed),
                 )
             }
         }

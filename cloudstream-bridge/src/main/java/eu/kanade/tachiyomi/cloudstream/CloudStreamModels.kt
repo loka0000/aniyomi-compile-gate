@@ -123,3 +123,28 @@ data class InstalledCloudStreamPlugin(
             JSONArray().apply { plugins.forEach { put(it.toJson()) } }.toString()
     }
 }
+
+/** What came of asking a repository for its plugins. */
+sealed interface CloudStreamRepositoryResult {
+    data class Added(val repository: CloudStreamRepo) : CloudStreamRepositoryResult
+
+    data class Failed(
+        val cause: Cause,
+        val detail: String? = null,
+    ) : CloudStreamRepositoryResult {
+        /** Why a repository could not be read, so the screen can say which one it was. */
+        enum class Cause {
+            /** No response at all: a bad URL, a name that does not resolve, a TLS failure, a timeout. */
+            Unreachable,
+
+            /** A response came back but not with a success code. */
+            Http,
+
+            /** The text came back but is not a JSON object, so it is not a repository manifest. */
+            NotJson,
+
+            /** A manifest, but it names no plugin lists. */
+            NoPlugins,
+        }
+    }
+}

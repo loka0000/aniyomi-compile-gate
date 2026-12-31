@@ -50,6 +50,7 @@ fun CloudStreamContent(
     state: CloudStreamScreenModel.State,
     onBack: () -> Unit,
     onEnabledChange: (Boolean) -> Unit,
+    onLinkChange: (String) -> Unit,
     onAddRepository: (String) -> Unit,
     onRemoveRepository: (String) -> Unit,
     onInstall: (CloudStreamPluginInfo) -> Unit,
@@ -57,11 +58,17 @@ fun CloudStreamContent(
     onMessageShown: () -> Unit,
 ) {
     val context = LocalContext.current
-    var link by remember { mutableStateOf("") }
 
-    state.message?.let { message ->
-        LaunchedEffect(message) {
-            context.toast(message)
+    val messageText = state.message?.let { message ->
+        if (message.detail != null) {
+            stringResource(message.resource, message.detail)
+        } else {
+            stringResource(message.resource)
+        }
+    }
+    LaunchedEffect(state.message) {
+        if (messageText != null) {
+            context.toast(messageText)
             onMessageShown()
         }
     }
@@ -111,18 +118,15 @@ fun CloudStreamContent(
             item(key = "add") {
                 Column(modifier = Modifier.padding(top = 8.dp)) {
                     OutlinedTextField(
-                        value = link,
-                        onValueChange = { link = it },
+                        value = state.link,
+                        onValueChange = onLinkChange,
                         label = { Text(stringResource(AYMR.strings.cloudstream_repository_link)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Button(
-                        onClick = {
-                            onAddRepository(link)
-                            link = ""
-                        },
-                        enabled = link.isNotBlank() && !state.busy,
+                        onClick = { onAddRepository(state.link) },
+                        enabled = state.link.isNotBlank() && !state.busy,
                         modifier = Modifier.padding(top = 8.dp),
                     ) {
                         Text(stringResource(AYMR.strings.cloudstream_add_repository))

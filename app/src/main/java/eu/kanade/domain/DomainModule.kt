@@ -2,6 +2,7 @@ package eu.kanade.domain
 
 import eu.kanade.domain.download.anime.interactor.DeleteEpisodeDownload
 import eu.kanade.domain.download.manga.interactor.DeleteChapterDownload
+import eu.kanade.domain.entries.anime.interactor.CompleteEpisodeWatching
 import eu.kanade.domain.entries.anime.interactor.EnsureAnimeVideosLibrary
 import eu.kanade.domain.entries.anime.interactor.SetAnimeViewerFlags
 import eu.kanade.domain.entries.anime.interactor.SyncRelatedAnimeWithSource
@@ -311,6 +312,7 @@ class DomainModule : InjektModule {
         addFactory { GetEpisodesByAnimeId(get()) }
         addFactory { GetEpisodeByUrlAndAnimeId(get()) }
         addFactory { UpdateEpisode(get()) }
+        addFactory { CompleteEpisodeWatching(get(), get(), get(), get(), get(), get(), get(), get()) }
         addFactory { SetSeenStatus(get(), get(), get(), get()) }
         addFactory { ShouldUpdateDbEpisode() }
         addFactory { SyncEpisodesWithSource(get(), get(), get(), get(), get(), get(), get(), get()) }

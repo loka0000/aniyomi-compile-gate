@@ -1097,7 +1097,10 @@
     <string name="cloudstream_plugin_version">إصدار %1$d</string>
     <string name="cloudstream_no_repositories">مفيش مستودع مضاف لسه</string>
     <string name="cloudstream_reading_plugins">بقرأ المستودع...</string>
-    <string name="cloudstream_repository_failed">المستودع ده ما اتقريش</string>
+    <string name="cloudstream_repository_http">المستودع رد بكود %1$s</string>
+    <string name="cloudstream_repository_unreachable">المستودع ما اتوصلش (%1$s)</string>
+    <string name="cloudstream_repository_not_json">الملف ده مش مستودع كلاود ستريم</string>
+    <string name="cloudstream_repository_no_plugins">المستودع ده ما فيهوش إضافات</string>
     <string name="cloudstream_install_failed">الإضافة دي ما اتنصّبتش</string>
     <string name="latest_item_episodes_partial">الحلقات معروضة لأول %1$d مواسم</string>
 </resources>

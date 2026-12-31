@@ -76,6 +76,7 @@ import eu.kanade.tachiyomi.data.subtitle.SubtitleTranslation
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.data.track.anilist.Anilist
 import eu.kanade.tachiyomi.data.track.myanimelist.MyAnimeList
+import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.ui.player.cast.CastController
 import eu.kanade.tachiyomi.ui.player.cast.dlna.CastSubtitle
 import eu.kanade.tachiyomi.ui.player.cast.dlna.CastSubtitleSource
@@ -133,7 +134,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
@@ -3470,7 +3470,7 @@ class PlayerViewModel @JvmOverloads constructor(
         if (target.length() > 0L) return@withContext target
         runCatching {
             val request = Request.Builder().url(track.uri).build()
-            Injekt.get<OkHttpClient>().newCall(request).execute().use { response ->
+            Injekt.get<NetworkHelper>().client.newCall(request).execute().use { response ->
                 val body = response.body ?: return@use null
                 if (!response.isSuccessful) return@use null
                 // The same rule as the translated file: written beside the target and moved onto it,

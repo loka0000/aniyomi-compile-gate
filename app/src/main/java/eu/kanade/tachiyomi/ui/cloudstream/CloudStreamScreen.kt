@@ -22,6 +22,7 @@ class CloudStreamScreen : Screen() {
             state = state,
             onBack = { navigator.pop() },
             onEnabledChange = screenModel::setEnabled,
+            onLinkChange = screenModel::setLink,
             onAddRepository = screenModel::addRepository,
             onRemoveRepository = screenModel::removeRepository,
             onInstall = screenModel::install,
