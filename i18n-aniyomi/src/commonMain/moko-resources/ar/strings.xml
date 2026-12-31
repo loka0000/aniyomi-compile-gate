@@ -978,6 +978,11 @@
     <string name="episode_download_quality">نزّل %1$s</string>
     <string name="screenshot_save_failed">مش قادر أحفظ الصورة</string>
     <string name="player_watched_mark_default">رجع للمعدل العام</string>
+    <string name="player_decoder_automatic">تلقائي</string>
+    <string name="player_decoder_hardware">هاردوير</string>
+    <string name="player_decoder_software">سوفتوير</string>
+    <string name="pref_player_decoder">المُفكِّك</string>
+    <string name="pref_player_decoder_summary">على محرك Media3 فقط. السوفتوير أبطأ ويرسم اللي بيقوله الفيديو بالظبط - استخدمه لو الصورة باهتة أو مكسّرة.</string>
     <string name="player_watched_mark_set">ثبت على %1$s</string>
     <string name="screenshot_failed">مقدرتش آخد الصورة</string>
     <string name="hidden_video_refused">ده مخفي. دوس على العين عشان يشتغل</string>

@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.SearchableSettings
+import eu.kanade.tachiyomi.ui.player.DecoderMode
 import eu.kanade.tachiyomi.ui.player.JUST_PLAYER
 import eu.kanade.tachiyomi.ui.player.MPV_KT
 import eu.kanade.tachiyomi.ui.player.MPV_KT_PREVIEW
@@ -63,6 +64,15 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
                     0.70F to stringResource(AYMR.strings.pref_progress_70),
                 ),
                 title = stringResource(AYMR.strings.pref_progress_mark_as_seen),
+            ),
+            // The engine's own decoder, not a player-wide switch: Media3 builds its decoders when
+            // the player is built, so the choice is applied by building it again.
+            Preference.PreferenceItem.ListPreference(
+                preference = playerPreferences.decoderMode(),
+                entries = DecoderMode.entries.associateWith { stringResource(it.titleRes) }
+                    .toPersistentMap(),
+                title = stringResource(AYMR.strings.pref_player_decoder),
+                subtitle = stringResource(AYMR.strings.pref_player_decoder_summary),
             ),
             Preference.PreferenceItem.SwitchPreference(
                 preference = playerPreferences.preserveWatchingPosition(),
