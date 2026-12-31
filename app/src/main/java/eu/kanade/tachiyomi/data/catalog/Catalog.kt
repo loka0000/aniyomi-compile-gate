@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.catalog
 
 import dev.icerock.moko.resources.StringResource
+import java.io.Serializable
 import tachiyomi.i18n.aniyomi.AYMR
 
 /** What a catalogue entry is, for the badge on its card and for the page it opens. */
@@ -17,7 +18,7 @@ data class CatalogExtensionRef(
     val sourceId: Long,
     val sourceName: String,
     val url: String,
-)
+) : Serializable
 
 /**
  * One entry on the «آخر المسلسلات» page.
@@ -45,7 +46,7 @@ data class CatalogItem(
     val trailerUrl: String? = null,
     /** Set when this entry is a real entry in one of his extensions, not a tracker record. */
     val fromExtension: CatalogExtensionRef? = null,
-) {
+) : Serializable {
     val key: String
         get() = fromExtension?.let { "ext:${it.sourceId}:${it.url}" } ?: "$sourceId:$remoteId"
 }
