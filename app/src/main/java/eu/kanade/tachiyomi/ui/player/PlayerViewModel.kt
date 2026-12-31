@@ -131,7 +131,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -902,12 +901,6 @@ class PlayerViewModel @JvmOverloads constructor(
     val primaryButton = _primaryButton.asStateFlow()
 
     init {
-        // A new decoder choice is put in force the moment it is made: the engine builds its
-        // renderers when the player is built, so it builds it again and reopens the same second.
-        playerPreferences.decoderMode().changes()
-            .drop(1)
-            .onEach { (playerEngine as? eu.kanade.tachiyomi.ui.player.engine.Media3PlayerEngine)?.rebuildForDecoder() }
-            .launchIn(viewModelScope)
         // A series opens with the subtitle offset it was last left at, on whichever engine plays.
         viewModelScope.launch {
             currentAnime.filterNotNull().collect { anime ->

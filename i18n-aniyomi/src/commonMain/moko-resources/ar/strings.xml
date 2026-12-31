@@ -96,7 +96,7 @@
     <string name="pref_media_next">الوسائط التالية</string>
     <string name="pref_media_info">عند تعيين عنصر تحكم الوسائط إلى مخصص، يمكن ربطه من خلال input.conf. رموز المفاتيح هي 0x10004 للسابق، و 0x10005 للتشغيل/الإيقاف المؤقت، و 0x10006 للتالي.</string>
     <string name="pref_player_decoder">فك الترميز</string>
-    <string name="pref_player_decoder_summary">فك ترميز الأجهزة، وتنسيق البكسل، وإزالة التشفير</string>
+    <string name="pref_player_decoder_summary">على محرك Media3 فقط. السوفتوير أبطأ ويرسم اللي بيقوله الفيديو بالظبط - استخدمه لو الصورة باهتة أو مكسّرة. بيتطبّق من الفيديو اللي بعده.</string>
     <string name="pref_try_hw">تجربة فك الترميز بالأجهزة</string>
     <string name="pref_gpu_next_title">تمكين gpu-next</string>
     <string name="pref_gpu_next_subtitle">واجهة خلفية جديدة لعرض الفيديو</string>

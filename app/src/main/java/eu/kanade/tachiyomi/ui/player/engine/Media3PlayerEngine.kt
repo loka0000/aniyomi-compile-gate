@@ -214,7 +214,7 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
         return factory
     }
 
-    private var player: ExoPlayer = ExoPlayer.Builder(appContext)
+    private val player: ExoPlayer = ExoPlayer.Builder(appContext)
         .setMediaSourceFactory(plainMediaSourceFactory)
         .setLoadControl(buildLoadControl())
         .setRenderersFactory(buildRenderersFactory())
@@ -301,9 +301,6 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
     /** The item the player was last given, so a sound stream can be merged into it afterwards. */
     private var currentUri: String? = null
 
-    /** What that item was opened with, so a rebuild opens it the same way. */
-    private var currentHeaders: Map<String, String> = emptyMap()
-    private var currentCacheKey: String? = null
 
     /** Counts the items this engine has been given, so a screen can tell one episode from the next. */
     private var itemGeneration = 0L
@@ -670,8 +667,6 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
         cacheKey: String?,
         subtitles: List<SubtitleSource>,
     ) {
-        currentHeaders = headers
-        currentCacheKey = cacheKey
         onPlayerThread {
             // A uri this engine has no reader for would sit in buffering for ever with nothing on
             // screen and no error to show. Refusing it here turns that into a failure the player can
@@ -1185,39 +1180,6 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
         canvas.translate(dx.toFloat(), dy.toFloat())
         view.draw(canvas)
         canvas.restore()
-    }
-
-    /**
-     * Puts a changed decoder choice in force without a restart.
-     *
-     * Renderers are fixed when a player is built, so the player is built again and the item it was
-     * playing is opened at the second it had reached. Nothing else about the playback changes: the
-     * same address, the same headers, the same added sound and the same subtitles.
-     */
-    fun rebuildForDecoder() {
-        val uri = currentUri ?: return
-        val position = runCatching { player.currentPosition }.getOrDefault(0L)
-        val playing = runCatching { player.isPlaying }.getOrDefault(false)
-        val subtitles = externalSubtitles.map { config ->
-            SubtitleSource(uri = config.uri.toString(), label = config.label ?: "")
-        }
-        val audio = currentAudioUri
-        runCatching { player.release() }
-        player = ExoPlayer.Builder(appContext)
-            .setMediaSourceFactory(plainMediaSourceFactory)
-            .setLoadControl(buildLoadControl())
-            .setRenderersFactory(buildRenderersFactory())
-            .build()
-            .also { attachListeners(it) }
-        setMedia(
-            uri = uri,
-            headers = currentHeaders,
-            startPositionMs = position,
-            autoPlay = playing,
-            audioUri = audio,
-            cacheKey = currentCacheKey,
-            subtitles = subtitles,
-        )
     }
 
     override fun release() {
