@@ -1219,8 +1219,22 @@ class AnimeDownloader(
             temp.delete()
             throw IOException("Could not finish the download file")
         }
+        val finished = tmpDir.findFile("$filename.mkv")
+        // The segments can be complete by count and not by content - a source that answers a
+        // challenge page for one of them - and the mux then produces a file that opens and stops.
+        // A download is only called finished when the file states a length of its own.
+        val stated = finished?.let { file ->
+            runCatching { getDuration(durationCommand(file.uri.toString())) }.getOrNull()
+        }?.toLong() ?: 0L
+        if (stated <= 0L) {
+            finished?.delete()
+            // The segments go too: a resumed run over the same broken pieces would fail the same way
+            // and would never fetch the one that answered wrong.
+            partials.clear(key)
+            throw IOException("the finished file states no length")
+        }
         partials.clear(key)
-        return tmpDir.findFile("$filename.mkv")
+        return finished
     }
 
     /**
@@ -1588,6 +1602,11 @@ class AnimeDownloader(
 
         return FFmpegKitConfig.parseArguments(command)
     }
+
+    /** Asks a file how long it is, with nothing else in the answer. */
+    private fun durationCommand(file: String): Array<String> = FFmpegKitConfig.parseArguments(
+        "-v quiet -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 \"$file\"",
+    )
 
     private suspend fun getDuration(ffprobeCommand: Array<String>): Float? {
         return suspendCancellableCoroutine { continuation ->

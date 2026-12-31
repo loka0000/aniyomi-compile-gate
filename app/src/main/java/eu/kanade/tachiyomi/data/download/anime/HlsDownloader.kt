@@ -82,7 +82,14 @@ class HlsDownloader(client: OkHttpClient) {
         onState: (PartialDownloadState) -> Unit,
     ): PartialDownloadState = withContext(Dispatchers.IO) {
         dir.mkdirs()
-        val resumed = resume?.takeIf { it.fingerprint == fingerprint && it.segments.isNotEmpty() }
+        // A resume is only the same download when the fingerprint matches *and* the state describes
+        // this playlist: a re-served playlist with a different segment count used to be joined from
+        // the old segments, and the episode came out complete-looking with the wrong pieces in it.
+        val resumed = resume?.takeIf {
+            it.fingerprint == fingerprint &&
+                it.segments.isNotEmpty() &&
+                it.totalBytes == plan.segments.size.toLong()
+        }
         // A partial made from another rendition is not continued: its segments and its init segment
         // belong to a different playlist, and the init file was reused whatever happened, so a
         // download paused at 1080p and started again at 720p was joined behind the 1080p
@@ -263,9 +270,35 @@ class HlsDownloader(client: OkHttpClient) {
                 downloadClient.newCall(request).execute().use { response ->
                     throwIfExpired(response.code)
                     if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-                    target.outputStream().use { output ->
-                        response.body.byteStream().use { input -> input.copyTo(output) }
+                    // A source that answers 200 with a challenge page, a login form or an error
+                    // document used to have that written straight into the segment: the episode was
+                    // then complete by every count and broken where it mattered. The type, the
+                    // length and the first bytes are all checked, and a segment that is not media is
+                    // a failed segment, so it is retried and then reported.
+                    val type = response.header("Content-Type").orEmpty().lowercase()
+                    if (type.contains("text/") || type.contains("json") || type.contains("xml")) {
+                        throw IOException("segment answered as $type")
                     }
+                    val declared = response.header("Content-Length")?.toLongOrNull()
+                    var written = 0L
+                    var first = -1
+                    target.outputStream().use { output ->
+                        response.body.byteStream().use { input ->
+                            val buffer = ByteArray(BUFFER_BYTES)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                if (first < 0) first = buffer[0].toInt() and 0xFF
+                                output.write(buffer, 0, read)
+                                written += read
+                            }
+                        }
+                    }
+                    if (written <= 0L) throw IOException("empty segment")
+                    if (declared != null && declared > 0L && written != declared) {
+                        throw IOException("segment is $written of $declared bytes")
+                    }
+                    if (!looksLikeMedia(first)) throw IOException("segment does not begin like media")
                 }
                 return
             } catch (e: LinkExpiredException) {
@@ -285,6 +318,19 @@ class HlsDownloader(client: OkHttpClient) {
                 delay(backoffMillis(attempt))
             }
         }
+    }
+
+    /**
+     * Whether the first byte of a segment looks like media rather than a document.
+     *
+     * A transport stream starts with its sync byte 0x47, a fragmented MP4 with a box length, and a
+     * WebVTT or subtitle segment with text the muxer reads anyway. What is refused is what a refused
+     * request actually answers with: markup and JSON.
+     */
+    private fun looksLikeMedia(firstByte: Int): Boolean = when (firstByte) {
+        -1 -> false
+        '<'.code, '{'.code, '['.code -> false
+        else -> true
     }
 
     /** Joins the init segment (if any) and every segment into one file, in order. */
