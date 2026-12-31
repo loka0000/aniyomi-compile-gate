@@ -219,26 +219,29 @@ fun CloudStreamContent(
                     }
                 }
             }
-        }
-    }
 
-    // A plugin whose repository is gone has no row to live in, so it is kept in one of its own:
-    // installed, loaded, and otherwise impossible to see or to remove.
-    val orphaned = state.installed.filter { installed ->
-        state.repositories.none { it.url == installed.repoUrl }
-    }
-    if (orphaned.isNotEmpty()) {
-        Text(
-            text = stringResource(AYMR.strings.cloudstream_orphaned_plugins),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 20.dp, bottom = 4.dp),
-        )
-        orphaned.forEach { installed ->
-            InstalledPluginRow(
-                installed = installed,
-                onRemove = { removingPlugin = installed.internalName to installed.name },
-            )
+            // A plugin whose repository is gone has no row to live in, so it is kept in one of its
+            // own - inside the list, where it scrolls with everything else instead of painting over
+            // the app bar from the screen's origin.
+            val orphaned = state.installed.filter { installed ->
+                state.repositories.none { it.url == installed.repoUrl }
+            }
+            if (orphaned.isNotEmpty()) {
+                item(key = "orphaned-label") {
+                    Text(
+                        text = stringResource(AYMR.strings.cloudstream_orphaned_plugins),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 20.dp, bottom = 4.dp),
+                    )
+                }
+                items(orphaned, key = { "orphaned-${it.internalName}" }) { installed ->
+                    InstalledPluginRow(
+                        installed = installed,
+                        onRemove = { removingPlugin = installed.internalName to installed.name },
+                    )
+                }
+            }
         }
     }
 
