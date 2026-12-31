@@ -57,17 +57,30 @@ private fun qualityWords(title: String): List<String> {
     val words = mutableListOf<String>()
     val current = StringBuilder()
     for (char in title) {
-        if (char.isLetterOrDigit()) {
-            current.append(char.lowercaseChar())
-        } else if (current.isNotEmpty()) {
-            words.add(current.toString())
-            current.clear()
+        when {
+            // The Arabic diacritics and the tatweel are part of the word, not a break in it: they
+            // are not letters, so they split a vocalised or stretched title into one word per
+            // letter, no rule matched, and the poster got no quality badge at all.
+            char == '\u0640' || isMark(char) -> Unit
+            char.isLetterOrDigit() -> current.append(char.lowercaseChar())
+            current.isNotEmpty() -> {
+                words.add(current.toString())
+                current.clear()
+            }
         }
     }
     if (current.isNotEmpty()) {
         words.add(current.toString())
     }
     return words
+}
+
+/** A combining mark: an Arabic diacritic, or any other mark that belongs to the letter before it. */
+private fun isMark(char: Char): Boolean {
+    val type = Character.getType(char)
+    return type == Character.NON_SPACING_MARK.toInt() ||
+        type == Character.COMBINING_SPACING_MARK.toInt() ||
+        type == Character.ENCLOSING_MARK.toInt()
 }
 
 private sealed interface QualityRule {
