@@ -551,7 +551,16 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
     override fun markPlaylist(uri: String, mimeType: String?) {
         val key = PlayerBufferCache.keyOf(uri)
         playlists.add(key)
-        mimeType?.takeIf { it.isNotBlank() }?.let { manifestTypes[key] = it }
+        val declared = mimeType?.takeIf { it.isNotBlank() }
+        if (declared != null) {
+            manifestTypes[key] = declared
+        } else {
+            // A link that declares nothing forgets what the last one under this key declared. The
+            // key drops the query, so one provider's manifest episode and its plain next episode
+            // can share it, and the stored type then sent the plain one to the HLS factory, where
+            // it never opened.
+            manifestTypes.remove(key)
+        }
     }
 
     /** The item for [uri], carrying the type the source gave when it gave one. */
