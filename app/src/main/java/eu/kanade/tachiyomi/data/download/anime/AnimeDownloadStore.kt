@@ -2,7 +2,6 @@ package eu.kanade.tachiyomi.data.download.anime
 
 import android.content.Context
 import androidx.core.content.edit
-import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
 import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -214,7 +213,7 @@ class AnimeDownloadStore(
                 val anime = cachedAnime.getOrPut(obj.animeId) {
                     runBlocking { getAnime.await(obj.animeId) }
                 } ?: continue
-                val source = sourceManager.get(anime.source) as? AnimeHttpSource ?: continue
+                val source = sourceManager.get(anime.source) ?: continue
                 val episode = runBlocking { getEpisode.await(obj.episodeId) } ?: continue
                 val download = AnimeDownload(
                     source,

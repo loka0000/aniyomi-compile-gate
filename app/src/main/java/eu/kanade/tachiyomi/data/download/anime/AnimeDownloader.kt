@@ -16,6 +16,7 @@ import com.arthenica.ffmpegkit.LogCallback
 import com.arthenica.ffmpegkit.LogRedirectionStrategy
 import com.arthenica.ffmpegkit.StatisticsCallback
 import com.hippo.unifile.UniFile
+import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.UnmeteredSource
 import eu.kanade.tachiyomi.animesource.model.HttpServer
 import eu.kanade.tachiyomi.animesource.model.Track
@@ -29,6 +30,7 @@ import eu.kanade.tachiyomi.data.notification.NotificationHandler
 import eu.kanade.tachiyomi.data.player.service.HttpServerService
 import eu.kanade.tachiyomi.data.subtitle.ArabicSubtitles
 import eu.kanade.tachiyomi.data.torrent.service.TorrentServerService
+import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.inSavedOrder
 import eu.kanade.tachiyomi.ui.player.loader.EpisodeLoader
@@ -66,6 +68,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import logcat.LogPriority
+import okhttp3.Headers
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.extension
 import tachiyomi.core.common.util.lang.launchIO
@@ -758,7 +761,10 @@ class AnimeDownloader(
         // A row is arriving: a stop that was decided before this must not cancel the worker it needs.
         workEpoch++
 
-        val source = sourceManager.get(anime.source) as? AnimeHttpSource ?: return
+        // Every source, not only an HTTP one: a CloudStream plugin source and the catalogue source
+        // are not AnimeHttpSource, and this line returned in silence for both - a download press on
+        // their episodes produced no row and no message.
+        val source = sourceManager.get(anime.source) ?: return
         // Not «the queue is empty»: this fork keeps a failed row and a row he paused in the queue on
         // purpose, so after one failure the queue was never empty again and every later Download tap
         // queued silently with nothing running it. What matters is that nothing is runnable.
@@ -991,7 +997,9 @@ class AnimeDownloader(
 
                         // Start and set http server if needed
                         if (video.usesHttpServer()) {
-                            httpServer = download.source.createHttpServer()
+                            // Only an HTTP source keeps a server of its own; any other source
+                            // hands out plain links, and the relay below covers the rest.
+                            httpServer = (download.source as? AnimeHttpSource)?.createHttpServer()
                             httpServer?.start()
                             download.video = download.video?.copyHttpServer(httpServer?.listeningPort ?: 0)
                         }
@@ -1133,6 +1141,13 @@ class AnimeDownloader(
         }
     }
 
+    /** The client a source asks its pages with, or this app's own for a source that has none. */
+    private fun clientOf(source: AnimeSource): OkHttpClient =
+        (source as? AnimeHttpSource)?.client ?: Injekt.get<NetworkHelper>().client
+
+    /** The headers a source sends, when it has any: a source without them asks for none. */
+    private fun headersOf(source: AnimeSource): Headers? = (source as? AnimeHttpSource)?.headers
+
     /** Plain HTTP files can be fetched over several connections at once. */
     private fun shouldDownloadInParallel(video: Video?): Boolean {
         val url = video?.videoUrl ?: return false
@@ -1154,9 +1169,9 @@ class AnimeDownloader(
         key: String,
     ): UniFile {
         val video = download.video!!
-        val headers = video.headers ?: download.source.headers
+        val headers = video.headers ?: headersOf(download.source)
 
-        ParallelVideoDownloader(download.source.client).download(
+        ParallelVideoDownloader(clientOf(download.source)).download(
             url = video.videoUrl,
             headers = headers,
             target = partials.dataFile(key),
@@ -1185,8 +1200,8 @@ class AnimeDownloader(
         key: String,
     ): UniFile? {
         val video = download.video!!
-        val headers = video.headers ?: download.source.headers
-        val engine = HlsDownloader(download.source.client)
+        val headers = video.headers ?: headersOf(download.source)
+        val engine = HlsDownloader(clientOf(download.source))
         val plan = engine.plan(video.videoUrl, headers) ?: return null
 
         engine.download(
@@ -1478,7 +1493,7 @@ class AnimeDownloader(
 
         val ffmpegFilename = { videoFile.uri.toFFmpegString(context) }
 
-        val headers = video.headers ?: download.source.headers
+        val headers = video.headers ?: headersOf(download.source)
         val headerOptions = headers.joinToString("", "-headers '", "'") {
             "${it.first}: ${it.second}\r\n"
         }
@@ -1636,7 +1651,7 @@ class AnimeDownloader(
      */
     private suspend fun downloadVideoExternal(
         video: Video,
-        source: AnimeHttpSource,
+        source: AnimeSource,
         tmpDir: UniFile,
         filename: String,
     ): UniFile {
@@ -1658,7 +1673,7 @@ class AnimeDownloader(
                 when {
                     // 1DM
                     pkgName.startsWith("idm.internet.download.manager") -> {
-                        val headers = (video.headers ?: source.headers).toMap()
+                        val headers = (video.headers ?: headersOf(source)).toMap()
                         val bundle = Bundle()
                         for ((key, value) in headers) {
                             bundle.putString(key, value)
@@ -1678,7 +1693,7 @@ class AnimeDownloader(
                     }
                     // ADM
                     pkgName.startsWith("com.dv.adm") -> {
-                        val headers = (video.headers ?: source.headers).toList()
+                        val headers = (video.headers ?: headersOf(source)).toList()
                         val bundle = Bundle()
                         headers.forEach { a ->
                             bundle.putString(

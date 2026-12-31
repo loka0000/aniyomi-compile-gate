@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.data.download.anime.model
 
+import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.Video
-import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.network.ProgressListener
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,7 +14,10 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
 data class AnimeDownload(
-    val source: AnimeHttpSource,
+    // Any source that can answer with videos, not only an HTTP one: a CloudStream plugin and the
+    // catalogue source are not AnimeHttpSource, and pressing download on their episodes used to do
+    // nothing at all - no row, no message.
+    val source: AnimeSource,
     val anime: Anime,
     val episode: Episode,
     val changeDownloader: Boolean = false,
@@ -157,7 +160,7 @@ data class AnimeDownload(
         ): AnimeDownload? {
             val episode = getEpisode.await(episodeId) ?: return null
             val anime = getAnimeById.await(episode.animeId) ?: return null
-            val source = sourceManager.get(anime.source) as? AnimeHttpSource ?: return null
+            val source = sourceManager.get(anime.source) ?: return null
 
             return AnimeDownload(source, anime, episode)
         }
