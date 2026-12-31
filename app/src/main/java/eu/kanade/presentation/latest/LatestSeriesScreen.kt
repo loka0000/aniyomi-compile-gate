@@ -3,6 +3,7 @@ package eu.kanade.presentation.latest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,8 +31,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.SubcomposeAsyncImageContent
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.tachiyomi.data.catalog.CatalogFailure
 import eu.kanade.tachiyomi.data.catalog.CatalogItem
@@ -199,7 +204,10 @@ private fun CatalogCard(entry: CatalogItem, onClick: () -> Unit) {
             .width(POSTER_WIDTH)
             .clickable(onClick = onClick),
     ) {
-        AsyncImage(
+        // A poster that does not come is drawn as a card with the title on it, not as an empty hole:
+        // a tracker entry with no poster, a dead link and a host that refuses the request all used to
+        // look like the same grey rectangle, which is what «الصور ما بتجيش» looked like.
+        SubcomposeAsyncImage(
             model = entry.posterUrl,
             contentDescription = null,
             contentScale = ContentScale.Crop,
@@ -208,7 +216,18 @@ private fun CatalogCard(entry: CatalogItem, onClick: () -> Unit) {
                 .height(POSTER_HEIGHT)
                 .clip(MaterialTheme.shapes.medium)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
-        )
+        ) {
+            when (painter.state) {
+                is AsyncImagePainter.State.Success -> SubcomposeAsyncImageContent()
+                is AsyncImagePainter.State.Loading -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.width(20.dp), strokeWidth = 2.dp)
+                }
+                else -> PosterFallback(entry.title)
+            }
+        }
         Text(
             text = entry.title,
             style = MaterialTheme.typography.bodySmall,
@@ -231,4 +250,22 @@ private fun dateLine(entry: CatalogItem): String? {
     return runCatching {
         LocalDate.parse(raw).format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault()))
     }.getOrDefault(raw)
+}
+
+/** What a card draws when its poster is missing or will not load: the title, in the poster's place. */
+@Composable
+private fun PosterFallback(title: String) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
+            textAlign = TextAlign.Center,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(8.dp),
+        )
+    }
 }
