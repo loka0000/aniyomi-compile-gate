@@ -207,8 +207,15 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
         val factory = DefaultRenderersFactory(appContext).setEnableDecoderFallback(true)
         if (mode == DecoderMode.Software) {
             factory.setMediaCodecSelector { mimeType, secure, tunneling ->
-                MediaCodecUtil.getDecoderInfos(mimeType, secure, tunneling)
-                    .filter { !it.hardwareAccelerated }
+                val all = MediaCodecUtil.getDecoderInfos(mimeType, secure, tunneling)
+                // A codec with no software decoder at all (DTS, TrueHD, some AC3 profiles) would be
+                // left with an empty list, and an empty list is not a fallback: the track is simply
+                // dropped and he gets sound with no picture, or no sound, and no error. Software
+                // can therefore only ever degrade to what the engine would have done anyway.
+                // `softwareOnly` is the flag that says a decoder is software; a decoder that
+                // declares neither flag reads as «not hardware» on API 29+, which would have kept
+                // «سوفتوير» on a hardware decoder without saying so.
+                all.filter { it.softwareOnly }.takeIf { it.isNotEmpty() } ?: all
             }
         }
         return factory
@@ -224,8 +231,8 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
     /**
      * Everything the engine listens for, put on a player as it is built.
      *
-     * It lives in a function because the player is built twice: once at start, and again when the
-     * decoder choice changes, since renderers are fixed when a player is created.
+     * It lives in a function so a player can be built in more than one place; the decoder choice is
+     * read when the player is built, so a new choice takes effect with the next video.
      */
     private fun attachListeners(exo: ExoPlayer) {
         // Smoothness over precision: an exact seek throws the decoder's work away and decodes

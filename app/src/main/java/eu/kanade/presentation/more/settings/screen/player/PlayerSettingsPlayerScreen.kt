@@ -65,14 +65,19 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
                 ),
                 title = stringResource(AYMR.strings.pref_progress_mark_as_seen),
             ),
-            // The engine's own decoder, not a player-wide switch: Media3 builds its decoders when
-            // the player is built, so the choice is applied by building it again.
+            // The engine's own decoder. Two entries, not three: the engine already prefers hardware,
+            // so «hardware» was a third name for what «automatic» does, and a name that promises a
+            // lock it does not hold. Software is the one choice that changes anything, and the code
+            // falls back to the engine's own list when the phone has no software decoder for a
+            // codec, so it can only ever improve on the default.
             Preference.PreferenceItem.ListPreference(
                 preference = playerPreferences.decoderMode(),
-                entries = DecoderMode.entries.associateWith { stringResource(it.titleRes) }
-                    .toPersistentMap(),
-                title = stringResource(AYMR.strings.pref_player_decoder),
-                subtitle = stringResource(AYMR.strings.pref_player_decoder_summary),
+                entries = persistentMapOf(
+                    DecoderMode.Automatic to stringResource(DecoderMode.Automatic.titleRes),
+                    DecoderMode.Software to stringResource(DecoderMode.Software.titleRes),
+                ),
+                title = stringResource(AYMR.strings.pref_media3_decoder),
+                subtitle = stringResource(AYMR.strings.pref_media3_decoder_summary),
             ),
             Preference.PreferenceItem.SwitchPreference(
                 preference = playerPreferences.preserveWatchingPosition(),

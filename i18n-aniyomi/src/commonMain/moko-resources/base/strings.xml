@@ -144,8 +144,6 @@
     <string name="pref_media_next">Next</string>
     <string name="pref_media_info">When a media control is set to "Custom", it can be bound through input.conf. The key codes are 0x10004 for previous, 0x10005 for play/pause, and 0x10006 for next.</string>
     <!-- Player Settings - Decoder -->
-    <string name="pref_player_decoder">Decoder</string>
-    <string name="pref_player_decoder_summary">Media3 only. Software decoding is slower and draws exactly what the stream says - use it when the picture looks washed out or broken. Applies from the next video you open.</string>
     <string name="pref_try_hw">Try hardware decoding</string>
     <string name="pref_gpu_next_title">Enable gpu-next</string>
     <string name="pref_gpu_next_subtitle">A new video rendering backend</string>
@@ -1091,8 +1089,6 @@
     <string name="player_decoder_automatic">Automatic</string>
     <string name="player_decoder_hardware">Hardware</string>
     <string name="player_decoder_software">Software</string>
-    <string name="pref_player_decoder">Decoder</string>
-    <string name="pref_player_decoder_summary">Media3 only. Software decoding is slower and draws exactly what the stream says - use it when the picture looks washed out or broken.</string>
     <string name="player_watched_mark_set">Set to %1$s</string>
     <string name="screenshot_failed">Couldn't capture the screenshot</string>
     <string name="hidden_video_refused">Hidden. Tap the eye to unhide it.</string>
