@@ -427,10 +427,13 @@ class CloudStreamSource(
             // already has for data like this - adding a property to Video would change the
             // constructor every installed extension is built against. Only the two manifests are
             // carried: the plain type says "video/mp4" whatever the file really is.
-            memo = type
-                .takeIf { it == ExtractorLinkType.M3U8 || it == ExtractorLinkType.DASH }
-                ?.let { buildJsonObject { put(MIME_TYPE_KEY, it.mimeType) } }
-                ?: JsonObject.EMPTY,
+            memo = if (type == ExtractorLinkType.M3U8 || type == ExtractorLinkType.DASH) {
+                buildJsonObject { put(MIME_TYPE_KEY, type.mimeType) }
+            } else {
+                // The constructor's own default, spelled the way this module's serialization
+                // version has it: JsonObject.EMPTY is not in the one the CloudStream library brings.
+                JsonObject(emptyMap())
+            },
         )
     }
 
