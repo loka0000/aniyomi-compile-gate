@@ -637,7 +637,11 @@ fun AnimeGuideDialog(
                 onClick = { confirm() },
                 // Nothing to confirm yet: no tick, or a search still running. Pressed anyway it
                 // used to close the whole guide and throw the search away.
-                enabled = state.selected.isNotEmpty() && !searching && !saving,
+                // A tick left over from an earlier search keeps its place in the set but has no row
+                // on the screen: counting those made the button look live and then do nothing.
+                enabled = state.blocks.any { block ->
+                    block.results.any { "${block.service.key}|${it.id}" in state.selected }
+                } && !searching && !saving,
             ) {
                 Text(text = stringResource(AYMR.strings.guide_confirm))
             }

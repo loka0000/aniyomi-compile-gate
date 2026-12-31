@@ -273,6 +273,14 @@ fun TmdbPickerDialog(
                         key.isBlank() -> Text(stringResource(AYMR.strings.tmdb_pick_no_key))
                         searching || opening -> CircularProgressIndicator()
                         results.isNotEmpty() -> LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                            // The list is still here after a failed details call, so the failure has
+                            // to be said inside it: the `when` branch below can never be reached
+                            // while there are results, and the tap that failed was on one of them.
+                            if (failed) {
+                                item(key = "failed") {
+                                    Text(stringResource(AYMR.strings.tmdb_pick_failed))
+                                }
+                            }
                             items(results, key = { "${it.kind}:${it.id}" }) { result ->
                                 Row(
                                     modifier = Modifier

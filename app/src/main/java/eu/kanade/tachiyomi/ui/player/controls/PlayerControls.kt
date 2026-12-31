@@ -548,11 +548,10 @@ fun PlayerControls(
                         },
                         timersInverted = Pair(false, invertDuration),
                         durationTimerOnCLick = { playerPreferences.invertDuration().set(!invertDuration) },
-                        // The left timer rippled and did nothing while the right one toggles the
-                        // countdown: both are the same switch, so both set it.
-                        positionTimerOnClick = {
-                            playerPreferences.invertDuration().set(!invertDuration)
-                        },
+                        // The elapsed label has nothing of its own to toggle: a tap on it flipped the
+                        // countdown on the other side and left the label he touched unchanged. It is
+                        // not a button now, so it neither ripples nor lies about what it does.
+                        positionTimerOnClick = null,
                         chapters = chapters,
                     )
                 }

@@ -80,7 +80,8 @@ fun SeekbarWithTimers(
     onValueChangeFinished: (Float) -> Unit,
     watchedFraction: Float,
     timersInverted: Pair<Boolean, Boolean>,
-    positionTimerOnClick: () -> Unit,
+    /** Null when the elapsed label does nothing, so it is not drawn as something that can be pressed. */
+    positionTimerOnClick: (() -> Unit)?,
     durationTimerOnCLick: () -> Unit,
     chapters: ImmutableList<Segment>,
     downloadedFraction: Float = -1f,
@@ -106,9 +107,10 @@ fun SeekbarWithTimers(
         VideoTimer(
             value = position,
             timersInverted.first,
+            clickable = positionTimerOnClick != null,
             onClick = {
                 clickEvent()
-                positionTimerOnClick()
+                positionTimerOnClick?.invoke()
             },
             modifier = Modifier.widthIn(min = 50.dp),
         )
@@ -200,16 +202,23 @@ fun VideoTimer(
     value: Float,
     isInverted: Boolean,
     modifier: Modifier = Modifier,
+    clickable: Boolean = true,
     onClick: () -> Unit = {},
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     Text(
         modifier = modifier
             .fillMaxHeight()
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(),
-                onClick = onClick,
+            .then(
+                if (clickable) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(),
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
             )
             .wrapContentHeight(Alignment.CenterVertically),
         text = Utils.prettyTime(value.toInt(), isInverted),
