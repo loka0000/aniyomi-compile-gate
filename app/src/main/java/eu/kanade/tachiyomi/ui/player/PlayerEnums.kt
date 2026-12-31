@@ -72,7 +72,10 @@ enum class DecoderMode(val titleRes: StringResource) {
     /** Whatever the phone offers, with the engine's own fallback when one refuses a stream. */
     Automatic(AYMR.strings.player_decoder_automatic),
 
-    /** The phone's own hardware decoder: fastest, and the one a broken picture usually comes from. */
+    /**
+     * Kept for a stored value only: it is what the engine does by itself, and the settings row does
+     * not offer it, because a row that promises a hardware lock nothing implements is a lie.
+     */
     Hardware(AYMR.strings.player_decoder_hardware),
 
     /** Software decoding: slower, and it draws exactly what the stream says. */

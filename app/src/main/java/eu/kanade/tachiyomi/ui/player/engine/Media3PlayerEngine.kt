@@ -210,8 +210,12 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
                 val all = MediaCodecUtil.getDecoderInfos(mimeType, secure, tunneling)
                 // A codec with no software decoder at all (DTS, TrueHD, some AC3 profiles) would be
                 // left with an empty list, and an empty list is not a fallback: the track is simply
-                // dropped and he gets sound with no picture, or no sound, and no error. Software
-                // can therefore only ever degrade to what the engine would have done anyway.
+                // dropped and he gets sound with no picture, or no sound, and no error. An empty
+                // list therefore falls back to the engine's own, so software mode can never leave
+                // him with a missing track. It can still cost him an episode that plays today: when
+                // the phone does list a software decoder that cannot handle this stream (10-bit HEVC
+                // with a decoder that has no Main10), the working hardware one is filtered out and
+                // the list is not empty. That is what this opt-in switch means, and تلقائي undoes it.
                 // `softwareOnly` is the flag that says a decoder is software; a decoder that
                 // declares neither flag reads as «not hardware» on API 29+, which would have kept
                 // «سوفتوير» on a hardware decoder without saying so.

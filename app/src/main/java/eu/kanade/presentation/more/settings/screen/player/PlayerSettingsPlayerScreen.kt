@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.SearchableSettings
+import androidx.compose.runtime.collectAsState
 import eu.kanade.tachiyomi.ui.player.DecoderMode
 import eu.kanade.tachiyomi.ui.player.JUST_PLAYER
 import eu.kanade.tachiyomi.ui.player.MPV_KT
@@ -49,6 +50,7 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
     override fun getPreferences(): List<Preference> {
         val playerPreferences = remember { Injekt.get<PlayerPreferences>() }
         val basePreferences = remember { Injekt.get<BasePreferences>() }
+        val engine by playerPreferences.playerEngine().collectAsState()
         val deviceSupportsPip = basePreferences.deviceHasPip()
 
         return listOfNotNull(
@@ -65,20 +67,37 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
                 ),
                 title = stringResource(AYMR.strings.pref_progress_mark_as_seen),
             ),
-            // The engine's own decoder. Two entries, not three: the engine already prefers hardware,
-            // so «hardware» was a third name for what «automatic» does, and a name that promises a
-            // lock it does not hold. Software is the one choice that changes anything, and the code
-            // falls back to the engine's own list when the phone has no software decoder for a
-            // codec, so it can only ever improve on the default.
-            Preference.PreferenceItem.ListPreference(
-                preference = playerPreferences.decoderMode(),
-                entries = persistentMapOf(
-                    DecoderMode.Automatic to stringResource(DecoderMode.Automatic.titleRes),
-                    DecoderMode.Software to stringResource(DecoderMode.Software.titleRes),
-                ),
-                title = stringResource(AYMR.strings.pref_media3_decoder),
-                subtitle = stringResource(AYMR.strings.pref_media3_decoder_summary),
-            ),
+            // The engine's own decoder, and only while that engine is the one playing: libmpv has
+            // its own decoder screen and this row would do nothing under it.
+            // Two entries, not three: the engine already prefers hardware, so «hardware» was a third
+            // name for what «automatic» does, and a name that promises a lock it does not hold.
+            // Software is the one choice that changes anything. It is honest about its cost: when
+            // the phone lists a software decoder that cannot handle this stream (10-bit HEVC with a
+            // decoder that has no Main10, say) the working hardware one is out of the list and the
+            // episode does not open - that is what an opt-in switch means, and تلقائي puts it back.
+            if (engine == PlayerEngineType.MEDIA3) {
+                Preference.PreferenceItem.ListPreference(
+                    preference = playerPreferences.decoderMode(),
+                    entries = persistentMapOf(
+                        DecoderMode.Automatic to stringResource(DecoderMode.Automatic.titleRes),
+                        DecoderMode.Software to stringResource(DecoderMode.Software.titleRes),
+                    ),
+                    title = stringResource(AYMR.strings.pref_media3_decoder),
+                    subtitle = stringResource(AYMR.strings.pref_media3_decoder_summary),
+                    // A stored value the list does not offer (an older «hardware») reads as the
+                    // automatic label instead of the word «null», and the engine treats it as
+                    // automatic, which is what it is.
+                    subtitleProvider = { value, entries ->
+                        stringResource(AYMR.strings.pref_media3_decoder_summary) + " · " +
+                            (
+                                entries[value]
+                                    ?: stringResource(DecoderMode.Automatic.titleRes)
+                                )
+                    },
+                )
+            } else {
+                null
+            },
             Preference.PreferenceItem.SwitchPreference(
                 preference = playerPreferences.preserveWatchingPosition(),
                 title = stringResource(AYMR.strings.pref_preserve_watching_position),
