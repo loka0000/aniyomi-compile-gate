@@ -1404,7 +1404,10 @@ object AnimeParts {
             for (index in 0 until relations.length()) {
                 val edge = relations.optJSONObject(index) ?: continue
                 val nodeId = edge.optJSONObject("anime")?.optLong("id") ?: continue
-                when (edge.optString("relation")) {
+                // Shikimori answers «Sequel», capitalised, while Kitsu and Simkl answer «sequel»:
+                // read as the lowercase spelling alone, every Shikimori-linked series had no
+                // neighbour at all and drew one season - in the strip, the guide and the sheet.
+                when (edge.optString("relation").lowercase()) {
                     "sequel" -> sequels += nodeId
                     "prequel" -> prequels += nodeId
                 }
