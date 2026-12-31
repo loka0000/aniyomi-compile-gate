@@ -169,7 +169,7 @@ internal class DlnaAacGainStage {
         val out = ArrayList<ByteArray>(frames.size + 2)
         val info = MediaCodec.BufferInfo()
         val encInfo = MediaCodec.BufferInfo()
-        val pcm = ByteBuffer.allocateDirect(64 * 1024)
+        val pcm = ByteBuffer.allocateDirect(PCM_BYTES)
         val deadline = System.currentTimeMillis() + SEGMENT_TIMEOUT_MS
 
         fun drainEncoder() {
@@ -328,8 +328,12 @@ internal class DlnaAacGainStage {
         if (index < 0) return false
         val input = encoder.getInputBuffer(index) ?: return false
         input.clear()
+        // The encoder's own buffer is the bound, whatever this stage prepared: writing past it
+        // throws, and the exception took the level down for the rest of the cast.
+        val size = minOf(pcm.remaining(), input.remaining())
+        if (pcm.remaining() > size) pcm.limit(pcm.position() + size)
         input.put(pcm)
-        encoder.queueInputBuffer(index, 0, pcm.limit(), 0, 0)
+        encoder.queueInputBuffer(index, 0, size, 0, 0)
         return true
     }
 
@@ -437,7 +441,7 @@ internal class DlnaAacGainStage {
             ).apply {
                 setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
                 setInteger(MediaFormat.KEY_BIT_RATE, bitrate.coerceIn(64_000, 320_000))
-                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 32 * 1024)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, PCM_BYTES)
             }
             val newEncoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
             newEncoder.configure(encoderFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -562,6 +566,15 @@ internal class DlnaAacGainStage {
         const val PRIMING_SAMPLES = SAMPLES_PER_FRAME
 
         const val INPUT_TIMEOUT_US = 10_000L
+
+        /**
+         * What one pass of PCM may be: the encoder's own input buffer.
+         *
+         * The PCM buffer was 64 KB while the encoder was told to expect 32 KB, so a 5.1 decoder
+         * answering in float could hand back more than the encoder's buffer holds, input.put threw
+         * and the level stayed off for the rest of the cast.
+         */
+        const val PCM_BYTES = 32 * 1024
         const val SEGMENT_TIMEOUT_MS = 20_000L
 
         /** The sample rates an ADTS header can name, by its four-bit index. */
