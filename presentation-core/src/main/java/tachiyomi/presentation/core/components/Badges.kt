@@ -20,6 +20,7 @@ import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.persistentMapOf
 
@@ -51,6 +52,8 @@ fun Badge(
         color = textColor,
         fontWeight = FontWeight.Medium,
         maxLines = 1,
+        // One line, cut with an ellipsis: with no overflow it was clipped mid-word instead.
+        overflow = TextOverflow.Ellipsis,
         style = MaterialTheme.typography.bodySmall,
     )
 }
