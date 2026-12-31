@@ -487,7 +487,14 @@ object SubtitleBurn {
         val codec = subtitleCodec(input, headers, index) ?: return true
         if (BITMAP_CODECS.any { codec.startsWith(it) }) return false
         val sample = sampleSubtitle(context, input, headers, index) ?: return true
-        return textDraws(sample)
+        if (textDraws(sample)) return true
+        // Nothing in the first minutes is not an empty track: a film can open on five silent
+        // minutes and talk for the next hour, and the burn was refused on that sample alone. A
+        // second sample from the middle of the episode decides before it is refused.
+        val middle = durationMsOf(context, subtitle, headers) / 2_000L
+        if (middle <= SAMPLE_SECONDS) return false
+        val later = sampleSubtitle(context, input, headers, index, startSeconds = middle) ?: return true
+        return textDraws(later)
     }
 
     /** A subtitle file's text, whichever way it is addressed. */
@@ -567,6 +574,7 @@ object SubtitleBurn {
         input: String,
         headers: Headers?,
         index: Int,
+        startSeconds: Long = 0L,
     ): String? {
         val sample = File(context.cacheDir, "cast-sub-sample-${System.nanoTime()}.srt")
         return try {
@@ -575,6 +583,9 @@ object SubtitleBurn {
                 if (input.startsWith("http")) {
                     headerArgument(headers)?.let { addAll(listOf("-headers", it)) }
                 }
+                // A sample from the middle seeks on the input, which is what makes it cheap: the
+                // decoder skips ahead instead of reading the first half hour.
+                if (startSeconds > 0L) addAll(listOf("-ss", startSeconds.toString()))
                 addAll(listOf("-i", tokenOf(input)))
                 addAll(listOf("-map", "0:s:$index"))
                 // A sample, not the episode: five minutes of a dialogue track say whether there is
