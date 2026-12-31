@@ -113,7 +113,9 @@ private fun LibraryRegularToolbar(
                         onClick = onClickRefresh,
                     ),
                     AppBar.OverflowAction(
-                        title = stringResource(AYMR.strings.action_open_random_anime),
+                        // The neutral string: this toolbar is shared by both libraries, and the manga
+                        // one was labelled «افتح أنمي عشوائي».
+                        title = stringResource(MR.strings.action_open_random_manga),
                         onClick = onClickOpenRandomEntry,
                     ),
                 ),
