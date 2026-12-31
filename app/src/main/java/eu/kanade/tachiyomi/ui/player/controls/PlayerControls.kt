@@ -554,15 +554,20 @@ fun PlayerControls(
                         readAheadValue = readAhead,
                         watchedFraction = watchedFraction,
                         onWatchedMarkChange = { fraction ->
-                            seriesWatchedFraction = fraction
                             viewModel.setSeriesWatchedFraction(fraction)
-                            // He is told what it was set to, in the app's own digits.
+                            // Dragged off the left end it is no mark of its own, and the app-wide
+                            // one comes back: the line says that instead of a number.
+                            seriesWatchedFraction = fraction.takeIf { it > 0f }
                             val markContext = markContextOf
                             markContext.toast(
-                                markContext.stringResource(
-                                    AYMR.strings.player_watched_mark_set,
-                                    formatEpisodeNumber(fraction * 100.0),
-                                ),
+                                if (fraction > 0f) {
+                                    markContext.stringResource(
+                                        AYMR.strings.player_watched_mark_set,
+                                        formatEpisodeNumber(fraction * 100.0),
+                                    )
+                                } else {
+                                    markContext.stringResource(AYMR.strings.player_watched_mark_default)
+                                },
                             )
                         },
                         downloadedFraction = downloadedFraction,

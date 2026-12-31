@@ -17,12 +17,12 @@ import uy.kohesive.injekt.api.get
  * on the series page, the cast list - asks this, so they all open the same one.
  */
 fun List<Episode>.getEpisodeHeIsOn(anime: Anime, downloadManager: AnimeDownloadManager): Episode? {
-    return applyFilters(anime, downloadManager).episodeHeIsOn(progressThreshold())
+    return applyFilters(anime, downloadManager).episodeHeIsOn(progressThreshold(anime))
 }
 
 /** The episode he is on, with the view's filters applied. */
 fun List<EpisodeList.Item>.getEpisodeHeIsOn(anime: Anime): Episode? {
-    return applyFilters(anime).map { it.episode }.toList().episodeHeIsOn(progressThreshold())
+    return applyFilters(anime).map { it.episode }.toList().episodeHeIsOn(progressThreshold(anime))
 }
 
 /**
@@ -52,5 +52,5 @@ fun List<Episode>.episodeHeIsOn(threshold: Float): Episode? {
 }
 
 /** The progress at which he counts an episode as watched, as the player and the screens read it. */
-private fun progressThreshold(): Float =
-    Injekt.get<PlayerPreferences>().progressPreference().get()
+private fun progressThreshold(anime: Anime): Float =
+    Injekt.get<PlayerPreferences>().watchedFraction(anime.id)

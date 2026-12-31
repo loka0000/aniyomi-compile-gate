@@ -63,7 +63,10 @@ fun ContinueWatchingBar(
 ) {
     val history = remember { Injekt.get<GetAnimeHistory>() }
     // The progress he chose in the player for "mark as watched", collected so the bar follows it.
-    val progressThreshold by Injekt.get<PlayerPreferences>().progressPreference().collectAsState()
+    // The same question the player asks: this series' own mark first, the app-wide one after.
+    val progressThreshold by remember(animeId) {
+        mutableStateOf(Injekt.get<PlayerPreferences>().watchedFraction(animeId))
+    }
     var resumeEpisode by remember(animeId) { mutableStateOf<Episode?>(null) }
 
     // The row list is rebuilt whenever a download's progress changes, so keying the effect on the

@@ -2521,7 +2521,8 @@ object CastController : SessionManagerListener<CastSession> {
         if (positionMs <= 0L) return false
         // Incognito keeps nothing, exactly like the player.
         if (basePreferences.incognitoMode().get()) return false
-        val threshold = playerPreferences.progressPreference().get()
+        // The same question the player asks, for the series being cast.
+        val threshold = playerPreferences.watchedFraction(current.animeId)
         // The player's own rule: past the threshold the episode counts as watched. Nothing is
         // written when the TV never reported a length, and a flag that is already set is left alone.
         val watched = durationMs > 0L && positionMs >= (durationMs * threshold).toLong()

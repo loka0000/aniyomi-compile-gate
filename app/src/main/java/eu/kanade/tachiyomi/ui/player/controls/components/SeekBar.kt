@@ -20,7 +20,12 @@ package eu.kanade.tachiyomi.ui.player.controls.components
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -50,7 +55,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.abs
 import kotlin.math.roundToInt
 import dev.vivvvek.seeker.Seeker
 import dev.vivvvek.seeker.SeekerDefaults
@@ -136,8 +140,14 @@ fun SeekbarWithTimers(
             },
             modifier = Modifier.widthIn(min = 50.dp),
         )
-        Seeker(
-            value = position.coerceIn(0f, duration),
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = MaterialTheme.padding.small),
+        ) {
+            val barWidth = maxWidth
+            Seeker(
+                value = position.coerceIn(0f, duration),
             range = 0f..duration,
             onValueChange = {
                 internalSeekPosition = it
@@ -157,29 +167,9 @@ fun SeekbarWithTimers(
                         it
                     }
                 },
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = MaterialTheme.padding.small)
-                .pointerInput(watchedFraction, duration) {
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { offset ->
-                            val at = (offset.x / size.width).coerceIn(0f, 1f)
-                            // Only the mark itself: a long press anywhere else is not this gesture.
-                            draggedMark = if (abs(at - watchedFraction) <= MARK_GRAB) snapMark(at) else null
-                        },
-                        onDrag = { change, _ ->
-                            if (draggedMark != null) {
-                                draggedMark = snapMark((change.position.x / size.width).coerceIn(0f, 1f))
-                            }
-                        },
-                        onDragEnd = {
-                            draggedMark?.let { onWatchedMarkChange(it) }
-                            draggedMark = null
-                        },
-                        onDragCancel = { draggedMark = null },
-                    )
-                }
-                .drawWithContent {
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .drawWithContent {
                     drawContent()
                     // How much of the episode is on the phone: green up to the download edge, with
                     // the part already played kept in the play colour on top of it, so both stay
@@ -232,12 +222,38 @@ fun SeekbarWithTimers(
                 trackColor = Color.White.copy(alpha = 0.3f),
                 readAheadColor = Color.White.copy(alpha = 0.55f),
             ),
-            dimensions = SeekerDefaults.seekerDimensions(
-                trackHeight = 2.dp,
-                progressHeight = 2.dp,
-                thumbRadius = 12.dp,
-            ),
-        )
+                dimensions = SeekerDefaults.seekerDimensions(
+                    trackHeight = 2.dp,
+                    progressHeight = 2.dp,
+                    thumbRadius = 12.dp,
+                ),
+            )
+            // The mark has a target of its own, over the bar and beside the seeker's gestures: a
+            // long press that lands on the mark drags the mark, and one that lands anywhere else is
+            // still the bar's. Sharing the bar's own touch handling meant the seeker took the drag
+            // first and scrubbed the video instead.
+            Box(
+                modifier = Modifier
+                    .offset(x = barWidth * (draggedMark ?: watchedFraction) - MARK_HANDLE / 2)
+                    .width(MARK_HANDLE)
+                    .fillMaxHeight()
+                    .pointerInput(watchedFraction, barWidth) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { draggedMark = snapMark(watchedFraction) },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                val current = draggedMark ?: watchedFraction
+                                draggedMark = snapMark(current + amount.x / density / barWidth.value)
+                            },
+                            onDragEnd = {
+                                draggedMark?.let { onWatchedMarkChange(it) }
+                                draggedMark = null
+                            },
+                            onDragCancel = { draggedMark = null },
+                        )
+                    },
+            )
+        }
         VideoTimer(
             value = if (timersInverted.second) position - duration else duration,
             isInverted = timersInverted.second,
@@ -303,8 +319,15 @@ private fun PreviewSeekBar() {
     )
 }
 
-/** How close to the mark a long press has to land to be taken as grabbing it. */
-private const val MARK_GRAB = 0.04f
+/** How wide the target around the watched mark is: wide enough for a thumb, narrow enough to miss. */
+private val MARK_HANDLE = 28.dp
 
-/** A fraction as the 5% step it is nearest to: what a drag of the mark moves in. */
-private fun snapMark(fraction: Float): Float = ((fraction * 20f).roundToInt() / 20f).coerceIn(0.05f, 0.95f)
+/**
+ * A fraction as the 5% step it is nearest to: what a drag of the mark moves in.
+ *
+ * Dragged off the left end it is no mark at all, which is the way back to the app-wide one.
+ */
+private fun snapMark(fraction: Float): Float {
+    if (fraction < 0.05f) return 0f
+    return ((fraction * 20f).roundToInt() / 20f).coerceIn(0.05f, 0.95f)
+}

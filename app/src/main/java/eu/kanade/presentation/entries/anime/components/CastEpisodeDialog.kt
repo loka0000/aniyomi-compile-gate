@@ -56,7 +56,10 @@ fun CastEpisodeDialog(
     // The episode with the turn: the one on the TV, or else the one he is on. When everything is
     // watched there is no such episode, and the list says so by having no bar above it; the last
     // episode used to be named here, which read as "carry on" with nothing left to carry on with.
-    val threshold = remember { Injekt.get<PlayerPreferences>().progressPreference().get() }
+    // The series' own mark when it has one, exactly as the player and the cast decide it.
+    val threshold = remember(episodes) {
+        Injekt.get<PlayerPreferences>().watchedFraction(episodes.firstOrNull()?.animeId)
+    }
     val turn = remember(episodes, playingEpisodeId, threshold) {
         playingEpisodeId?.let { id -> episodes.firstOrNull { it.id == id } }
             ?: episodes.episodeHeIsOn(threshold)
