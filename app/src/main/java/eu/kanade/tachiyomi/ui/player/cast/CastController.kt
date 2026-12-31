@@ -922,18 +922,67 @@ object CastController : SessionManagerListener<CastSession> {
      */
     private fun webVttOf(context: Context, file: File): File? {
         val text = file.readText()
-        val body = if (text.startsWith("WEBVTT")) {
-            text
-        } else {
-            if (!text.contains("-->")) return null
-            val converted = text.lineSequence().joinToString("\n") { line ->
-                if (line.contains("-->")) line.replace(',', '.') else line
+        val body = when {
+            text.startsWith("WEBVTT") -> text
+            text.contains("-->") -> {
+                val converted = text.lineSequence().joinToString("\n") { line ->
+                    if (line.contains("-->")) line.replace(',', '.') else line
+                }
+                "WEBVTT\n\n$converted"
             }
-            "WEBVTT\n\n$converted"
+            // An ASS or SSA subtitle: the usual shape for an Arabic anime subtitle, and it used to
+            // produce no track at all on a Chromecast, with nothing said about it.
+            else -> assToVtt(text) ?: return null
         }
         val target = File(context.cacheDir, "cast-subtitle.vtt")
         target.writeText(body)
         return target.takeIf { it.length() > 0L }
+    }
+
+    /**
+     * An ASS or SSA subtitle as WebVTT.
+     *
+     * The cues are the `Dialogue:` lines of the `[Events]` section: nine comma-separated fields and
+     * then the text. Its own markup goes - override tags in braces, and its own line breaks - and
+     * the times are written the way WebVTT reads them. Null when the file holds no cue to send.
+     */
+    private fun assToVtt(text: String): String? {
+        val cues = StringBuilder()
+        var inEvents = false
+        text.lineSequence().forEach { raw ->
+            val line = raw.trim()
+            when {
+                line.startsWith("[") -> inEvents = line.equals("[Events]", ignoreCase = true)
+                !inEvents -> Unit
+                line.startsWith("Dialogue:", ignoreCase = true) -> {
+                    val fields = line.substringAfter(':').split(',', limit = 10)
+                    if (fields.size < 10) return@forEach
+                    val start = assTime(fields[1]) ?: return@forEach
+                    val end = assTime(fields[2]) ?: return@forEach
+                    val body = fields[9]
+                        .replace(Regex("\\{[^}]*\\}"), "")
+                        .replace("\\N", "\n")
+                        .replace("\\n", "\n")
+                        .replace("\\h", " ")
+                        .trim()
+                    if (body.isEmpty()) return@forEach
+                    cues.append(start).append(" --> ").append(end).append('\n')
+                    cues.append(body).append("\n\n")
+                }
+            }
+        }
+        if (cues.isEmpty()) return null
+        return "WEBVTT\n\n$cues"
+    }
+
+    /** An ASS time (h:mm:ss.cc) as the WebVTT one (hh:mm:ss.mmm). */
+    private fun assTime(value: String): String? {
+        val parts = value.trim().split(':')
+        if (parts.size != 3) return null
+        val hours = parts[0].toIntOrNull() ?: return null
+        val minutes = parts[1].toIntOrNull() ?: return null
+        val seconds = parts[2].toDoubleOrNull() ?: return null
+        return String.format(java.util.Locale.ROOT, "%02d:%02d:%06.3f", hours, minutes, seconds)
     }
 
     /**
