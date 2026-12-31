@@ -117,16 +117,20 @@ private fun ColumnScope.PagerViewerSettings(screenModel: ReaderSettingsScreenMod
         pref = screenModel.preferences.navigateToPan(),
     )
 
+    // Each box writes its own preference: «تقسيم الصفحة المزدوجة» was bound to the invert one, so
+    // split never turned on and what flipped was which half of an already split page went where,
+    // and «عكس الصفحة المزدوجة» was bound to the rotate-invert preference, so it moved together
+    // with «عكس دوران الصفحة» and the split-invert setting had no control at all.
     val dualPageSplitPaged by screenModel.preferences.dualPageSplitPaged().collectAsState()
     CheckboxItem(
         label = stringResource(MR.strings.pref_dual_page_split),
-        pref = screenModel.preferences.dualPageInvertPaged(),
+        pref = screenModel.preferences.dualPageSplitPaged(),
     )
 
     if (dualPageSplitPaged) {
         CheckboxItem(
             label = stringResource(MR.strings.pref_dual_page_invert),
-            pref = screenModel.preferences.dualPageRotateToFitInvert(),
+            pref = screenModel.preferences.dualPageInvertPaged(),
         )
     }
 
