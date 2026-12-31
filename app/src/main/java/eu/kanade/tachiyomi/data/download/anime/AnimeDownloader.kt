@@ -1070,7 +1070,14 @@ class AnimeDownloader(
             progressJob?.cancel()
             if (e is CancellationException) throw e
             video.status = Video.State.ERROR
-            notifier.onError(e.message, download.episode.name, download.anime.title, download.anime.id)
+            // In the app's words, like the failure one frame up: this one wrote the exception's own
+            // message, so most transfer failures read «HTTP 503» or a class name in an Arabic app.
+            notifier.onError(
+                DownloadFailure.message(context, e),
+                download.episode.name,
+                download.anime.title,
+                download.anime.id,
+            )
         }
     }
 
