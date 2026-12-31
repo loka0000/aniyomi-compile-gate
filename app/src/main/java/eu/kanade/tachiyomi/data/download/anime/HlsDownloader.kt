@@ -223,8 +223,17 @@ class HlsDownloader(client: OkHttpClient) {
         if (text.contains("#EXT-X-BYTERANGE")) return null
         if (text.lineSequence().any { it.startsWith("#EXT-X-KEY:") && !it.contains("METHOD=NONE") }) return null
 
-        val initSegment = text.lineSequence()
-            .firstOrNull { it.startsWith("#EXT-X-MAP:") }
+        // A stream that re-initialises part way through - a discontinuity, an ad break, a source
+        // that rotates - cannot be joined behind one init segment: the fragments after the change
+        // decode against the wrong initialisation, so the mux either failed (and the episode was
+        // paid for twice through ffmpeg) or played wrong from there on. ffmpeg handles those.
+        val maps = text.lineSequence().filter { it.startsWith("#EXT-X-MAP:") }.toList()
+        if (maps.size > 1) return null
+        // A map that is a byte range inside a bigger file would be fetched whole here, which is not
+        // the initialisation segment at all. ffmpeg reads the range.
+        if (maps.singleOrNull()?.contains("BYTERANGE") == true) return null
+
+        val initSegment = maps.firstOrNull()
             ?.let { MAP_URI.find(it)?.groupValues?.get(1) }
             ?.let { resolve(playlistUrl, it) }
 
