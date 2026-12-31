@@ -670,6 +670,7 @@ object AnimeParts {
     private suspend fun <T> readNeighbours(
         ids: List<Long>,
         failures: MutableList<String>,
+        source: String = "",
         read: suspend (Long) -> T?,
     ): List<T> =
         coroutineScope {
@@ -698,7 +699,13 @@ object AnimeParts {
                     // A read that came back empty is a failed read, not a neighbour that is not
                     // there: a 200 with no attributes, or a chain entry the service dropped, looked
                     // like a short series and was cached as one.
-                    if (result.isFailure || result.getOrNull() == null) failures.add("${chunk[index]}")
+                    if (result.isFailure || result.getOrNull() == null) {
+                        // An entry that fails the same way on read after read is gone, not late:
+                        // counting the strikes lets the chain settle instead of staying partial for
+                        // good and never being cached.
+                        val id = chunk[index]
+                        if (strike(source, id)) failures.add("$id")
+                    }
                     result.getOrNull()
                 }.filterNotNull()
             }
@@ -941,6 +948,40 @@ object AnimeParts {
      */
     private fun nextSeasonNumber(seasons: List<Season>): Int =
         (seasons.maxOfOrNull { it.number } ?: 0) + 1
+
+    /** How many separate reads an entry may fail before it counts as gone. */
+    private const val DEAD_AFTER = 3
+
+    /**
+     * Notes that [source] could not read entry [id], and says whether it still counts as a failure.
+     *
+     * The first [DEAD_AFTER] - 1 reads count, so a flaky service still reports a partial answer; after
+     * that the entry is treated as absent and the answer can be cached and written down.
+     */
+    private fun strike(source: String, id: Long): Boolean {
+        if (source.isEmpty()) return true
+        val preferences = runCatching {
+            Injekt.get<tachiyomi.domain.library.service.LibraryPreferences>().partsUnreadableNeighbours()
+        }.getOrNull() ?: return true
+        val stored = preferences.get()
+        val key = "$source:$id"
+        val strikes = stored.firstOrNull { it.startsWith("$key|") }?.substringAfter('|')?.toIntOrNull() ?: 0
+        val next = strikes + 1
+        val kept = stored.filterNot { it.startsWith("$key|") }
+        preferences.set(kept + "$key|$next")
+        return next < DEAD_AFTER
+    }
+
+    /** Whether [source] has failed entry [id] often enough that it is treated as gone. */
+    private fun isDead(source: String, id: Long): Boolean = runCatching {
+        Injekt.get<tachiyomi.domain.library.service.LibraryPreferences>()
+            .partsUnreadableNeighbours()
+            .get()
+            .firstOrNull { it.startsWith("$source:$id|") }
+            ?.substringAfter('|')
+            ?.toIntOrNull()
+            ?.let { it >= DEAD_AFTER } == true
+    }.getOrDefault(false)
 
     /** How many entries of one answer are asked for their episode dates, so the strip stays quick. */
     private const val MAX_SPLIT_LOOKUPS = 4

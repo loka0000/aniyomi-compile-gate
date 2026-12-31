@@ -44,6 +44,18 @@ class LibraryPreferences(
     fun autoUpdateInterval() = preferenceStore.getInt("pref_library_update_interval_key", 0)
 
     /** The bells rung on آخر التحديثات: one line per series, kept across restarts and updates. */
+    /**
+     * Chain entries a service answered nothing for, with how many separate reads have failed.
+     *
+     * A merged or deleted entry fails every time, and a chain that is never complete is never cached:
+     * the guide could not store the parts of such a series and every open paid for the whole chain
+     * again. After enough separate failures the entry is treated as gone, and the answer settles.
+     */
+    fun partsUnreadableNeighbours() = preferenceStore.getStringSet(
+        Preference.appStateKey("parts_unreadable_neighbours"),
+        emptySet(),
+    )
+
     fun upcomingSubscriptions() = preferenceStore.getStringSet(
         Preference.appStateKey("upcoming_subscriptions"),
         emptySet(),
