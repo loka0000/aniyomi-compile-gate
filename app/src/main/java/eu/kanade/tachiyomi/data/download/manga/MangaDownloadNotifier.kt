@@ -18,6 +18,8 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import uy.kohesive.injekt.injectLazy
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.regex.Pattern
 
 /**
@@ -54,6 +56,19 @@ internal class MangaDownloadNotifier(private val context: Context) {
      * Status of download. Used for correct notification icon.
      */
     private var isDownloading = false
+
+    /**
+     * The card each failure is drawn on, so one failed chapter does not replace another's.
+     *
+     * A small ring: past it the oldest card's place is taken by the newest failure, so a broken
+     * source cannot fill the shade.
+     */
+    private val errorCardIds = ConcurrentHashMap<String, Int>()
+    private val nextErrorCard = AtomicInteger(0)
+
+    private fun errorCardIdFor(key: String): Int = errorCardIds.getOrPut(key) {
+        Notifications.ID_DOWNLOAD_CHAPTER_ERROR_FIRST - (nextErrorCard.getAndIncrement() % ERROR_CARD_SLOTS)
+    }
 
     /**
      * Shows a notification from this builder.
@@ -198,7 +213,7 @@ internal class MangaDownloadNotifier(private val context: Context) {
             timeout?.let { setTimeoutAfter(it) }
             contentIntent?.let { setContentIntent(it) }
 
-            show(Notifications.ID_DOWNLOAD_CHAPTER_ERROR)
+            show(errorCardIdFor("warning:$reason"))
         }
 
         // Reset download information
@@ -234,10 +249,16 @@ internal class MangaDownloadNotifier(private val context: Context) {
             }
             setProgress(0, 0, false)
 
-            show(Notifications.ID_DOWNLOAD_CHAPTER_ERROR)
+            // Its own card: the chapter that failed, not whichever one failed before it.
+            show(errorCardIdFor("error:${mangaTitle.orEmpty()}:${chapter.orEmpty()}"))
         }
 
         // Reset download information
         isDownloading = false
+    }
+
+    private companion object {
+        /** How many failure cards are kept before the oldest one's place is taken. */
+        const val ERROR_CARD_SLOTS = 8
     }
 }

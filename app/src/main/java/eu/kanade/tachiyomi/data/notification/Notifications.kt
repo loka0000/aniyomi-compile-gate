@@ -78,6 +78,15 @@ object Notifications {
     const val ID_DOWNLOAD_EPISODE_ERROR_FIRST = -240
 
     /**
+     * The first of the per-chapter error cards of the manga downloader.
+     *
+     * The same fault the anime side had: one id for every failure, so each failed chapter replaced
+     * the card before it and five failures left one card naming the last. Its own band, away from the
+     * episode cards and from the social downloader's.
+     */
+    const val ID_DOWNLOAD_CHAPTER_ERROR_FIRST = -260
+
+    /**
      * Notification channel and ids used by the library updater.
      */
     const val CHANNEL_NEW_CHAPTERS_EPISODES = "new_chapters_episodes_channel"
