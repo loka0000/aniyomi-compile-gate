@@ -61,9 +61,12 @@ fun AnimeSourceIcon(
             )
         }
         pluginIcon != null -> {
+            // A plugin whose icon url is dead left an empty square: the app's own icon stands in
+            // for it once the picture fails.
             AsyncImage(
                 model = pluginIcon,
                 contentDescription = null,
+                error = painterResource(R.mipmap.ic_default_source),
                 modifier = modifier.then(defaultModifier),
             )
         }

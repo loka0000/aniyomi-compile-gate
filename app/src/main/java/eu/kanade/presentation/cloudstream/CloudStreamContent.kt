@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -31,7 +32,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.tachiyomi.cloudstream.CloudStreamPluginInfo
 import eu.kanade.tachiyomi.cloudstream.CloudStreamRepo
@@ -381,6 +384,18 @@ private fun PluginRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // The repository states an icon per plugin, and CloudStream itself draws it: the row was a
+        // name and a version with nothing to tell one plugin from another at a glance.
+        val icon = plugin.iconUrl
+        if (!icon.isNullOrBlank()) {
+            AsyncImage(
+                model = icon,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(MaterialTheme.shapes.small),
+            )
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(text = plugin.name, style = MaterialTheme.typography.bodyLarge)
             if (plugin.version > 0) {
