@@ -172,6 +172,9 @@ class AnimeDownloadHolder(private val view: View, val adapter: AnimeDownloadAdap
     /** The size of the downloaded episode on disk, once it has finished. */
     private fun downloadedSizeText(): String? {
         if (download.status != AnimeDownload.State.DOWNLOADED) return null
+        // Read once per episode, not on every bind: this ran a directory listing and a sum on the
+        // main thread for every finished row, every time the row came back on screen.
+        downloadedSizes[download.episode.id]?.let { return it.ifEmpty { null } }
         val dir = downloadProvider.findEpisodeDir(
             download.episode.name,
             download.episode.scanlator,
@@ -192,7 +195,9 @@ class AnimeDownloadHolder(private val view: View, val adapter: AnimeDownloadAdap
             }
             ?.sumOf { it.length() }
             ?: 0L
-        return if (bytes > 0L) Formatter.formatFileSize(view.context, bytes) else null
+        val text = if (bytes > 0L) Formatter.formatFileSize(view.context, bytes) else ""
+        downloadedSizes[download.episode.id] = text
+        return text.ifEmpty { null }
     }
 
     override fun onItemReleased(position: Int) {
@@ -222,3 +227,10 @@ class AnimeDownloadHolder(private val view: View, val adapter: AnimeDownloadAdap
         )
     }
 }
+
+/**
+ * The size each downloaded episode was measured at, by episode id.
+ *
+ * Shared by every holder, so a row that scrolls off and back is not measured again.
+ */
+private val downloadedSizes = java.util.concurrent.ConcurrentHashMap<Long, String>()
