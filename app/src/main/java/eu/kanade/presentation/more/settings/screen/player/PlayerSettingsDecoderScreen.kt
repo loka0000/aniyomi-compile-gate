@@ -52,9 +52,16 @@ object PlayerSettingsDecoderScreen : SearchableSettings {
             ),
             Preference.PreferenceItem.ListPreference(
                 preference = debanding,
+                // Translated, not the enum's own name: the list read «None / CPU / GPU» in Latin in
+                // an Arabic screen while the three sentences for them already existed.
                 entries = Debanding.entries.associateWith {
-                    it.name
-                    // stringResource(it.)
+                    stringResource(
+                        when (it) {
+                            Debanding.None -> AYMR.strings.pref_debanding_none
+                            Debanding.CPU -> AYMR.strings.pref_debanding_cpu
+                            Debanding.GPU -> AYMR.strings.pref_debanding_gpu
+                        },
+                    )
                 }.toImmutableMap(),
                 title = stringResource(AYMR.strings.pref_debanding_title),
             ),
