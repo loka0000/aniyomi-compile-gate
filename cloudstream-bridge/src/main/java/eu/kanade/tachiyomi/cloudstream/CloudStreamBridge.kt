@@ -16,9 +16,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import logcat.LogPriority
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
+import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
@@ -160,37 +162,51 @@ object CloudStreamBridge {
      * read is published in [readingRepository] so a slow one is visible while it happens.
      */
     suspend fun availablePlugins(): List<CloudStreamPluginInfo> = withContext(Dispatchers.IO) {
-        val repositories = readRepositories()
-        val failures = mutableMapOf<String, PluginProblem>()
-        val found = repositories.flatMap { repo ->
-            _readingRepository.value = repo.url
-            repo.pluginLists.flatMap { list ->
-                // A repository may write its lists, and its plugins' downloads, relative to itself.
-                val listUrl = resolve(repo.url, list)
-                when (val text = fetch(listUrl)) {
-                    is Fetch.Ok -> {
-                        val plugins = CloudStreamPluginInfo.parseList(repo.url, text.text)
-                        // An answer that is not a JSON array is not a plugin list. An empty array is
-                        // a repository with nothing in it, which is not a failure.
-                        if (plugins.isEmpty() && !text.text.trimStart().startsWith("[")) {
-                            failures[repo.url] = PluginProblem(PluginProblem.NOT_A_LIST)
+        try {
+            val repositories = readRepositories()
+            val failures = mutableMapOf<String, PluginProblem>()
+            val found = repositories.flatMap { repo ->
+                _readingRepository.value = repo.url
+                // A list that will not parse is that repository's problem, not the screen's: the
+                // parse had no catch, so one badly written plugin list threw out of the whole read
+                // and the line saying «reading this repository» stayed on screen for ever.
+                runCatching {
+                    repo.pluginLists.flatMap { list ->
+                        // A repository may write its lists, and its plugins' downloads, relative to itself.
+                        val listUrl = resolve(repo.url, list)
+                        when (val text = fetch(listUrl)) {
+                            is Fetch.Ok -> {
+                                val plugins = CloudStreamPluginInfo.parseList(repo.url, text.text)
+                                // An answer that is not a JSON array is not a plugin list. An empty array is
+                                // a repository with nothing in it, which is not a failure.
+                                if (plugins.isEmpty() && !text.text.trimStart().startsWith("[")) {
+                                    failures[repo.url] = PluginProblem(PluginProblem.NOT_A_LIST)
+                                }
+                                plugins
+                            }
+                            is Fetch.Failed -> {
+                                failures[repo.url] = when (text.cause) {
+                                    CloudStreamRepositoryResult.Failed.Cause.Http ->
+                                        PluginProblem(PluginProblem.HTTP, text.detail)
+                                    else -> PluginProblem(PluginProblem.UNREACHABLE, text.detail)
+                                }
+                                emptyList()
+                            }
                         }
-                        plugins
                     }
-                    is Fetch.Failed -> {
-                        failures[repo.url] = when (text.cause) {
-                            CloudStreamRepositoryResult.Failed.Cause.Http ->
-                                PluginProblem(PluginProblem.HTTP, text.detail)
-                            else -> PluginProblem(PluginProblem.UNREACHABLE, text.detail)
-                        }
-                        emptyList()
-                    }
+                }.getOrElse { throwable ->
+                    logcat(LogPriority.WARN, throwable) { "${repo.url}: its plugin list could not be read" }
+                    failures[repo.url] = PluginProblem(PluginProblem.NOT_A_LIST)
+                    emptyList()
                 }
             }
+            _pluginFailures.value = failures
+            found.distinctBy { it.internalName }
+        } finally {
+            // Cleared however the read ended, so nothing is left saying a repository is still being
+            // read when nothing is reading it.
+            _readingRepository.value = null
         }
-        _readingRepository.value = null
-        _pluginFailures.value = failures
-        found.distinctBy { it.internalName }
     }
 
     /** What came of an install, with the reason kept so the row he pressed can say it. */
