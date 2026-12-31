@@ -1771,18 +1771,26 @@ class PlayerActivity : BaseActivity() {
                     // A link the source itself called a playlist is one whatever its address ends
                     // in: that type is the only evidence for an extension-less manifest, and it also
                     // tells the engine which manifest it is.
-                    video.declaredMimeType()?.let { media3Engine.markPlaylist(media3Uri, it) }
-                    val looksLikePlaylist = !media3Uri.endsWith(".m3u8", ignoreCase = true) &&
-                        !media3Uri.endsWith(".mpd", ignoreCase = true) &&
+                    val declaredType = video.declaredMimeType()
+                    declaredType?.let { media3Engine.markPlaylist(media3Uri, it) }
+                    val namedManifest = media3Uri.endsWith(".m3u8", ignoreCase = true) ||
+                        media3Uri.endsWith(".mpd", ignoreCase = true)
+                    val looksLikePlaylist = !namedManifest &&
                         // Already in the buffer means it was a file when it was written: no need to
                         // spend a request asking again.
                         !PlayerBufferCache.hasContent(bufferKey) &&
                         PlaylistSniffer.isPlaylist(media3Uri, media3Headers)
-                    // The type comes with it: the sniffer only ever matches an "#EXTM3U" body, and
-                    // a marked playlist with no type left the engine choosing the plain factory and
-                    // reading the manifest as a progressive file, which is the case this exists for.
-                    if (looksLikePlaylist) {
-                        media3Engine.markPlaylist(media3Uri, "application/vnd.apple.mpegurl")
+                    when {
+                        // The type comes with it: the sniffer only ever matches an "#EXTM3U" body,
+                        // and a marked playlist with no type left the engine choosing the plain
+                        // factory and reading the manifest as a progressive file.
+                        looksLikePlaylist -> media3Engine.markPlaylist(
+                            media3Uri,
+                            "application/vnd.apple.mpegurl",
+                        )
+                        // Nothing says this is a manifest: a file, even if an earlier episode was a
+                        // manifest under the same buffer key.
+                        declaredType == null && !namedManifest -> media3Engine.markFile(media3Uri)
                     }
                     // The episode's own subtitles, handed over with the picture the way its sound
                     // stream is. The list says which extension brought each one.

@@ -39,6 +39,13 @@ interface PlayerEngine {
      */
     fun markPlaylist(uri: String, mimeType: String? = null) = Unit
 
+    /**
+     * Tells the engine that [uri] is a file again, whatever an earlier link under its key was: a
+     * remembered playlist is never kept, so a plain episode that shares a key with a manifest one
+     * was played from the network on every open and the buffer setting did nothing for it.
+     */
+    fun markFile(uri: String) = Unit
+
     fun play()
 
     fun pause()

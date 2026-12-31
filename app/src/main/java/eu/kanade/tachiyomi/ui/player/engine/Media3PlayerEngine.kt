@@ -555,12 +555,22 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
         if (declared != null) {
             manifestTypes[key] = declared
         } else {
-            // A link that declares nothing forgets what the last one under this key declared. The
-            // key drops the query, so one provider's manifest episode and its plain next episode
-            // can share it, and the stored type then sent the plain one to the HLS factory, where
-            // it never opened.
+            // A link that declares nothing forgets what the last one under this key declared, and
+            // is not held to being a playlist either. The key drops the query, so one provider's
+            // manifest episode and its plain next episode can share it: the stored type sent the
+            // plain one to the HLS factory, where it never opened, and the remembered playlist kept
+            // it out of the buffer for good, so the cache setting did nothing for it. A link that
+            // still is a manifest is marked again the next time it is opened.
             manifestTypes.remove(key)
+            playlists.remove(key)
         }
+    }
+
+    /** The same, the other way: this link is a file, whatever its key was before. */
+    override fun markFile(uri: String) {
+        val key = PlayerBufferCache.keyOf(uri)
+        playlists.remove(key)
+        manifestTypes.remove(key)
     }
 
     /** The item for [uri], carrying the type the source gave when it gave one. */
