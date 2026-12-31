@@ -177,6 +177,18 @@ object CatalogSimkl {
     }
 
     /** The shape the CDN files answer: the whole record, overview and trailer included. */
+    /** A date from the CDN files as ISO, whether it came as MM/DD/YYYY or already as ISO. */
+    private fun isoDate(raw: String): String? {
+        val value = raw.trim().takeIf { it.isNotEmpty() } ?: return null
+        val parts = value.take(10).split('/')
+        if (parts.size != 3) return value.take(10).takeIf { it.length == 10 }
+        val month = parts[0].toIntOrNull() ?: return null
+        val day = parts[1].toIntOrNull() ?: return null
+        val year = parts[2].toIntOrNull() ?: return null
+        if (month !in 1..12 || day !in 1..31) return null
+        return String.format(java.util.Locale.ROOT, "%04d-%02d-%02d", year, month, day)
+    }
+
     private fun richItem(item: JSONObject): CatalogItem? {
         val id = item.optJSONObject("ids")?.optLong("simkl_id") ?: 0L
         if (id <= 0L) return null
@@ -184,7 +196,11 @@ object CatalogSimkl {
             .ifBlank { item.optString("title_romaji") }
             .takeIf { it.isNotBlank() }
             ?: return null
-        val release = item.optString("release_date").takeIf { it.isNotBlank() }?.take(10)
+        // The CDN files write MM/DD/YYYY («09/27/2026»), not ISO: read as ISO every Simkl item
+        // sorted below every TMDB and AniList one and was cut by the 24 kept per row, so the Simkl
+        // half of «أنمي» and the Korean part of «كوري» never reached the screen - and a row that did
+        // show printed the raw «09/27/2026». It is handed out as ISO here.
+        val release = isoDate(item.optString("release_date"))
         return CatalogItem(
             sourceId = "simkl",
             remoteId = id,
