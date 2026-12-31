@@ -932,7 +932,10 @@ class AnimeDownloader(
             cache.addEpisode(episodeDirname, animeDir, download.anime)
             partials.clear(download.episode.id.toString())
 
-            DiskUtil.createNoMediaFile(tmpDir, context)
+            // The folder that is really there: this was called on <episode>_tmp after it had been
+            // renamed away, and the helper returns at once when the directory does not exist, so no
+            // downloaded episode folder ever got a .nomedia and the files showed up in the gallery.
+            DiskUtil.createNoMediaFile(episodeDir ?: tmpDir, context)
 
             download.status = AnimeDownload.State.DOWNLOADED
         } catch (error: Throwable) {
