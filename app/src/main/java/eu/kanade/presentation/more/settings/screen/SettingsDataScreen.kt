@@ -196,7 +196,6 @@ object SettingsDataScreen : SearchableSettings {
         val navigator = LocalNavigator.currentOrThrow
 
         val lastAutoBackup by backupPreferences.lastAutoBackupTimestamp().collectAsState()
-        val backupIntervalHours by backupPreferences.backupInterval().collectAsState()
 
         val chooseBackup = rememberLauncherForActivityResult(
             object : ActivityResultContracts.GetContent() {
@@ -261,38 +260,11 @@ object SettingsDataScreen : SearchableSettings {
                     )
                 },
 
-                // One switch for the weekly copy, so he does not have to know the interval list.
-                Preference.PreferenceItem.CustomPreference(
-                    title = stringResource(AYMR.strings.pref_weekly_backup),
-                ) {
-                    BasePreferenceWidget(
-                        subcomponent = {
-                            Text(
-                                text = stringResource(AYMR.strings.pref_weekly_backup),
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                            Text(
-                                text = stringResource(AYMR.strings.pref_weekly_backup_summary),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        },
-                        widget = {
-                            Switch(
-                                checked = backupIntervalHours == WEEKLY_BACKUP_HOURS,
-                                onCheckedChange = { on ->
-                                    val hours = if (on) WEEKLY_BACKUP_HOURS else 0
-                                    if (on && Injekt.get<StorageManager>().getAutomaticBackupsDirectory() == null) {
-                                        context.toast(AYMR.strings.weekly_backup_needs_storage)
-                                        return@Switch
-                                    }
-                                    backupPreferences.backupInterval().set(hours)
-                                    BackupCreateJob.setupTask(context, hours)
-                                },
-                            )
-                        },
-                    )
-                },
+                // One control, one truth. The weekly switch and this list were both bound to the
+                // same interval: the switch read off while a 24 hour interval was set, turning it on
+                // replaced that interval with a week, and turning it off wrote 0 - which stopped the
+                // automatic backups he had. The list already has a weekly entry, so it is the one
+                // control, and the switch is gone.
                 // Automatic backups
                 Preference.PreferenceItem.ListPreference(
                     preference = backupPreferences.backupInterval(),
@@ -542,4 +514,3 @@ object SettingsDataScreen : SearchableSettings {
 }
 
 /** The interval that means "once a week", in hours. */
-private const val WEEKLY_BACKUP_HOURS = 168
