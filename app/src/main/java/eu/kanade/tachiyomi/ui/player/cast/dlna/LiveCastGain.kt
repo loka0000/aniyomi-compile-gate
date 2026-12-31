@@ -414,6 +414,9 @@ object LiveCastGain {
         val sourceHeaders: Map<String, String>? = headers
             ?.toMultimap()
             ?.mapValues { (_, values) -> values.firstOrNull().orEmpty() }
+        // Where the stream really begins: the sync frame at or before the one that was asked for.
+        // Held outside the try because the muxer and the bar both need it.
+        var baseUs = startUs
         try {
             video.setDataSource(context, uri, sourceHeaders)
             audio.setDataSource(context, uri, sourceHeaders)
@@ -434,7 +437,12 @@ object LiveCastGain {
             video.selectTrack(videoTrack)
             video.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             audio.selectTrack(audioTrack)
-            audio.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            // The sound starts where the picture does, not where it was asked to: the picture can
+            // only begin at a sync frame, which is earlier, so seeking the sound to the asked second
+            // left up to a keyframe interval of silent picture after every cast, every seek and every
+            // level press - and his sources often have five to ten second keyframe intervals.
+            baseUs = video.sampleTime.takeIf { it >= 0L } ?: startUs
+            audio.seekTo(baseUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
 
             sound = Sound(audioFormat, level) { live.stopped }
             encoderFormat = sound.start(audio)
@@ -447,9 +455,8 @@ object LiveCastGain {
         val gain = sound ?: error("the sound stage did not start")
         val soundFormat = encoderFormat ?: error("the encoder named no format")
         val videoFormat = pictureFormat ?: error("no picture format")
-        val baseUs = video.sampleTime.takeIf { it >= 0L } ?: startUs
         // The second the stream really begins at: the sync frame at or before the one that was asked
-        // for, which is where the extractor seeked to. Every reader adds this to a position in the
+        // for, which is where both extractors seeked to. Every reader adds this to a position in the
         // stream's own timeline, so it is the figure that has to be carried - the requested second
         // made the bar, the saved progress and the end test run up to a keyframe interval ahead, and
         // every level press rewind the picture by the same amount.
