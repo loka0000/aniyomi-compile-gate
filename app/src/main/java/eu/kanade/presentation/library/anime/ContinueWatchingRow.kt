@@ -116,10 +116,8 @@ fun ContinueWatchingRow(
     modifier: Modifier = Modifier,
 ) {
     val preferences = remember { Injekt.get<PlayerPreferences>() }
-    // His own "mark as watched" point. Collected, and handed to the loader below, so the card and
-    // the series bar both decide "finished" from the same number. A row carries many series, so the
-    // per-series mark is asked inside the loader, once per series.
-    val progressThreshold by preferences.progressPreference().collectAsState()
+    // His own "mark as watched" point. A row carries many series, so the mark is asked per series
+    // inside the loader below, which is where each series is known.
     val expandedPreference = remember { preferences.continueWatchingExpanded() }
     var expanded by remember { mutableStateOf(expandedPreference.get()) }
     // The series he took out of the row, each with the history time it had when he took it out:
@@ -171,7 +169,7 @@ fun ContinueWatchingRow(
             // strip - it takes the library down with it. The reads behind it already answer empty
             // when they fail, but the history flow's first() is a database call like any other, and
             // a strip that cannot be read is not a reason to lose the screen.
-            runCatching { loadContinueWatching(progressThreshold) }
+            runCatching { loadContinueWatching() }
                 .onSuccess {
                     items = it
                     loadFailed = false
@@ -478,7 +476,7 @@ private fun ContinueWatchingCard(
  * after the one he finished - leaves the row and does not come back, and nothing about the history
  * is changed to make that happen.
  */
-private suspend fun loadContinueWatching(progressThreshold: Float): List<ContinueWatchingItem> =
+private suspend fun loadContinueWatching(): List<ContinueWatchingItem> =
     // Off the main thread: this runs on every ON_RESUME of the library, for up to sixty series, and
     // one of the numbers on a card is read from the disk - AnimeDownloadManager.getDownloadCount
     // lists the directory for a local series or the «Aniyomi videos» folder. The Room reads hop on

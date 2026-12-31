@@ -161,14 +161,19 @@ fun SeekbarWithTimers(
                         if (abs(at - watchedFraction) > MARK_GRAB) return@awaitEachGesture
                         val heldStill = try {
                             withTimeout(viewConfiguration.longPressTimeoutMillis) {
+                                // How far the finger has come from where it landed, not how far it
+                                // moved in the last frame: one frame of a normal drag is a few dp,
+                                // so a per-event test never saw a drag at all and took over a scrub
+                                // that had started on the mark half a second in.
                                 var moved = false
                                 while (!moved) {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
                                     if (event.changes.any { it.changedToUpIgnoreConsumed() }) {
                                         return@withTimeout false
                                     }
-                                    moved = event.changes.any {
-                                        it.positionChange().getDistance() > viewConfiguration.touchSlop
+                                    moved = event.changes.any { change ->
+                                        (change.position - down.position).getDistance() >
+                                            viewConfiguration.touchSlop
                                     }
                                 }
                                 false
@@ -192,7 +197,10 @@ fun SeekbarWithTimers(
                             draggedMark = snapMark(raw)
                             change.consume()
                         }
-                        draggedMark?.let { onWatchedMarkChange(it) }
+                        // Only a mark that actually moved is written: a press and release on the
+                        // mark would otherwise store the app-wide value as this series' own, and the
+                        // series would stop following the app-wide one without him asking.
+                        draggedMark?.let { if (it != watchedFraction) onWatchedMarkChange(it) }
                         draggedMark = null
                     }
                 },

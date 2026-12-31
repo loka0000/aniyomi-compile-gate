@@ -79,6 +79,10 @@ class PlayerPreferences(
     fun seriesProgress(animeId: Long): Float? =
         preferenceStore.getFloat("pref_series_progress_$animeId", -1f).get().takeIf { it in 0.01f..0.99f }
 
+    /** The same value as a flow, so a screen that is alive when he sets it follows the change. */
+    fun seriesProgressChanges(animeId: Long): kotlinx.coroutines.flow.Flow<Float> =
+        preferenceStore.getFloat("pref_series_progress_$animeId", -1f).changes()
+
     fun setSeriesProgress(animeId: Long, fraction: Float?) =
         preferenceStore.getFloat("pref_series_progress_$animeId", -1f).set(fraction ?: -1f)
     fun defaultPlayerOrientationType() = preferenceStore.getEnum(

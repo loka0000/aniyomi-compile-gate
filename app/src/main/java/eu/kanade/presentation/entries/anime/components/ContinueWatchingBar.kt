@@ -63,10 +63,15 @@ fun ContinueWatchingBar(
 ) {
     val history = remember { Injekt.get<GetAnimeHistory>() }
     // The progress he chose in the player for "mark as watched", collected so the bar follows it.
-    // The same question the player asks: this series' own mark first, the app-wide one after. Read
-    // where it is used, not remembered once: the player is another activity, so coming back from it
-    // with a new mark left this screen deciding «finished» on the old number.
+    // The same question the player asks: this series' own mark first, the app-wide one after. Both
+    // are followed as they change, because the player is another activity and this screen stays
+    // alive while he sets a mark there: read once, the bar kept deciding «finished» on the old
+    // number and disagreed with the library card, which reloads.
     val playerPreferences = remember { Injekt.get<PlayerPreferences>() }
+    val appWideMark by playerPreferences.progressPreference().collectAsState()
+    val seriesMark by remember(animeId) { playerPreferences.seriesProgressChanges(animeId) }
+        .collectAsState(initial = -1f)
+    val progressThreshold = seriesMark.takeIf { it in 0.01f..0.99f } ?: appWideMark
     var resumeEpisode by remember(animeId) { mutableStateOf<Episode?>(null) }
 
     // The row list is rebuilt whenever a download's progress changes, so keying the effect on the
@@ -78,8 +83,7 @@ fun ContinueWatchingBar(
         }
     }
     // The threshold decides which episode counts as finished, and the effect reads it too.
-    LaunchedEffect(animeId, episodeKey) {
-        val progressThreshold = playerPreferences.watchedFraction(animeId)
+    LaunchedEffect(animeId, episodeKey, progressThreshold) {
         val ordered = episodes.map { it.episode }.sortedBy { it.episodeNumber }
         val last = history.await(animeId)
             .maxByOrNull { it.seenAt?.time ?: 0L }
