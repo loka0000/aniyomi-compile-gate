@@ -40,6 +40,19 @@ object CatalogFeeds {
 
     private const val TIMEOUT_SECONDS = 20L
 
+    /** Today, written the way AniList writes a date: yyyymmdd. */
+    private fun anilistToday(): Int {
+        val now = LocalDate.now()
+        return now.year * 10000 + now.monthValue * 100 + now.dayOfMonth
+    }
+
+    /** The rows that are about what has not come out yet. */
+    private val SOON_SECTIONS = setOf(
+        CatalogSection.SOON_FILMS,
+        CatalogSection.SOON_SERIES,
+        CatalogSection.SOON_ANIME,
+    )
+
     /** How many entries one row shows. */
     private const val MAX_ROW = 24
 
@@ -104,6 +117,7 @@ object CatalogFeeds {
                         "/discover/movie",
                         "with_original_language=ar&sort_by=primary_release_date.desc",
                         CatalogKind.FILM,
+                        pages = 2,
                     )
                 } +
                     quiet(reads, "TMDB") {
@@ -113,6 +127,7 @@ object CatalogFeeds {
                             "/discover/tv",
                             "with_original_language=ar&sort_by=first_air_date.desc",
                             CatalogKind.SERIES,
+                            pages = 2,
                         )
                     }
 
@@ -135,6 +150,7 @@ object CatalogFeeds {
                             "/discover/movie",
                             "with_original_language=ko&sort_by=primary_release_date.desc",
                             CatalogKind.FILM,
+                            pages = 2,
                         )
                     } +
                     quiet(reads, "Simkl") { CatalogSimkl.genre("tv", "korean-drama") }
@@ -156,6 +172,7 @@ object CatalogFeeds {
                             "/discover/tv",
                             "with_original_language=th&sort_by=first_air_date.desc",
                             CatalogKind.SERIES,
+                            pages = 2,
                         )
                     } +
                     quiet(reads, "TMDB") {
@@ -165,6 +182,7 @@ object CatalogFeeds {
                             "/discover/movie",
                             "with_original_language=zh&sort_by=primary_release_date.desc",
                             CatalogKind.FILM,
+                            pages = 2,
                         )
                     }
 
@@ -185,6 +203,7 @@ object CatalogFeeds {
                             "/discover/tv",
                             "with_original_language=hi&sort_by=first_air_date.desc",
                             CatalogKind.SERIES,
+                            pages = 2,
                         )
                     }
 
@@ -260,17 +279,36 @@ object CatalogFeeds {
 
             CatalogSection.SOON_ANIME -> interleave(
                 listOf(
-                    quiet(reads, "AniList") { anilist(ANILIST_UPCOMING, upcoming = true) },
+                    quiet(reads, "AniList") {
+                        anilist(ANILIST_UPCOMING, upcoming = true, today = anilistToday())
+                    },
                     quiet(reads, "Simkl") { CatalogSimkl.premieresSoon("anime") },
                 ),
             )
         }
 
-        val distinct = items
+        // A «قريبًا» row holds only what is still ahead: a date that has passed is not soon, however
+        // the tracker sorted it, and the film window TMDB answers includes what is already out.
+        val today = LocalDate.now().toString()
+        val dated = if (section in SOON_SECTIONS) {
+            items.filter { it.airDate == null || it.airDate >= today }
+        } else {
+            items
+        }
+        val distinct = dated
             .distinctBy { it.key }
             // TMDB and Simkl both carry the same title; the row shows it once, from whichever
             // source answered first, which is the one that owns the row's kind.
             .distinctBy { it.title.trim().lowercase() }
+            // By the date the row is about, not by the order a source happened to answer in: the
+            // newest twenty-four are the newest, not the most popular of one page.
+            .sortedWith(
+                if (section in SOON_SECTIONS) {
+                    compareBy { it.airDate ?: "9999-99-99" }
+                } else {
+                    compareByDescending { it.airDate ?: "" }
+                },
+            )
             .take(MAX_ROW)
         // A row is only broken when nothing at all came back: one source failing is not the row.
         val reason = reads.failure.takeIf { distinct.isEmpty() }
@@ -319,6 +357,7 @@ object CatalogFeeds {
         query: String,
         kind: CatalogKind,
         upcoming: Boolean = false,
+        pages: Int = 1,
     ): List<CatalogItem> {
         if (key.isBlank()) {
             reads.note(CatalogFailure.MissingTmdbKey)
@@ -332,10 +371,17 @@ object CatalogFeeds {
                 append("api_key=").append(URLEncoder.encode(key, "UTF-8")).append("&")
             }
             append("language=").append(appLanguage())
-            append("&page=1")
             if (query.isNotEmpty()) append("&").append(query)
         }
-        val json = getJson(url, "TMDB", key) ?: return emptyList()
+        // One page holds twenty entries and a busy week has more: the row read one page, so its
+        // twenty-fourth release was the last one he could ever see.
+        return (1..pages.coerceAtLeast(1)).flatMap { page ->
+            val json = getJson(url + "&page=" + page, "TMDB", key) ?: return@flatMap emptyList()
+            readTmdbPage(json, kind, upcoming)
+        }
+    }
+
+    private fun readTmdbPage(json: JSONObject, kind: CatalogKind, upcoming: Boolean): List<CatalogItem> {
         val results = json.optJSONArray("results") ?: return emptyList()
         return (0 until results.length()).mapNotNull { index ->
             val item = results.optJSONObject(index) ?: return@mapNotNull null
@@ -368,10 +414,24 @@ object CatalogFeeds {
 
     // ---- AniList ----
 
-    private suspend fun anilist(query: String, upcoming: Boolean): List<CatalogItem> {
+    private suspend fun anilist(
+        query: String,
+        upcoming: Boolean,
+        pages: Int = 1,
+        /** Today as AniList writes a date (yyyymmdd), for the query that asks what is still ahead. */
+        today: Int? = null,
+    ): List<CatalogItem> = (1..pages.coerceAtLeast(1)).flatMap { page ->
+        anilistPage(query, upcoming, page, today)
+    }
+
+    private suspend fun anilistPage(query: String, upcoming: Boolean, page: Int, today: Int?): List<CatalogItem> {
+        val variables = JSONObject().put("page", page).put("perPage", 24)
+        // A query that declares the variable is given it, and one that does not is not: GraphQL
+        // refuses a variable the query never uses.
+        today?.let { variables.put("today", it) }
         val body = JSONObject()
             .put("query", query)
-            .put("variables", JSONObject().put("page", 1).put("perPage", 24))
+            .put("variables", variables)
             .toString()
         val request = Request.Builder()
             .url(ANILIST)
@@ -478,9 +538,9 @@ object CatalogFeeds {
     """.trimIndent()
 
     private val ANILIST_UPCOMING = """
-        query (${'$'}page: Int, ${'$'}perPage: Int) {
+        query (${'$'}page: Int, ${'$'}perPage: Int, ${'$'}today: FuzzyDateInt) {
           Page(page: ${'$'}page, perPage: ${'$'}perPage) {
-            media(type: ANIME, status: NOT_YET_RELEASED, sort: POPULARITY_DESC, isAdult: false) {
+            media(type: ANIME, status: NOT_YET_RELEASED, sort: START_DATE, isAdult: false, startDate_greater: ${'$'}today) {
               id
               title { romaji english }
               coverImage { large }
