@@ -1119,6 +1119,7 @@
     <string name="cloudstream_repository_link">رابط المستودع</string>
     <string name="cloudstream_add_repository">أضف مستودع</string>
     <string name="cloudstream_add">إضافة</string>
+    <string name="cloudstream_repository_plugins">%1$s إضافة</string>
     <string name="cloudstream_remove">إزالة</string>
     <string name="cloudstream_install">تثبيت</string>
     <string name="cloudstream_no_video_reason">«%1$s» ما رجّعش فيديو: %2$s</string>

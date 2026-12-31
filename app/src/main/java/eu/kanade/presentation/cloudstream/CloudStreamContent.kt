@@ -1,5 +1,6 @@
 package eu.kanade.presentation.cloudstream
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,8 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -58,6 +63,15 @@ fun CloudStreamContent(
     onMessageShown: () -> Unit,
 ) {
     val context = LocalContext.current
+    var expanded by remember { mutableStateOf(setOf<String>()) }
+    var seenRepositories by remember { mutableStateOf(state.repositories.map { it.url }.toSet()) }
+    LaunchedEffect(state.repositories) {
+        val urls = state.repositories.map { it.url }.toSet()
+        // A link he has just added opens itself, so the plugins it brought are where he is looking;
+        // the ones already there stay open or closed as he left them.
+        expanded = expanded + (urls - seenRepositories)
+        seenRepositories = urls
+    }
 
     val messageText = state.message?.let { message ->
         if (message.detail != null) {
@@ -145,45 +159,74 @@ fun CloudStreamContent(
                 }
             }
 
+            // Each link is its own row, and its plugins sit under it: with three repositories added,
+            // one flat list of everything said nothing about which plugin came from which.
             items(state.repositories, key = { it.url }) { repository ->
-                RepositoryRow(repository = repository, onRemove = { onRemoveRepository(repository.url) })
-            }
-
-            if (state.repositories.isNotEmpty()) {
-                item(key = "plugins-label") {
-                    Text(
-                        text = stringResource(AYMR.strings.cloudstream_reading_plugins),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 20.dp, bottom = 4.dp),
-                    )
-                }
-            }
-
-            items(state.plugins, key = { it.internalName }) { plugin ->
-                PluginRow(
-                    plugin = plugin,
-                    installed = state.installed.firstOrNull { it.internalName == plugin.internalName },
-                    providerCount = state.providerCounts[plugin.internalName],
-                    loadProblem = state.loadProblems[plugin.internalName],
-                    onInstall = { onInstall(plugin) },
-                    onRemove = { onRemovePlugin(plugin.internalName) },
+                val plugins = state.plugins.filter { it.repoUrl == repository.url }
+                val isOpen = repository.url in expanded
+                RepositoryRow(
+                    repository = repository,
+                    pluginCount = plugins.size,
+                    expanded = isOpen,
+                    onToggle = {
+                        expanded = if (isOpen) {
+                            expanded - repository.url
+                        } else {
+                            expanded + repository.url
+                        }
+                    },
+                    onRemove = { onRemoveRepository(repository.url) },
                 )
+                if (isOpen) {
+                    plugins.forEach { plugin ->
+                        PluginRow(
+                            plugin = plugin,
+                            installed = state.installed.firstOrNull {
+                                it.internalName == plugin.internalName
+                            },
+                            providerCount = state.providerCounts[plugin.internalName],
+                            loadProblem = state.loadProblems[plugin.internalName],
+                            onInstall = { onInstall(plugin) },
+                            onRemove = { onRemovePlugin(plugin.internalName) },
+                            modifier = Modifier.padding(start = 16.dp),
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun RepositoryRow(repository: CloudStreamRepo, onRemove: () -> Unit) {
+private fun RepositoryRow(
+    repository: CloudStreamRepo,
+    pluginCount: Int,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onRemove: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onToggle)
             .padding(top = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(
+            imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+            contentDescription = null,
+            modifier = Modifier.padding(end = 8.dp),
+        )
         Column(modifier = Modifier.weight(1f)) {
             Text(text = repository.name, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = stringResource(
+                    AYMR.strings.cloudstream_repository_plugins,
+                    pluginCount.toString(),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Text(
                 text = repository.url,
                 style = MaterialTheme.typography.bodySmall,
@@ -205,9 +248,10 @@ private fun PluginRow(
     loadProblem: String?,
     onInstall: () -> Unit,
     onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
