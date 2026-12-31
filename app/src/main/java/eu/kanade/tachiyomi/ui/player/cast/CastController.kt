@@ -1516,6 +1516,16 @@ object CastController : SessionManagerListener<CastSession> {
             }
             return
         }
+        // A cast this process no longer has an item for: the session outlived the process that
+        // started it, so the card in the shade stayed on its placeholder and the bar had nothing to
+        // show while the television went on playing. Rebuilt from what the receiver itself reports.
+        if (item == null) {
+            itemFromSession(session)?.let { rebuilt ->
+                item = rebuilt
+                publishStatus()
+                return
+            }
+        }
         val playerBridge = bridge
         val fromPlayer = playerBridge?.currentItem()
         if (fromPlayer == null) {
@@ -1526,6 +1536,38 @@ object CastController : SessionManagerListener<CastSession> {
             // A cast started from the player has no other screen to report on, so it is said here.
             lastRefusal?.let { showRefusal(it) }
         }
+    }
+
+    /**
+     * The cast a session is already running, put back into an item.
+     *
+     * Everything here comes from the receiver: the title and subtitle this app wrote into the load's
+     * metadata, the poster, the stream it is playing and how far in it is. What the receiver cannot
+     * say is which anime and episode these were, so those stay unknown - nothing is marked watched
+     * and nothing offers a next episode - rather than invented. The queue went with the process.
+     */
+    private fun itemFromSession(session: CastSession): CastItem? {
+        val client = session.remoteMediaClient ?: return null
+        val info = client.mediaInfo ?: return null
+        val url = info.contentId?.takeIf { it.isNotBlank() } ?: return null
+        val metadata = info.metadata
+        val title = metadata?.getString(MediaMetadata.KEY_TITLE).orEmpty()
+        val subtitle = metadata?.getString(MediaMetadata.KEY_SUBTITLE).orEmpty()
+        if (title.isBlank() && subtitle.isBlank()) return null
+        return CastItem(
+            animeId = 0L,
+            animeTitle = title.ifBlank { subtitle },
+            posterUrl = metadata?.images?.firstOrNull()?.url?.toString(),
+            seasonNumber = null,
+            episodeId = 0L,
+            // The subtitle the load carried, kept whole: composing one again from numbers that are
+            // not known here would say something else.
+            episodeName = subtitle,
+            episodeNumber = -1.0,
+            video = Video(videoUrl = url),
+            positionMs = client.approximateStreamPosition,
+            durationMs = info.streamDuration,
+        )
     }
 
     /**
