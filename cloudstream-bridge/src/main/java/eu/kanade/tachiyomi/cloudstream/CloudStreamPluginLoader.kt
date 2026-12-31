@@ -58,13 +58,15 @@ object CloudStreamPluginLoader {
         // read back by the file they came from, which drops any provider added without CloudStream's
         // own registration; taking the difference catches every provider, and the ones that did not
         // stamp themselves are stamped here so a reload can still take them out again.
-        val before = APIHolder.allProviders.withLock { allProviders.toSet() }
+        val before = APIHolder.allProviders.withLock { APIHolder.allProviders.toSet() }
         val thrown = runCatching { plugin.load(context) }.exceptionOrNull()
-        val added = APIHolder.allProviders.withLock { allProviders.filter { it !in before } }
+        val added = APIHolder.allProviders.withLock {
+            APIHolder.allProviders.filter { it !in before }
+        }
         added.forEach { provider -> if (provider.sourcePlugin == null) provider.sourcePlugin = file.absolutePath }
 
         val providers = APIHolder.allProviders.withLock {
-            allProviders.filter { it.sourcePlugin == file.absolutePath }
+            APIHolder.allProviders.filter { it.sourcePlugin == file.absolutePath }
         }
 
         return Loaded(
