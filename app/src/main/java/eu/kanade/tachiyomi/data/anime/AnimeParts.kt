@@ -947,6 +947,10 @@ object AnimeParts {
         if (current.isNotEmpty()) runs += current
         // One run is one part, and the entry already says what it is: nothing to change.
         if (runs.size < 2) return null
+        // A part of one episode is not a part: a delayed episode, or one catalogue date that is
+        // wrong, cut the season in two and the guide stored both halves. A real second cour is
+        // never a single episode long.
+        if (runs.any { it.size < MIN_COUR_EPISODES }) return null
         if (total != null && runs.sumOf { it.size } < total) return null
         val today = java.time.LocalDate.now().toString()
         return runs.mapIndexed { half, run ->
