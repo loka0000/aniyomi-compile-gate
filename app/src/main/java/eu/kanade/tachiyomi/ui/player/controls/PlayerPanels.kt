@@ -17,6 +17,7 @@
 
 package eu.kanade.tachiyomi.ui.player.controls
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -32,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -54,14 +56,19 @@ fun PlayerPanels(
     onSubtitleScaleChange: (Float) -> Unit = {},
 ) {
     // The panel docks at the end of the row, so it has to slide in from that same side: a fixed
-    // positive offset brought it in from the right in Arabic too, where it lands on the left.
-    val fromTheRight = LocalLayoutDirection.current == LayoutDirection.Ltr
+    // positive offset brought it in from the right in Arabic too, where it lands on the left. The
+    // subtitle settings are the one panel that sits at the start in portrait, so the side follows
+    // both the layout direction and which panel is coming.
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
     AnimatedContent(
         targetState = panelShown,
         label = "panels",
         contentAlignment = Alignment.CenterEnd,
         contentKey = { it.name },
         transitionSpec = {
+            val atStart = portrait && targetState == Panels.SubtitleSettings
+            val fromTheRight = if (atStart) rtl else !rtl
             val way = if (fromTheRight) 1 else -1
             fadeIn() + slideInHorizontally { way * it / 3 } togetherWith
                 fadeOut() + slideOutHorizontally { way * it / 2 }
