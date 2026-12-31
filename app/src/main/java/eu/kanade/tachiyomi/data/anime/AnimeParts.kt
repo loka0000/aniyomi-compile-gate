@@ -1993,7 +1993,12 @@ object AnimeParts {
                             // it is over, and TMDB said so with those dates. It used to fall to
                             // unknown, so a completed twelve-episode season read «started <date>»
                             // and was never struck through.
-                            dates.size >= (episodes ?: 0) && dates.isNotEmpty() -> State.FINISHED
+                            // Every episode the season numbers is dated: counting dated entries
+                            // let a special filed in the season, or a double-numbered episode,
+                            // strike through a season whose last numbered episode has not aired.
+                            episodes != null && (1..episodes).all { number ->
+                                dates.any { it.number == number }
+                            } -> State.FINISHED
                             else -> State.UNKNOWN
                         },
                         startDate = air,
