@@ -31,6 +31,7 @@ import eu.kanade.domain.ui.model.setAppCompatDelegateThemeMode
 import eu.kanade.tachiyomi.crash.CrashActivity
 import eu.kanade.tachiyomi.crash.GlobalExceptionHandler
 import eu.kanade.tachiyomi.data.cloudflare.CloudflareBypass
+import eu.kanade.tachiyomi.data.library.LibraryUpdateScheduler
 import eu.kanade.tachiyomi.data.coil.AnimeCoverKeyer
 import eu.kanade.tachiyomi.data.coil.AnimeImageFetcher
 import eu.kanade.tachiyomi.data.coil.AnimeKeyer
@@ -122,6 +123,10 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
         // The automatic Cloudflare bypass. It reads its own feature switch and stays idle when it is off.
         CloudflareBypass.init(this)
+
+        // An update that is already due runs now, and the alarm that carries it through Doze is
+        // armed again: the periodic work alone is what a manufacturer's battery manager suspends.
+        LibraryUpdateScheduler.onStart(this)
 
         setupNotificationChannels()
 
