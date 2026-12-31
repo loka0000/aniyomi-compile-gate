@@ -165,6 +165,8 @@ object CloudflareBypass {
         AutoInterceptors.beforeCloudflare = AutoCloudflareInterceptor()
         // A site he solved by hand in the manual window is kept exactly like one solved here.
         AutoInterceptors.afterManualBypass = { url, userAgent -> saveManualClearance(url, userAgent) }
+        // The window earns its clearance with the same browser every request after it presents.
+        AutoInterceptors.browserUserAgent = { browserAgent() }
         // Before anything can make a request: put back the clearances the last run earned.
         restoreClearance()
         // A fingerprint switch that changes takes effect on the next attempt, not on the next run.

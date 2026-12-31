@@ -19,4 +19,13 @@ object AutoInterceptors {
      */
     @Volatile
     var afterManualBypass: ((HttpUrl, String?) -> Unit)? = null
+
+    /**
+     * The browser the automatic bypass presents to a site it looks after, so the manual window earns
+     * its clearance with the same one. The window used to present the WebView's own agent while every
+     * request after it presented another, and a clearance is tied to the browser that earned it: a
+     * site he solved by hand challenged again on the next request. Empty until the app sets it.
+     */
+    @Volatile
+    var browserUserAgent: (() -> String?)? = null
 }

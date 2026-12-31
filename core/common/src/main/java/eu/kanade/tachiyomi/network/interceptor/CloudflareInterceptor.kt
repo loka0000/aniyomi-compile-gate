@@ -83,7 +83,12 @@ class CloudflareInterceptor(
 
     /** The request as the browser would send it, which is the browser the window presents. */
     private fun Request.withBrowserUserAgent(): Request {
-        val agent = runCatching { WebSettings.getDefaultUserAgent(context) }.getOrNull() ?: return this
+        // The bypass's own browser first, the WebView's only when the app has not set one: the
+        // clearance this window earns is presented by every request after it, and a clearance
+        // belongs to the browser that earned it.
+        val agent = runCatching { AutoInterceptors.browserUserAgent?.invoke() }.getOrNull()
+            ?: runCatching { WebSettings.getDefaultUserAgent(context) }.getOrNull()
+            ?: return this
         if (header("User-Agent") == agent) return this
         return newBuilder().header("User-Agent", agent).build()
     }
