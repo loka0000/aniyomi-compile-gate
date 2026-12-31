@@ -70,6 +70,10 @@ object SettingsFeaturesScreen : SearchableSettings {
             else -> stringResource(AYMR.strings.pref_features_tmdb_key_checking)
         }
 
+        // The title the key's own row carries on متقدم, resolved here so the tap can open that
+        // screen already scrolled to it: the highlight matches the row by its title.
+        val tmdbKeyTitle = stringResource(AYMR.strings.pref_tmdb_api_key)
+
         return listOf(
             Preference.PreferenceGroup(
                 title = stringResource(AYMR.strings.pref_features_player_group),
@@ -301,7 +305,14 @@ object SettingsFeaturesScreen : SearchableSettings {
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(AYMR.strings.pref_features_tmdb_key_title),
                         subtitle = keyLabel,
-                        onClick = { navigator.push(SettingsAdvancedScreen) },
+                        onClick = {
+                            // The row says the key is set or cleared on that screen, and opening it
+                            // at the top left him scrolling past three groups to reach the field.
+                            // The key row is the one that opens highlighted, the way a search result
+                            // opens on its own row.
+                            SearchableSettings.highlightKey = tmdbKeyTitle
+                            navigator.push(SettingsAdvancedScreen)
+                        },
                     ),
                 ),
             ),
