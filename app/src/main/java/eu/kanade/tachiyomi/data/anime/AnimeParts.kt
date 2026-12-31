@@ -695,7 +695,10 @@ object AnimeParts {
                 results.mapIndexed { index, result ->
                     // Collected here, after the chunk is done: the async blocks run together and a
                     // shared list written from them would need its own lock.
-                    if (result.isFailure) failures.add("${chunk[index]}")
+                    // A read that came back empty is a failed read, not a neighbour that is not
+                    // there: a 200 with no attributes, or a chain entry the service dropped, looked
+                    // like a short series and was cached as one.
+                    if (result.isFailure || result.getOrNull() == null) failures.add("${chunk[index]}")
                     result.getOrNull()
                 }.filterNotNull()
             }
