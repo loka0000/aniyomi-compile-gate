@@ -308,6 +308,11 @@ fun DelayCard(
                     while (isDirectionPositive != null && timerStart != null) {
                         val elapsed = System.currentTimeMillis() - timerStart!!
                         finalDelay = startingDelay + (if (isDirectionPositive!!) elapsed else -elapsed).toInt()
+                        // The offset moves while the button is held, not when it is let go: the
+                        // number, the engine and the mpv property stayed where they were, so he
+                        // was lining the subtitle up against a picture that never moved and the
+                        // whole offset landed at once on release.
+                        onDelayChange(if (engineDelay) finalDelay.coerceAtLeast(0) else finalDelay)
                         // Arbitrary delay of 20ms
                         delay(20)
                     }
