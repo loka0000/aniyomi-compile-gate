@@ -64,6 +64,7 @@ import eu.kanade.tachiyomi.data.download.anime.VideoSizeResolver
 import eu.kanade.tachiyomi.data.tmdb.TmdbClient
 import eu.kanade.tachiyomi.ui.player.Dialogs
 import eu.kanade.tachiyomi.ui.player.Panels
+import eu.kanade.tachiyomi.ui.player.PlayerAction
 import eu.kanade.tachiyomi.ui.player.PlayerActivity
 import eu.kanade.tachiyomi.ui.player.PlayerChangeScope
 import eu.kanade.tachiyomi.ui.player.PlayerOrientation
