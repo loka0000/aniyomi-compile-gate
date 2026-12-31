@@ -278,21 +278,47 @@ object HomeScreen : Screen() {
             badge = {
                 when {
                     UpdatesTab::class.isInstance(tab) -> {
-                        val count by produceState(initialValue = 0) {
+                        // The two counts are kept apart, not added up: the badge reads itself out
+                        // to a screen reader, and one number for both told him «فصول جديدة» over
+                        // unseen episodes - the word for chapters, on an anime count.
+                        val counts by produceState(initialValue = 0 to 0) {
                             val pref = Injekt.get<LibraryPreferences>()
                             combine(
                                 pref.newAnimeUpdatesCount().changes(),
                                 pref.newMangaUpdatesCount().changes(),
-                            ) { countAnime, countManga -> countAnime + countManga }
-                                .collectLatest { value = if (pref.newShowUpdatesCount().get()) it else 0 }
+                            ) { countAnime, countManga -> countAnime to countManga }
+                                .collectLatest { value = if (pref.newShowUpdatesCount().get()) it else 0 to 0 }
                         }
+                        val count = counts.first + counts.second
                         if (count > 0) {
                             Badge {
-                                val desc = pluralStringResource(
-                                    MR.plurals.notification_chapters_generic,
-                                    count = count,
-                                    count,
-                                )
+                                val episodes = counts.first
+                                val chapters = counts.second
+                                val desc = when {
+                                    episodes > 0 && chapters > 0 -> {
+                                        val first = pluralStringResource(
+                                            MR.plurals.notification_episodes_generic,
+                                            count = episodes,
+                                            episodes,
+                                        )
+                                        val second = pluralStringResource(
+                                            MR.plurals.notification_chapters_generic,
+                                            count = chapters,
+                                            chapters,
+                                        )
+                                        "$first · $second"
+                                    }
+                                    episodes > 0 -> pluralStringResource(
+                                        MR.plurals.notification_episodes_generic,
+                                        count = episodes,
+                                        episodes,
+                                    )
+                                    else -> pluralStringResource(
+                                        MR.plurals.notification_chapters_generic,
+                                        count = chapters,
+                                        chapters,
+                                    )
+                                }
                                 Text(
                                     text = count.toString(),
                                     modifier = Modifier.semantics { contentDescription = desc },

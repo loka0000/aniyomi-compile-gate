@@ -16,6 +16,14 @@
         <item quantity="many">الفصول %1$s و%2$d فصول أخرى</item>
         <item quantity="other">الفصول %1$s و%2$d فصول أخرى</item>
     </plurals>
+    <plurals name="notification_episodes_generic">
+        <item quantity="zero">لا توجد حلقات جديدة</item>
+        <item quantity="one">حلقة جديدة</item>
+        <item quantity="two">حلقتان جديدتان</item>
+        <item quantity="few">%1$d حلقات جديدة</item>
+        <item quantity="many">%1$d حلقة جديدة</item>
+        <item quantity="other">%1$d حلقة جديدة</item>
+    </plurals>
     <plurals name="notification_chapters_generic">
         <item quantity="zero">لا توجد فصول جديدة</item>
         <item quantity="one">فصل جديد</item>
