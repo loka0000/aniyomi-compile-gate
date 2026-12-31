@@ -589,13 +589,23 @@ class AnimeDownloadManager(
                 downloader.removeFromQueue(anime)
             }
             try {
-                provider.findAnimeDir(anime.title, source)?.delete()
-                cache.removeAnime(anime)
-                // Delete source directory if empty
-                val sourceDir = provider.findSourceDir(source)
-                if (sourceDir?.listFiles()?.isEmpty() == true) {
-                    sourceDir.delete()
-                    cache.removeSource(source)
+                val animeDir = provider.findAnimeDir(anime.title, source)
+                // The cache goes only for what really went, the way the episodes' own delete counts
+                // what it removed: a folder that would not delete left every file on the phone while
+                // the badge dropped to zero and the list said there was nothing there.
+                val folderGone = animeDir == null || !animeDir.exists() || animeDir.delete()
+                if (folderGone) {
+                    cache.removeAnime(anime)
+                    // Delete source directory if empty
+                    val sourceDir = provider.findSourceDir(source)
+                    if (sourceDir?.listFiles()?.isEmpty() == true) {
+                        sourceDir.delete()
+                        cache.removeSource(source)
+                    }
+                } else {
+                    logcat(LogPriority.WARN) {
+                        "Could not delete the folder of ${anime.title}: its episodes stay in the cache"
+                    }
                 }
             } finally {
                 // The pause above took the whole queue down, not only this series: the row that was
