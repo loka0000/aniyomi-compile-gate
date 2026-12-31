@@ -8,6 +8,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEachIndexed
@@ -29,15 +33,21 @@ fun PreferenceScreen(
     contentPadding: PaddingValues = PaddingValues(0.dp),
 ) {
     val state = rememberLazyListState()
-    val highlightKey = SearchableSettings.highlightKey
-    if (highlightKey != null) {
-        LaunchedEffect(Unit) {
-            val i = items.findHighlightedIndex(highlightKey)
+    // Taken once, and the shared key cleared at once. It used to be cleared after the scroll's half
+    // second, so backing out of the screen inside that window cancelled the effect and left the key
+    // set: the next visit scrolled to the row and flashed it with nothing having asked for it. This
+    // screen keeps its own copy, and drops it once the scroll has run, so the flash belongs to the
+    // arrival that asked for it and not to every time the row scrolls back into view.
+    val arrivalKey = remember { SearchableSettings.highlightKey.also { SearchableSettings.highlightKey = null } }
+    var highlightKey by remember { mutableStateOf(arrivalKey) }
+    if (arrivalKey != null) {
+        LaunchedEffect(arrivalKey) {
+            val i = items.findHighlightedIndex(arrivalKey)
             if (i >= 0) {
                 delay(0.5.seconds)
                 state.animateScrollToItem(i)
             }
-            SearchableSettings.highlightKey = null
+            highlightKey = null
         }
     }
 
