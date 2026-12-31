@@ -49,6 +49,20 @@ class CloudflarePanel {
     /** Whether the window is really on screen, so an attempt never waits on one that is not. */
     private var shown = false
 
+    /** When the page being waited on was asked for, and how it ended. */
+    private var loadStartedAt = 0L
+    private var pageFinished = false
+
+    /**
+     * Whether the page finished and had no challenge on it.
+     *
+     * A site whose clearance is still good answers the WebView with the real page and writes no new
+     * cookie: judging success by a changed cookie alone called that a failure, deleted a working
+     * clearance and flipped the site to FAILED. A page that finished with no challenge on it is the
+     * success it looks like.
+     */
+    private var cleanPage = false
+
     /**
      * Bumped on every show and on every dismiss. A dismissed dialog hands its listener to the main
      * thread's queue, so without this a dialog that is already gone clears the window that replaced
@@ -71,6 +85,12 @@ class CloudflarePanel {
         val padding = (12 * density).toInt()
 
         expandedHeight = height
+        // A new card starts as a strip whatever the last one was doing: the object outlives the
+        // window, so a flag left open here made every later attempt in this process a strip whose
+        // tap did nothing and whose page was never shown.
+        collapsed = true
+        cleanPage = false
+        pageFinished = false
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(CARD_COLOR)
@@ -130,18 +150,22 @@ class CloudflarePanel {
             setInitialScale(100)
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, pageUrl: String) {
+                    pageFinished = true
                     tickChallengeBox(view) {}
                 }
             }
         }
         webView = web
-        // Hidden while it is a strip: the page still loads and the cookie is still what decides, but
-        // nothing of it covers the app. It comes back the moment the card is opened, or the moment a
-        // challenge draws a box that needs a real tap.
-        web.visibility = android.view.View.GONE
+        // Laid out but not drawn while it is a strip: a view that is GONE has no geometry, and the
+        // probe that decides whether a challenge is on the page needs some. It used to be GONE with
+        // no height, so a box that only announces itself in the page could never be found and the
+        // strip never opened itself. One pixel of real layout, invisible and transparent, keeps the
+        // measurements honest and covers nothing.
+        web.visibility = android.view.View.INVISIBLE
+        web.alpha = 0f
         card.addView(
             web,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1),
         )
 
         val newDialog = Dialog(activity).apply {
@@ -224,7 +248,11 @@ class CloudflarePanel {
         collapsed = false
         card?.setOnClickListener(null)
         header?.visibility = android.view.View.VISIBLE
-        webView?.visibility = android.view.View.VISIBLE
+        webView?.apply {
+            visibility = android.view.View.VISIBLE
+            alpha = 1f
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
         dialog?.window?.apply {
             setLayout(
                 minOf(
@@ -243,6 +271,7 @@ class CloudflarePanel {
     fun dismiss() {
         generation++
         shown = false
+        collapsed = true
         val current = dialog
         dialog = null
         current?.let { runCatching { it.dismiss() } }
@@ -259,6 +288,9 @@ class CloudflarePanel {
     }
 
     private fun load(web: WebView, url: String) {
+        loadStartedAt = System.currentTimeMillis()
+        pageFinished = false
+        cleanPage = false
         runCatching { web.loadUrl(url) }
     }
 
@@ -276,6 +308,7 @@ class CloudflarePanel {
             if (clearance(url)?.let { it != before } == true) return true
             val web = webView ?: return false
             if (ticks % 8 == 0) tickChallengeBox(web, onSeen)
+            if (cleanPage) return true
             if (!hinted && tapHint != null && System.currentTimeMillis() - started > 9_000) {
                 hinted = true
                 status?.let { it.text = tapHint }
@@ -298,6 +331,7 @@ class CloudflarePanel {
                 val value = result?.trim()?.trim('"').orEmpty()
                 when {
                     value.startsWith("pt:") -> {
+                        cleanPage = false
                         onSeen(true)
                         // A picture grid or a slider cannot be answered without a hand: the strip
                         // opens itself for this site rather than failing in silence.
@@ -307,8 +341,18 @@ class CloudflarePanel {
                         val y = point.getOrNull(1)?.toFloatOrNull()
                         if (x != null && y != null) tap(web, x, y)
                     }
-                    value == "page" -> onSeen(true)
-                    else -> onSeen(false)
+                    value == "page" -> {
+                        cleanPage = false
+                        onSeen(true)
+                    }
+                    else -> {
+                        // No box and no challenge page. A page that has finished like that and has
+                        // had a moment to settle is the real page: the clearance was good.
+                        if (pageFinished && System.currentTimeMillis() - loadStartedAt > 1_500) {
+                            cleanPage = true
+                        }
+                        onSeen(false)
+                    }
                 }
             }
         }
