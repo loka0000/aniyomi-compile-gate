@@ -235,7 +235,10 @@ private fun LinkAllBoxCard(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = {}, onLongClick = onLongPress)
+            // The tap does what the long press does. An empty click handler made the box ripple
+            // and do nothing, and told a screen reader it was clickable with no action behind it,
+            // while the only real gesture was a long press nobody is told about.
+            .combinedClickable(onClick = onLongPress, onLongClick = onLongPress)
             .testTag(linkAllBoxTag(box.key)),
     ) {
         Column(
