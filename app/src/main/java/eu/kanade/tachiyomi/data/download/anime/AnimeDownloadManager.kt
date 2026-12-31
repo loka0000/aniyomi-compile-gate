@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.download.anime
 
 import android.content.Context
+import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
@@ -513,12 +514,19 @@ class AnimeDownloadManager(
                 // folder is looked for by its contents before it is called gone. The cache itself
                 // is still keyed by title: an id-keyed folder is the complete fix and needs a
                 // migration, so this is a fallback, not the whole answer.
-                val dir = (animeDir ?: provider.findAnimeDirByEpisode(episode, source))?.let { dir ->
+                // The folder under the current title first, and the by-contents lookup whenever that
+                // one does not hold the episode. It used to be consulted only when the title folder
+                // was missing entirely: with a folder under the new name and the file in the folder
+                // under the old one, nothing was found, the episode was called gone, and the file
+                // stayed on the phone taking space.
+                fun episodeDirIn(dir: UniFile?): UniFile? = dir?.let { folder ->
                     provider.getValidEpisodeDirNames(episode.name, episode.scanlator)
                         .asSequence()
-                        .mapNotNull { dir.findFile(it) }
+                        .mapNotNull { folder.findFile(it) }
                         .firstOrNull()
                 }
+                val dir = episodeDirIn(animeDir)
+                    ?: episodeDirIn(provider.findAnimeDirByEpisode(episode, source))
                 // No folder at all is nothing left on the phone: the cache entry is stale and goes.
                 if (dir == null || !dir.exists() || dir.delete()) {
                     removed += episode
