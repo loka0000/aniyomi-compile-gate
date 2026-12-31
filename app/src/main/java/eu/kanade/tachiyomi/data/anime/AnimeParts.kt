@@ -860,7 +860,12 @@ object AnimeParts {
         ordered.forEach { node ->
             val named = seasonInTitle(node.title)
             val part = partInTitle(node.title)
-            val sameKey = lastKey != null && node.seasonKey == lastKey
+            // The key alone is the start year for most services, and two seasons of one year share
+            // it: two entries of 2021 with titles that name neither a season nor a part were folded
+            // into one season, drawn as one box and counted together. The day each started tells
+            // them apart.
+            val sameKey = lastKey != null && node.seasonKey == lastKey &&
+                startsInSameSeason(lastStart, node.startDate)
             val joins = parts.isNotEmpty() &&
                 when {
                     // «Part 2» / «Cour 2»: a part of the season it follows, whatever the date.
@@ -876,12 +881,13 @@ object AnimeParts {
                 // entry calls itself «Season 3» is season three, and drawing it as season one
                 // because it happened to be read first is a wrong number stated as a fact. A season
                 // no title names keeps the place it came in.
-                seasons += Season(seasonNumber ?: (seasons.size + 1), parts)
+                seasons += Season(seasonNumber ?: nextSeasonNumber(seasons), parts)
                 parts = mutableListOf()
                 seasonNumber = null
             }
-            if (seasonNumber == null) seasonNumber = named ?: (seasons.size + 1)
+            if (seasonNumber == null) seasonNumber = named ?: nextSeasonNumber(seasons)
             lastKey = node.seasonKey
+            lastStart = node.startDate
             // An entry that was aired in two cours is two parts of this season, not one block: the
             // split was worked out from its own episode dates before this.
             parts += node.cours ?: listOf(
@@ -901,14 +907,14 @@ object AnimeParts {
                 ),
             )
         }
-        if (parts.isNotEmpty()) seasons += Season(seasonNumber ?: (seasons.size + 1), parts)
+        if (parts.isNotEmpty()) seasons += Season(seasonNumber ?: nextSeasonNumber(seasons), parts)
         // What is not a season of the series comes last, one line each: a film is not a cour.
         if (extras.isNotEmpty()) {
             // One past the highest season there is, not past how many there are: a chain whose
             // titles name their seasons (1 and 3) has two of them, and the films were numbered 3 -
             // the same number as the season that follows them.
             seasons += Season(
-                (seasons.maxOfOrNull { it.number } ?: 0) + 1,
+                nextSeasonNumber(seasons),
                 extras.map { node ->
                     Part(
                         title = node.title,
@@ -926,6 +932,15 @@ object AnimeParts {
         }
         return seasons
     }
+
+    /**
+     * The number a season with no number of its own takes: one past the highest used so far.
+     *
+     * Counting the seasons built so far instead gave a chain whose titles named seasons 1 and 3 a
+     * third season also numbered 3, and the guide stored two seasons under one number.
+     */
+    private fun nextSeasonNumber(seasons: List<Season>): Int =
+        (seasons.maxOfOrNull { it.number } ?: 0) + 1
 
     /** How many entries of one answer are asked for their episode dates, so the strip stays quick. */
     private const val MAX_SPLIT_LOOKUPS = 4
