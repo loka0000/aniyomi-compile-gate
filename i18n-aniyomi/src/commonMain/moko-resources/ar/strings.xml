@@ -1128,6 +1128,11 @@
     <string name="cloudstream_plugin_failed">ما اتحمّلش: %1$s</string>
     <string name="cloudstream_remove_confirm_title">تشيل %1$s؟</string>
     <string name="cloudstream_remove_confirm_body">الإضافة هتتشال من التطبيق ومصادرها هتختفي من التصفح والبحث.</string>
+    <string name="cloudstream_reading_repository">بقرأ %1$s…</string>
+    <string name="cloudstream_retry">إعادة المحاولة</string>
+    <string name="cloudstream_plugins_http">ما قدرتش أقرأ إضافات المستودع: كود %1$s</string>
+    <string name="cloudstream_plugins_unreachable">ما اتوصلتش لقائمة إضافات المستودع (%1$s)</string>
+    <string name="cloudstream_plugins_not_a_list">الملف اللي المستودع بيشاور عليه مش قائمة إضافات</string>
     <string name="cloudstream_orphaned_plugins">إضافات من غير مستودع</string>
     <string name="cloudstream_remove_repository_title">تشيل المستودع %1$s؟</string>
     <string name="cloudstream_remove_repository_body">هيتشال معاه %1$s إضافة اتثبتت منه، ومصادرها هتختفي.</string>

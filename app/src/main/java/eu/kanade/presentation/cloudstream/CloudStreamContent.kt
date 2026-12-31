@@ -37,6 +37,7 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.tachiyomi.cloudstream.CloudStreamPluginInfo
 import eu.kanade.tachiyomi.cloudstream.CloudStreamRepo
 import eu.kanade.tachiyomi.cloudstream.InstalledCloudStreamPlugin
+import eu.kanade.tachiyomi.cloudstream.PluginProblem
 import eu.kanade.tachiyomi.ui.cloudstream.CloudStreamScreenModel
 import eu.kanade.tachiyomi.util.system.toast
 import tachiyomi.i18n.aniyomi.AYMR
@@ -58,6 +59,7 @@ fun CloudStreamContent(
     onLinkChange: (String) -> Unit,
     onAddRepository: (String) -> Unit,
     onRemoveRepository: (String) -> Unit,
+    onRetryRepository: (String) -> Unit,
     onInstall: (CloudStreamPluginInfo) -> Unit,
     onRemovePlugin: (String) -> Unit,
     onMessageShown: () -> Unit,
@@ -129,7 +131,20 @@ fun CloudStreamContent(
 
             if (state.busy) {
                 item(key = "busy") {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Column {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        // A slow repository is named while it is being read, so a long wait says
+                        // which one is taking the time.
+                        val reading = state.repositories.firstOrNull { it.url == state.readingRepository }
+                        if (reading != null) {
+                            Text(
+                                text = stringResource(AYMR.strings.cloudstream_reading_repository, reading.name),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -171,6 +186,8 @@ fun CloudStreamContent(
                 RepositoryRow(
                     repository = repository,
                     pluginCount = plugins.size,
+                    failure = state.pluginFailures[repository.url],
+                    onRetry = { onRetryRepository(repository.url) },
                     expanded = isOpen,
                     onToggle = {
                         expanded = if (isOpen) {
@@ -297,6 +314,8 @@ fun CloudStreamContent(
 private fun RepositoryRow(
     repository: CloudStreamRepo,
     pluginCount: Int,
+    failure: PluginProblem?,
+    onRetry: () -> Unit,
     expanded: Boolean,
     onToggle: () -> Unit,
     onRemove: () -> Unit,
@@ -328,6 +347,18 @@ private fun RepositoryRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (failure != null) {
+                Text(
+                    text = pluginFailureText(failure),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+        if (failure != null) {
+            TextButton(onClick = onRetry) {
+                Text(stringResource(AYMR.strings.cloudstream_retry))
+            }
         }
         TextButton(onClick = onRemove) {
             Text(stringResource(AYMR.strings.cloudstream_remove))
@@ -427,4 +458,13 @@ private fun InstalledPluginRow(installed: InstalledCloudStreamPlugin, onRemove: 
             Text(stringResource(AYMR.strings.cloudstream_remove))
         }
     }
+}
+
+/** Why a repository's plugin list could not be read, in the words of the screen. */
+@Composable
+private fun pluginFailureText(problem: PluginProblem): String = when (problem.code) {
+    PluginProblem.HTTP -> stringResource(AYMR.strings.cloudstream_plugins_http, problem.detail.orEmpty())
+    PluginProblem.UNREACHABLE ->
+        stringResource(AYMR.strings.cloudstream_plugins_unreachable, problem.detail.orEmpty())
+    else -> stringResource(AYMR.strings.cloudstream_plugins_not_a_list)
 }

@@ -25,6 +25,7 @@ class CloudStreamScreen : Screen() {
             onLinkChange = screenModel::setLink,
             onAddRepository = screenModel::addRepository,
             onRemoveRepository = screenModel::removeRepository,
+            onRetryRepository = screenModel::retryRepository,
             onInstall = screenModel::install,
             onRemovePlugin = screenModel::removePlugin,
             onMessageShown = screenModel::dismissMessage,

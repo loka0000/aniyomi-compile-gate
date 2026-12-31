@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.cloudstream.CloudStreamPluginInfo
 import eu.kanade.tachiyomi.cloudstream.CloudStreamRepo
 import eu.kanade.tachiyomi.cloudstream.CloudStreamRepositoryResult
 import eu.kanade.tachiyomi.cloudstream.InstalledCloudStreamPlugin
+import eu.kanade.tachiyomi.cloudstream.PluginProblem
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import tachiyomi.i18n.aniyomi.AYMR
@@ -38,6 +39,10 @@ class CloudStreamScreenModel(
         val providerCounts: Map<String, Int> = emptyMap(),
         /** Why a plugin registered nothing, by internal name. */
         val loadProblems: Map<String, String> = emptyMap(),
+        /** Why a repository's plugin list could not be read, by repository url. */
+        val pluginFailures: Map<String, PluginProblem> = emptyMap(),
+        /** The repository being read right now, so a slow one is named while it happens. */
+        val readingRepository: String? = null,
         val busy: Boolean = false,
         val message: Message? = null,
     )
@@ -62,6 +67,16 @@ class CloudStreamScreenModel(
         screenModelScope.launch {
             bridge.loadProblems.collect { problems ->
                 mutableState.update { it.copy(loadProblems = problems) }
+            }
+        }
+        screenModelScope.launch {
+            bridge.pluginFailures.collect { failures ->
+                mutableState.update { it.copy(pluginFailures = failures) }
+            }
+        }
+        screenModelScope.launch {
+            bridge.readingRepository.collect { url ->
+                mutableState.update { it.copy(readingRepository = url) }
             }
         }
     }
@@ -116,6 +131,13 @@ class CloudStreamScreenModel(
 
         CloudStreamRepositoryResult.Failed.Cause.NoPlugins ->
             Message(AYMR.strings.cloudstream_repository_no_plugins)
+    }
+
+    /** Reads the plugin lists again, for the row that could not be read. */
+    fun retryRepository(url: String) {
+        if (state.value.busy) return
+        mutableState.update { it.copy(busy = true) }
+        readPlugins()
     }
 
     fun removeRepository(url: String) {

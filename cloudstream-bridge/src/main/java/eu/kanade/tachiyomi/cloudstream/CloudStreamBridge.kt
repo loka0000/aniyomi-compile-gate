@@ -61,6 +61,13 @@ object CloudStreamBridge {
     val repositories: StateFlow<List<CloudStreamRepo>> = _repositories.asStateFlow()
 
     private val _installed = MutableStateFlow<List<InstalledCloudStreamPlugin>>(emptyList())
+    /** Why a repository's plugin list could not be read, by repository url. */
+    private val _pluginFailures = MutableStateFlow<Map<String, PluginProblem>>(emptyMap())
+    val pluginFailures: StateFlow<Map<String, PluginProblem>> = _pluginFailures
+
+    /** The repository whose plugin list is being read right now, or null. */
+    private val _readingRepository = MutableStateFlow<String?>(null)
+    val readingRepository: StateFlow<String?> = _readingRepository
     val installed: StateFlow<List<InstalledCloudStreamPlugin>> = _installed.asStateFlow()
 
     private val _providerCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
@@ -139,17 +146,40 @@ object CloudStreamBridge {
         reload()
     }
 
-    /** Every plugin the given repositories offer, each read from its own plugin list. */
+    /**
+     * Every plugin the given repositories offer, each read from its own plugin list.
+     *
+     * A list that cannot be read is recorded against its repository and published in
+     * [pluginFailures], so the row says why it is empty instead of «٠ إضافة», and the repository being
+     * read is published in [readingRepository] so a slow one is visible while it happens.
+     */
     suspend fun availablePlugins(): List<CloudStreamPluginInfo> = withContext(Dispatchers.IO) {
         val repositories = readRepositories()
+        val failures = mutableMapOf<String, PluginProblem>()
         val found = repositories.flatMap { repo ->
+            _readingRepository.value = repo.url
             repo.pluginLists.flatMap { listUrl ->
                 when (val text = fetch(listUrl)) {
-                    is Fetch.Ok -> CloudStreamPluginInfo.parseList(repo.url, text.text)
-                    is Fetch.Failed -> emptyList()
+                    is Fetch.Ok -> {
+                        val plugins = CloudStreamPluginInfo.parseList(repo.url, text.text)
+                        if (plugins.isEmpty() && listUrl == repo.pluginLists.last()) {
+                            failures[repo.url] = PluginProblem(PluginProblem.NOT_A_LIST)
+                        }
+                        plugins
+                    }
+                    is Fetch.Failed -> {
+                        failures[repo.url] = when (text.cause) {
+                            CloudStreamRepositoryResult.Failed.Cause.Http ->
+                                PluginProblem(PluginProblem.HTTP, text.detail)
+                            else -> PluginProblem(PluginProblem.UNREACHABLE, text.detail)
+                        }
+                        emptyList()
+                    }
                 }
             }
         }
+        _readingRepository.value = null
+        _pluginFailures.value = failures
         found.distinctBy { it.internalName }
     }
 

@@ -1167,6 +1167,11 @@
     <string name="cloudstream_plugin_failed">did not load: %1$s</string>
     <string name="cloudstream_remove_confirm_title">Remove %1$s?</string>
     <string name="cloudstream_remove_confirm_body">The plugin is taken off this app and its sources stop appearing in browse and search.</string>
+    <string name="cloudstream_reading_repository">Reading %1$s…</string>
+    <string name="cloudstream_retry">Retry</string>
+    <string name="cloudstream_plugins_http">Could not read this repository plugin list: HTTP %1$s</string>
+    <string name="cloudstream_plugins_unreachable">Could not reach this repository plugin list (%1$s)</string>
+    <string name="cloudstream_plugins_not_a_list">The file this repository names is not a plugin list</string>
     <string name="cloudstream_orphaned_plugins">Plugins with no repository</string>
     <string name="cloudstream_remove_repository_title">Remove the repository %1$s?</string>
     <string name="cloudstream_remove_repository_body">The %1$s plugin(s) installed from it are removed with it, and their sources stop appearing.</string>

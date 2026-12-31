@@ -84,6 +84,20 @@ data class CloudStreamPluginInfo(
     }
 }
 
+/**
+ * Why a repository's plugin list could not be read, as a code the screen turns into its own words.
+ *
+ * A failed list used to answer an empty list, which the row drew as «٠ إضافة» - the same thing a
+ * repository with nothing in it draws, and nothing he could act on.
+ */
+data class PluginProblem(val code: String, val detail: String? = null) {
+    companion object {
+        const val HTTP = "http"
+        const val UNREACHABLE = "unreachable"
+        const val NOT_A_LIST = "not_a_list"
+    }
+}
+
 /** A plugin that is installed on this device. */
 data class InstalledCloudStreamPlugin(
     val internalName: String,
