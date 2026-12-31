@@ -12,6 +12,7 @@ import android.webkit.WebSettings
 import eu.kanade.tachiyomi.network.AutoInterceptors
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.NetworkPreferences
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,10 +35,12 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.feature.service.FeaturePreferences
 import tachiyomi.domain.source.anime.service.AnimeSourceManager
 import tachiyomi.domain.source.manga.service.MangaSourceManager
+import tachiyomi.i18n.aniyomi.AYMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.lang.ref.WeakReference
@@ -384,14 +387,30 @@ object CloudflareBypass {
         _lastRunAt.update { now() }
     }
 
-    /** The «check now» button: one pass over every site, ignoring what was remembered about them. */
-    fun checkNow() {
-        if (!features.cloudflareBypass().get()) return
-        if (running) return
+    /** Why a press of «check now» did or did not start a pass. */
+    enum class CheckStart { STARTED, SWITCH_OFF, ALREADY_RUNNING }
+
+    /**
+     * The «check now» button: one pass over every site, ignoring what was remembered about them.
+     *
+     * It used to return in silence - the switch off, a pass already running, no internet - and the
+     * row went on looking pressable with the old «last check» time under it, so a press that did
+     * nothing looked like a press that did nothing. Each of those says why now.
+     */
+    fun checkNow(): CheckStart {
+        if (!features.cloudflareBypass().get()) return CheckStart.SWITCH_OFF
+        if (running) return CheckStart.ALREADY_RUNNING
         running = true
         scope.launch {
             try {
-                if (!hasInternet()) return@launch
+                if (!hasInternet()) {
+                    // Only known here, and the row cannot wait for it: said on the screen, from the
+                    // same place the check itself would have run.
+                    withUIContext {
+                        Injekt.get<Application>().toast(AYMR.strings.pref_cloudflare_check_no_internet)
+                    }
+                    return@launch
+                }
                 batch++
                 try {
                     warmUp(force = true)
@@ -406,6 +425,7 @@ object CloudflareBypass {
                 running = false
             }
         }
+        return CheckStart.STARTED
     }
 
     /** A site that answered normally is left alone until the answer has had time to change. */

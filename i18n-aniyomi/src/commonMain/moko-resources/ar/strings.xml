@@ -792,6 +792,9 @@
     <string name="pref_features_cloudflare_sites_summary">اقفل التجاوز لأي موقع تحب تسيبه. الإضافات اللي بتتثبت بعدين بتتغطى لوحدها.</string>
 
     <string name="pref_cloudflare_sites_title">مواقع كلاودفلير</string>
+    <string name="pref_cloudflare_check_off">مفتاح التجاوز مقفول، فمفيش حاجة تتفحص.</string>
+    <string name="pref_cloudflare_check_running">في فحص شغال دلوقتي.</string>
+    <string name="pref_cloudflare_check_no_internet">مفيش نت دلوقتي، فالفحص ما اشتغلش.</string>
     <string name="pref_cloudflare_check_now">افحص دلوقتي</string>
     <string name="pref_cloudflare_status_last">آخر فحص: %1$s</string>
     <string name="pref_cloudflare_status_never">لسه ما اتفحصش</string>

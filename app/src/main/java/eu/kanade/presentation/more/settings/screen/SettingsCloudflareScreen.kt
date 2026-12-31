@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.tachiyomi.data.cloudflare.CloudflareBypass
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.toPersistentList
 import tachiyomi.domain.feature.service.FeaturePreferences
 import tachiyomi.i18n.aniyomi.AYMR
@@ -64,7 +65,20 @@ object SettingsCloudflareScreen : SearchableSettings {
             Preference.PreferenceItem.TextPreference(
                 title = stringResource(AYMR.strings.pref_cloudflare_check_now),
                 subtitle = stringResource(AYMR.strings.pref_cloudflare_status_last, lastRun),
-                onClick = { CloudflareBypass.checkNow() },
+                // A press that does nothing has to say why: the switch off, or a pass already
+                // running. A pass that cannot start for want of internet says so itself, from where
+                // the check would have run.
+                onClick = {
+                    when (CloudflareBypass.checkNow()) {
+                        CloudflareBypass.CheckStart.STARTED -> Unit
+                        CloudflareBypass.CheckStart.SWITCH_OFF -> context.toast(
+                            AYMR.strings.pref_cloudflare_check_off,
+                        )
+                        CloudflareBypass.CheckStart.ALREADY_RUNNING -> context.toast(
+                            AYMR.strings.pref_cloudflare_check_running,
+                        )
+                    }
+                },
             ),
             Preference.PreferenceItem.TextPreference(
                 title = stringResource(AYMR.strings.pref_cloudflare_sites_info),
