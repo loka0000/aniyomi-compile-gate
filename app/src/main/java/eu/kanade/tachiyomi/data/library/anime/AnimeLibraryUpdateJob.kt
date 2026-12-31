@@ -114,6 +114,10 @@ class AnimeLibraryUpdateJob(private val context: Context, workerParams: WorkerPa
         return withIOContext {
             try {
                 updateEpisodeList()
+                // The bells rung on آخر التحديثات are read here, on the same run that refreshes the
+                // library: a subscription fires from the scheduled work, not from him opening the
+                // app. A failure here must not fail the update itself.
+                runCatching { UpcomingSubscriptions.check(context) }
                 // Written only by a run that finished: written first, a failed or cancelled update
                 // still read as "just updated".
                 libraryPreferences.lastUpdatedTimestamp().set(Instant.now().toEpochMilli())

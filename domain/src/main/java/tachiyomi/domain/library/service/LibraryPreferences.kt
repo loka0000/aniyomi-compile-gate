@@ -43,6 +43,12 @@ class LibraryPreferences(
     fun lastUpdatedTimestamp() = preferenceStore.getLong(Preference.appStateKey("library_update_last_timestamp"), 0L)
     fun autoUpdateInterval() = preferenceStore.getInt("pref_library_update_interval_key", 0)
 
+    /** The bells rung on آخر التحديثات: one line per series, kept across restarts and updates. */
+    fun upcomingSubscriptions() = preferenceStore.getStringSet(
+        Preference.appStateKey("upcoming_subscriptions"),
+        emptySet(),
+    )
+
     fun autoUpdateDeviceRestrictions() = preferenceStore.getStringSet(
         "library_update_restriction",
         setOf(

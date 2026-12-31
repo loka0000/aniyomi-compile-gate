@@ -1257,6 +1257,11 @@
     <string name="cloudstream_repository_no_plugins">This repository lists no plugins</string>
     <string name="cloudstream_install_failed">This plugin could not be installed</string>
     <string name="tmdb_pick_failed">TMDB could not be reached. Check the key and the connection, then try again.</string>
+    <string name="upcoming_bell_on">Ringing: you will be told when this comes out</string>
+    <string name="upcoming_bell_off">Tell me when this comes out</string>
+    <string name="upcoming_released_title">%1$s has a new episode</string>
+    <string name="upcoming_released_episode">Episode %1$s is out</string>
+    <string name="upcoming_released_no_number">A new episode is out</string>
     <string name="latest_item_episodes_partial">Episodes are shown for the first %1$d seasons</string>
     <string name="clear_queue_confirm_title">Drop the whole queue?</string>
     <string name="clear_queue_confirm_body">The %1$d downloads waiting are dropped, and whatever was partly downloaded goes with them.</string>
