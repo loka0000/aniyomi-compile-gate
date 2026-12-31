@@ -71,9 +71,17 @@ object UpcomingSubscriptions {
         val preferences = Injekt.get<LibraryPreferences>()
         val entries = entries()
         if (entries.isEmpty()) return
+        // A series he took out of the library is not one he is waiting on: its bell goes without a
+        // notice, rather than telling him about a series he no longer keeps.
+        val inLibrary = runCatching {
+            Injekt.get<tachiyomi.domain.entries.anime.interactor.GetLibraryAnime>()
+                .await()
+                .mapTo(mutableSetOf()) { it.id }
+        }.getOrNull()
         val today = LocalDate.now().toString()
         val kept = mutableListOf<Entry>()
         entries.forEach { entry ->
+            if (inLibrary != null && entry.animeId !in inLibrary) return@forEach
             val expected = entry.expected
                 .takeIf { it > 0L }
                 ?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().toString() }
