@@ -192,9 +192,19 @@ class HlsDownloader(client: OkHttpClient) {
         totalSegments: Int,
         onProgress: (Long, Long) -> Unit,
     ) {
-        val estimate = if (doneSegments > 0) bytes * totalSegments / doneSegments else 0L
+        // The size of the stream is estimated from the segments that have arrived, and the estimate
+        // is measured once, from the first segment that finishes: recomputing it every time made
+        // «12 MB / 340 MB» grow and shrink through the transfer as segments came in at different
+        // sizes. It is never allowed under what has really been written.
+        if (doneSegments > 0 && segmentEstimate == 0L) {
+            segmentEstimate = bytes / doneSegments
+        }
+        val estimate = (segmentEstimate * totalSegments).coerceAtLeast(bytes)
         onProgress(bytes, estimate)
     }
+
+    /** The size of one segment as measured from the first one that finished, or 0 before that. */
+    @Volatile private var segmentEstimate = 0L
 
     /**
      * Returns the media playlist and its URL, following a master playlist to its best variant when
