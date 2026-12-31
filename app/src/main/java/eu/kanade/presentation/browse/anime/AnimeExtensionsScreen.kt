@@ -159,6 +159,20 @@ private fun AnimeExtensionContent(
 ) {
     val context = LocalContext.current
     var trustState by remember { mutableStateOf<AnimeExtension.Untrusted?>(null) }
+
+    // The ones that are installed and cannot be loaded, above the rest: they are why a source
+    // he had is not in browse, and this is the only place that can take them off.
+    val broken = remember(state.broken, state.searchQuery) {
+        val query = state.searchQuery.orEmpty()
+        if (query.isEmpty()) {
+            state.broken
+        } else {
+            state.broken.filter {
+                it.name.contains(query, ignoreCase = true) ||
+                    it.pkgName.contains(query, ignoreCase = true)
+            }
+        }
+    }
     val installGranted = rememberRequestPackageInstallsPermissionState(initialValue = true)
 
     FastScrollLazyColumn(
@@ -175,19 +189,6 @@ private fun AnimeExtensionContent(
             }
         }
 
-        // The ones that are installed and cannot be loaded, above the rest: they are why a source
-        // he had is not in browse, and this is the only place that can take them off.
-        val broken = remember(state.broken, state.searchQuery) {
-            val query = state.searchQuery.orEmpty()
-            if (query.isEmpty()) {
-                state.broken
-            } else {
-                state.broken.filter {
-                    it.name.contains(query, ignoreCase = true) ||
-                        it.pkgName.contains(query, ignoreCase = true)
-                }
-            }
-        }
         if (broken.isNotEmpty()) {
             item(contentType = "header", key = "extensionHeader-broken") {
                 ExtensionHeader(text = stringResource(AYMR.strings.extension_broken_header))
