@@ -501,7 +501,7 @@
     <string name="also_set_chapter_settings_for_library">تنطبق أيضًا على جميع الإدخالات في مكتبتي</string>
     <string name="dialog_with_checkbox_reset">إعادة تعيين جميع الفصول لهذا الإدخال</string>
     <string name="download_insufficient_space">يتعذّر تنزيل الفصول بسبب انخفاض مساحة التخزين</string>
-    <string name="download_queue_size_warning">تحذير: يمكن أن تؤدِّي التنزيلات كبيرة الحجم والعدد إلى إبطاء المصادر أو/و حجز التطيق. اضغط لمعرفة المزيد۔</string>
+    <string name="download_queue_size_warning">تحذير: يمكن أن تؤدّي التنزيلات الكبيرة في الحجم أو العدد إلى إبطاء المصادر أو منع Aniyomi منها. اضغط لمعرفة المزيد.</string>
     <string name="pref_invalidate_download_cache_summary">فرض التطبيق على إعادة التحقق من الفصول التي تم تنزيلها</string>
     <string name="pref_hosters">مواقع الاستضافة</string>
     <string name="pref_hosters_show_failure">عرض مواقع الاستضافة الفاشلة</string>
