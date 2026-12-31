@@ -524,6 +524,20 @@ class DlnaRelay(
                 return refused
             }
         }
+        // A range that cannot be mapped because the size could not be read is answered as a refusal,
+        // not by starting from the beginning: the set believed it had the bytes it asked for and
+        // played from the wrong place. «bytes=0-» needs no size, and is served whole.
+        if (range != null && size <= 0L && !range.trim().equals("bytes=0-", ignoreCase = true)) {
+            val refused = newFixedLengthResponse(
+                Response.Status.RANGE_NOT_SATISFIABLE,
+                mimeType,
+                ByteArrayInputStream(ByteArray(0)),
+                0L,
+            )
+            refused.addHeader("Content-Range", "bytes */*")
+            refused.addHeader("Accept-Ranges", "bytes")
+            return refused
+        }
         val partial = range != null && size > 0L
         val status = if (partial) Response.Status.PARTIAL_CONTENT else Response.Status.OK
         val length = if (size > 0L) end - start + 1L else -1L
