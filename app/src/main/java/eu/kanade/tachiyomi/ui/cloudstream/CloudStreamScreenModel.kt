@@ -34,6 +34,10 @@ class CloudStreamScreenModel(
         val repositories: List<CloudStreamRepo> = emptyList(),
         val plugins: List<CloudStreamPluginInfo> = emptyList(),
         val installed: List<InstalledCloudStreamPlugin> = emptyList(),
+        /** How many providers each installed plugin registered, by internal name. */
+        val providerCounts: Map<String, Int> = emptyMap(),
+        /** Why a plugin registered nothing, by internal name. */
+        val loadProblems: Map<String, String> = emptyMap(),
         val busy: Boolean = false,
         val message: Message? = null,
     )
@@ -48,6 +52,18 @@ class CloudStreamScreenModel(
             )
         }
         readPlugins()
+        // What each plugin loaded is the bridge's answer, not this screen's: it is followed here so a
+        // plugin that installed and registered nothing says so on its own row.
+        screenModelScope.launch {
+            bridge.providerCounts.collect { counts ->
+                mutableState.update { it.copy(providerCounts = counts) }
+            }
+        }
+        screenModelScope.launch {
+            bridge.loadProblems.collect { problems ->
+                mutableState.update { it.copy(loadProblems = problems) }
+            }
+        }
     }
 
     fun setEnabled(enabled: Boolean) {

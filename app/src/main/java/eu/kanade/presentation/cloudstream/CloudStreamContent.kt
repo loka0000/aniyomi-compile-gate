@@ -164,6 +164,8 @@ fun CloudStreamContent(
                 PluginRow(
                     plugin = plugin,
                     installed = state.installed.firstOrNull { it.internalName == plugin.internalName },
+                    providerCount = state.providerCounts[plugin.internalName],
+                    loadProblem = state.loadProblems[plugin.internalName],
                     onInstall = { onInstall(plugin) },
                     onRemove = { onRemovePlugin(plugin.internalName) },
                 )
@@ -199,6 +201,8 @@ private fun RepositoryRow(repository: CloudStreamRepo, onRemove: () -> Unit) {
 private fun PluginRow(
     plugin: CloudStreamPluginInfo,
     installed: InstalledCloudStreamPlugin?,
+    providerCount: Int?,
+    loadProblem: String?,
     onInstall: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -217,6 +221,22 @@ private fun PluginRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            // An installed plugin that registered nothing used to look exactly like a working one.
+            if (installed != null) {
+                val line = when {
+                    loadProblem != null -> stringResource(AYMR.strings.cloudstream_plugin_failed, loadProblem)
+                    providerCount != null ->
+                        stringResource(AYMR.strings.cloudstream_plugin_providers, providerCount.toString())
+                    else -> null
+                }
+                if (line != null) {
+                    Text(
+                        text = line,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         if (installed != null) {

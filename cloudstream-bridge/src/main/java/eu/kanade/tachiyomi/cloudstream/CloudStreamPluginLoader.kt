@@ -18,31 +18,62 @@ import java.io.File
  */
 object CloudStreamPluginLoader {
 
-    fun load(context: Context, file: File): List<MainAPI> {
-        if (!file.exists()) return emptyList()
+    /**
+     * What loading one plugin produced.
+     *
+     * [problem] is why there are no providers, in words the screen can show: a plugin that downloads
+     * and installs but registers nothing used to look exactly like a working one, and the only thing
+     * he could see was «متثبّت».
+     */
+    data class Loaded(val providers: List<MainAPI>, val problem: String?)
 
-        val loader = runCatching { PathClassLoader(file.absolutePath, context.classLoader) }.getOrNull()
-            ?: return emptyList()
+    fun load(context: Context, file: File): Loaded {
+        if (!file.exists()) return Loaded(emptyList(), "the file is gone")
+
+        val loader = runCatching { PathClassLoader(file.absolutePath, context.classLoader) }
+            .getOrElse { return Loaded(emptyList(), "classloader: ${it.javaClass.simpleName}") }
 
         val manifest = runCatching {
             loader.getResourceAsStream("manifest.json")?.use { stream ->
                 stream.bufferedReader().readText()
             }
-        }.getOrNull() ?: return emptyList()
+        }.getOrElse { return Loaded(emptyList(), "manifest: ${it.javaClass.simpleName}") }
+            ?: return Loaded(emptyList(), "no manifest.json")
 
         val className = runCatching { JSONObject(manifest).optString("pluginClassName") }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() }
-            ?: return emptyList()
+            .getOrElse { return Loaded(emptyList(), "manifest: ${it.javaClass.simpleName}") }
+            .takeIf { it.isNotBlank() }
+            ?: return Loaded(emptyList(), "the manifest names no class")
 
-        val pluginClass = runCatching { loader.loadClass(className) }.getOrNull() ?: return emptyList()
+        val pluginClass = runCatching { loader.loadClass(className) }
+            .getOrElse { return Loaded(emptyList(), "class: ${it.javaClass.simpleName}") }
         val plugin = runCatching {
             pluginClass.getDeclaredConstructor().newInstance() as? Plugin
-        }.getOrNull() ?: return emptyList()
+        }.getOrElse { return Loaded(emptyList(), "create: ${it.javaClass.simpleName}") }
+            ?: return Loaded(emptyList(), "the class is not a plugin")
 
         plugin.filename = file.absolutePath
-        runCatching { plugin.load(context) }.getOrElse { return emptyList() }
 
-        return APIHolder.allProviders.filter { it.sourcePlugin == file.absolutePath }
+        // What the plugin registers is what it adds to CloudStream's holder. The providers used to be
+        // read back by the file they came from, which drops any provider added without CloudStream's
+        // own registration; taking the difference catches every provider, and the ones that did not
+        // stamp themselves are stamped here so a reload can still take them out again.
+        val before = APIHolder.allProviders.withLock { allProviders.toSet() }
+        val thrown = runCatching { plugin.load(context) }.exceptionOrNull()
+        val added = APIHolder.allProviders.withLock { allProviders.filter { it !in before } }
+        added.forEach { provider -> if (provider.sourcePlugin == null) provider.sourcePlugin = file.absolutePath }
+
+        val providers = APIHolder.allProviders.withLock {
+            allProviders.filter { it.sourcePlugin == file.absolutePath }
+        }
+
+        return Loaded(
+            providers = providers,
+            problem = when {
+                providers.isNotEmpty() -> null
+                thrown != null -> "load: ${thrown.javaClass.simpleName}"
+                else -> "no provider was registered"
+            },
+        )
     }
 }

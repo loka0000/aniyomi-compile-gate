@@ -63,6 +63,16 @@ object CloudStreamBridge {
     private val _installed = MutableStateFlow<List<InstalledCloudStreamPlugin>>(emptyList())
     val installed: StateFlow<List<InstalledCloudStreamPlugin>> = _installed.asStateFlow()
 
+    private val _providerCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    /** How many providers each installed plugin registered, by internal name. */
+    val providerCounts: StateFlow<Map<String, Int>> = _providerCounts.asStateFlow()
+
+    private val _loadProblems = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** Why a plugin registered nothing, by internal name. Empty for a plugin that loaded. */
+    val loadProblems: StateFlow<Map<String, String>> = _loadProblems.asStateFlow()
+
     private var started = false
 
     val isEnabled: Boolean get() = preferences.enabled().get()
@@ -171,6 +181,8 @@ object CloudStreamBridge {
         _installed.value = plugins
         if (!isEnabled) {
             _sources.value = emptyList()
+            _providerCounts.value = emptyMap()
+            _loadProblems.value = emptyMap()
             return@withContext
         }
 
@@ -179,13 +191,21 @@ object CloudStreamBridge {
         forgetLoaded(plugins.map { it.path }.toSet())
 
         val loaded = mutableListOf<AnimeSource>()
+        val counts = mutableMapOf<String, Int>()
+        val problems = mutableMapOf<String, String>()
         plugins.forEach { plugin ->
-            val providers = runCatching {
+            val result = runCatching {
                 CloudStreamPluginLoader.load(context, File(plugin.path))
-            }.getOrDefault(emptyList())
-            providers.forEach { provider -> loaded += CloudStreamSource(plugin, provider) }
+            }.getOrElse {
+                CloudStreamPluginLoader.Loaded(emptyList(), "load: ${it.javaClass.simpleName}")
+            }
+            result.providers.forEach { provider -> loaded += CloudStreamSource(plugin, provider) }
+            counts[plugin.internalName] = result.providers.size
+            result.problem?.let { problems[plugin.internalName] = it }
         }
         _sources.value = loaded
+        _providerCounts.value = counts
+        _loadProblems.value = problems
     }
 
     /** Whether this provider was registered by one of these plugin files. */
