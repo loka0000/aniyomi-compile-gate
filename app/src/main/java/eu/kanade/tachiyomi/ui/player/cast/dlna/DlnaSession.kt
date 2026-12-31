@@ -207,11 +207,15 @@ class DlnaSession(
         // subtitles, then watching the picture stop and start again on a copy that had been
         // re-encoded under him. The wait is named while it happens; a burn that fails starts the
         // cast without the subtitle and says so, rather than starting it and switching later.
+        val subtitleWanted = castSubtitleFor(video) != null
         val burned = burnForStart(video)
         val burnedLink = burned?.let { copy ->
             relay?.publishFile(Uri.fromFile(copy), "video/mp4")
         }
-        if (burned != null && burnedLink == null) {
+        // Said for a burn that failed as well as for a copy the set could not be handed: a burn
+        // that comes back empty - no ffmpeg, a subtitle with nothing to draw, a failed encode - used
+        // to start the cast in silence, and a subtitle he had picked then simply was not there.
+        if (subtitleWanted && (burned == null || burnedLink == null)) {
             context.toast(context.stringResource(AYMR.strings.cast_subtitle_not_carried))
         }
         val playUrl = burnedLink ?: url
@@ -322,9 +326,7 @@ class DlnaSession(
      */
     private suspend fun burnForStart(video: Video): File? {
         if (!Injekt.get<FeaturePreferences>().castSubtitles().get()) return null
-        val subtitle = CastSubtitleSource.current
-            ?.takeIf { it.videoUrl == video.videoUrl && it.hasSomething }
-            ?: return null
+        val subtitle = castSubtitleFor(video) ?: return null
         context.toast(context.stringResource(AYMR.strings.cast_subtitle_burning))
         return SubtitleBurn.await(
             context,
@@ -333,6 +335,13 @@ class DlnaSession(
             DlnaAudioGain.percent,
             currentEpisodeId,
         )
+    }
+
+    /** The subtitle selected for this video, when there is one this cast can carry. */
+    private fun castSubtitleFor(video: Video): CastSubtitle? {
+        if (!Injekt.get<FeaturePreferences>().castSubtitles().get()) return null
+        return CastSubtitleSource.current
+            ?.takeIf { it.videoUrl == video.videoUrl && it.hasSomething }
     }
 
     /** Waits for the set to stop loading the link it was handed. */

@@ -4,8 +4,10 @@ import android.content.Context
 import android.net.Uri
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.FFmpegKitConfig
+import com.arthenica.ffmpegkit.FFprobeKit
 import eu.kanade.tachiyomi.ui.player.engine.PlayerBufferCache
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import okhttp3.Headers
@@ -13,6 +15,7 @@ import tachiyomi.core.common.util.system.logcat
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.resume
 
 /**
  * The subtitle a cast is asked to carry.
@@ -69,6 +72,27 @@ object SubtitleBurn {
     private const val KEEP_MS = 3 * 24 * 60 * 60 * 1000L
 
     private const val AUDIO_BITRATE = 160_000
+
+    /** The font the burned picture is drawn with, and the folder libass reads it from. */
+    private const val FONT_ASSET_DIR = "fonts"
+
+    private const val FONT_FILE = "NotoSansArabic-Regular.ttf"
+
+    private const val FONT_LICENSE = "NotoSansArabic-LICENSE.txt"
+
+    private const val FONT_FAMILY = "Noto Sans Arabic"
+
+    /** How much of an embedded track is read to see whether there is text in it at all. */
+    private const val SAMPLE_SECONDS = 300
+
+    /** The most of a subtitle file that is read to look for text. */
+    private const val SUBTITLE_READ_BYTES = 4 * 1024 * 1024
+
+    /** Subtitle files that are pictures: nothing to read, and nothing that needs a font. */
+    private val BITMAP_FILES = listOf("sup", "sub", "idx", "vob")
+
+    /** Subtitle codecs that are pictures: libass draws text, so these would burn in as nothing. */
+    private val BITMAP_CODECS = listOf("hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub")
 
     /**
      * Who holds the one-at-a-time flag: 0 for nobody, otherwise the burn's own id.
@@ -175,7 +199,14 @@ object SubtitleBurn {
             // downloads folder is one - is not something ffmpeg can open at all, so it is handed a
             // token for a file this app has already opened instead.
             val input = inputFor(context, subtitle.videoUrl) ?: return@withContext null
-            val filter = subtitleFilter(subtitle, input) ?: return@withContext null
+            val filter = subtitleFilter(context, subtitle, input) ?: return@withContext null
+            // A burn over a track with nothing to draw finishes green and hands the set a picture
+            // with no subtitle on it - the cast then says it carried the subtitle and he waits for
+            // one that never comes. Read before the encode, not after.
+            if (!canDraw(context, subtitle, input, headers)) {
+                logcat(LogPriority.WARN) { "cast subtitles: the selected subtitle has nothing to draw" }
+                return@withContext null
+            }
             val command = buildList {
                 add("-y")
                 // Only a link takes headers: they are an option of ffmpeg's own network reader, and
@@ -360,7 +391,7 @@ object SubtitleBurn {
      * The style follows the bar the player already has: its size and its place on the screen, so a
      * burned subtitle sits where he put the one he watches on the phone.
      */
-    private fun subtitleFilter(subtitle: CastSubtitle, input: String): String? {
+    private fun subtitleFilter(context: Context, subtitle: CastSubtitle, input: String): String? {
         val source = when {
             subtitle.filePath != null -> subtitle.filePath
             // A track of the file itself is read from the same place the picture is read from.
@@ -369,13 +400,174 @@ object SubtitleBurn {
         }
         val index = subtitle.embeddedIndex?.let { ":si=$it" } ?: ""
         val size = subtitle.fontSize?.coerceIn(12, 64) ?: 22
-        // The path is escaped for ffmpeg's own filter syntax: a colon or a quote in a file name
-        // would otherwise end the filter early.
-        val escaped = source
-            .replace("\\", "\\\\")
-            .replace(":", "\\:")
-            .replace("'", "\\'")
-        return "subtitles='$escaped'$index:force_style='FontSize=$size,Outline=1,Shadow=0'"
+        // The font travels with the app and the style names it: the encoder has none of the phone's
+        // fonts, so an Arabic subtitle was drawn in whatever it fell back to - empty boxes for the
+        // letters it had no glyph for - and the burn looked like a subtitle that had not been
+        // carried. libass reads a folder, not an asset, so the font is unpacked first.
+        val fonts = fontDir(context)?.let { ":fontsdir='${escapeFilterPath(it.absolutePath)}'" } ?: ""
+        return "subtitles='${escapeFilterPath(source)}'$index$fonts" +
+            ":force_style='FontName=$FONT_FAMILY,FontSize=$size,Outline=1,Shadow=0'"
+    }
+
+    /** A path as ffmpeg's own filter syntax takes it: a colon or a quote would end the filter. */
+    private fun escapeFilterPath(path: String): String = path
+        .replace("\\", "\\\\")
+        .replace(":", "\\:")
+        .replace("'", "\\'")
+
+    /**
+     * The folder libass reads its fonts from, unpacked from the app's assets.
+     *
+     * Unpacked once and kept: the file is the same one every burn, and copying a quarter of a
+     * megabyte before every cast would be work for nothing.
+     */
+    private fun fontDir(context: Context): File? {
+        val dir = File(dir(context), FONT_ASSET_DIR)
+        val font = File(dir, FONT_FILE)
+        if (font.length() > 0L) return dir
+        return runCatching {
+            dir.mkdirs()
+            listOf(FONT_FILE, FONT_LICENSE).forEach { name ->
+                val target = File(dir, name)
+                context.assets.open("$FONT_ASSET_DIR/$name").use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+            dir.takeIf { font.length() > 0L }
+        }.getOrNull()
+    }
+
+    /**
+     * Whether the chosen subtitle has something to draw.
+     *
+     * What cannot be judged is not failed: a probe that does not answer, or a file that cannot be
+     * read, leaves the burn to run as it did before.
+     */
+    private suspend fun canDraw(
+        context: Context,
+        subtitle: CastSubtitle,
+        input: String,
+        headers: Headers?,
+    ): Boolean {
+        val file = subtitle.filePath
+        if (file != null) {
+            val extension = file.substringAfterLast('.', "")
+            if (BITMAP_FILES.any { it.equals(extension, ignoreCase = true) }) return true
+            val text = runCatching { readSubtitleFile(context, file) }.getOrNull() ?: return true
+            return textDraws(text)
+        }
+        val index = subtitle.embeddedIndex ?: return false
+        val codec = subtitleCodec(input, headers, index) ?: return true
+        if (BITMAP_CODECS.any { codec.startsWith(it) }) return false
+        val sample = sampleSubtitle(context, input, headers, index) ?: return true
+        return textDraws(sample)
+    }
+
+    /** A subtitle file's text, whichever way it is addressed. */
+    private fun readSubtitleFile(context: Context, file: String): String? {
+        val stream = when {
+            file.startsWith("content://") -> context.contentResolver.openInputStream(Uri.parse(file))
+            else -> File(file.removePrefix("file://")).inputStream()
+        } ?: return null
+        return stream.use { input ->
+            val bytes = ByteArray(SUBTITLE_READ_BYTES)
+            var read = 0
+            while (read < bytes.size) {
+                val count = input.read(bytes, read, bytes.size - read)
+                if (count <= 0) break
+                read += count
+            }
+            String(bytes, 0, read, Charsets.UTF_8)
+        }
+    }
+
+    /** Whether a subtitle's text holds at least one cue that puts something on the screen. */
+    private fun textDraws(text: String): Boolean = text.lineSequence().any { raw ->
+        var line = raw.trim()
+        // Structure, not speech: a section header, a comment, a WebVTT marker, a cue's number, or
+        // its timing.
+        if (line.isEmpty()) return@any false
+        if (line.startsWith("[") && line.endsWith("]")) return@any false
+        if (line.startsWith(";")) return@any false
+        if (line.startsWith("WEBVTT")) return@any false
+        if (line.all { it.isDigit() }) return@any false
+        if (line.contains("-->")) return@any false
+        // An event line of an ASS file carries nine fields before the text it draws.
+        if (line.startsWith("Dialogue:", ignoreCase = true)) {
+            var commas = 0
+            var cut = 0
+            line.forEachIndexed { index, character ->
+                if (character == ',' && commas < 9) {
+                    commas++
+                    cut = index + 1
+                }
+            }
+            if (commas < 9) return@any false
+            line = line.substring(cut)
+        }
+        // Override tags and markup draw nothing on their own.
+        line = line.replace(Regex("\\{[^}]*\\}"), " ").replace(Regex("<[^>]*>"), " ")
+        line.any { it.isLetterOrDigit() }
+    }
+
+    /** The codec of one subtitle stream of the video, or null when the probe does not say. */
+    private suspend fun subtitleCodec(input: String, headers: Headers?, index: Int): String? =
+        suspendCancellableCoroutine { continuation ->
+            val command = buildList {
+                add("-v quiet")
+                if (input.startsWith("http")) {
+                    headerArgument(headers)?.let { addAll(listOf("-headers", it)) }
+                }
+                addAll(listOf("-select_streams", "s:$index"))
+                addAll(listOf("-show_entries", "stream=codec_name"))
+                addAll(listOf("-of", "default=noprint_wrappers=1:nokey=1"))
+                add(tokenOf(input))
+            }.joinToString(" ")
+            val session = FFprobeKit.executeWithArgumentsAsync(FFmpegKitConfig.parseArguments(command)) {
+                val codec = if (it.returnCode?.isValueSuccess == true) {
+                    it.output.lineSequence().map(String::trim).firstOrNull { line -> line.isNotEmpty() }
+                } else {
+                    null
+                }
+                continuation.resume(codec)
+            }
+            continuation.invokeOnCancellation { runCatching { session.cancel() } }
+        }
+
+    /** The first minutes of an embedded track as text, or null when they cannot be read. */
+    private suspend fun sampleSubtitle(
+        context: Context,
+        input: String,
+        headers: Headers?,
+        index: Int,
+    ): String? {
+        val sample = File(context.cacheDir, "cast-sub-sample-${System.nanoTime()}.srt")
+        return try {
+            val command = buildList {
+                add("-y -v quiet")
+                if (input.startsWith("http")) {
+                    headerArgument(headers)?.let { addAll(listOf("-headers", it)) }
+                }
+                addAll(listOf("-i", tokenOf(input)))
+                addAll(listOf("-map", "0:s:$index"))
+                // A sample, not the episode: five minutes of a dialogue track say whether there is
+                // text in it, and reading the whole file here would read it twice before the burn.
+                addAll(listOf("-t", SAMPLE_SECONDS.toString()))
+                addAll(listOf("-f", "srt"))
+                add(sample.absolutePath)
+            }.joinToString(" ")
+            val read = suspendCancellableCoroutine { continuation ->
+                val session = FFmpegKit.executeAsync(
+                    command,
+                    { done -> continuation.resume(done.returnCode?.isValueSuccess == true) },
+                    null,
+                )
+                continuation.invokeOnCancellation { runCatching { FFmpegKit.cancel(session.sessionId) } }
+            }
+            sample.takeIf { read && it.length() > 0L }?.readText()
+        } finally {
+            runCatching { sample.delete() }
+        }
     }
 
     /** Keeps the newest burned copies, and drops the rest so the cache has a bound. */
