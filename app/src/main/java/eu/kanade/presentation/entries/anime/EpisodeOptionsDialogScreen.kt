@@ -675,6 +675,7 @@ private fun VideoList(
                         sizeAsked = videoSizes.containsKey(currentVideo.videoUrl),
                         sizeFormat = { android.text.format.Formatter.formatFileSize(context, it) },
                         unknown = stringResource(AYMR.strings.video_size_unknown),
+                        downloadedLabel = stringResource(MR.strings.label_downloaded),
                     ),
                     icon = null,
                     onClick = { onShowAllQualities(true) },

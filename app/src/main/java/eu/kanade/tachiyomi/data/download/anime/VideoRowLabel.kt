@@ -58,13 +58,16 @@ object VideoRowLabel {
         sizeAsked: Boolean,
         sizeFormat: (Long) -> String,
         unknown: String,
+        downloadedLabel: String,
     ): String {
         val title = video.videoTitle
         val parts = mutableListOf<String>()
         // The downloaded episode is one file on this phone with one shape; a quality would be a guess
-        // about it, so its row says what it is and how big, and nothing about a height.
+        // about it, so its row says what it is and how big, and nothing about a height. The word is
+        // the app's own: the marker itself is English, and the row read «download · 350 MB» in an
+        // Arabic app.
         if (title == DOWNLOADED_MARKER) {
-            parts.add(title)
+            parts.add(downloadedLabel)
             if (size != null) parts.add(sizeFormat(size))
             return parts.joinToString(" · ")
         }

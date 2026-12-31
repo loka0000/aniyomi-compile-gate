@@ -58,6 +58,7 @@ import eu.kanade.tachiyomi.ui.player.controls.components.VisibilityButton
 import eu.kanade.tachiyomi.ui.player.settings.OrderNetwork
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import eu.kanade.tachiyomi.ui.player.settings.Visibility
+import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.material.DISABLED_ALPHA
 import tachiyomi.presentation.core.components.material.padding
@@ -682,6 +683,7 @@ private fun VideoText(
             sizeAsked = size != null || sizeAsked,
             sizeFormat = { Formatter.formatShortFileSize(context, it) },
             unknown = unknown,
+            downloadedLabel = stringResource(MR.strings.label_downloaded),
         ),
         fontStyle = if (selected) FontStyle.Italic else FontStyle.Normal,
         fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Normal,

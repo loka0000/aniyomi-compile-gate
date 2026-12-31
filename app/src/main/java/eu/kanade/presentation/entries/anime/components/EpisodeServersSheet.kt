@@ -56,6 +56,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.entries.anime.model.Anime
 import tachiyomi.domain.feature.service.FeaturePreferences
 import tachiyomi.domain.items.episode.model.Episode
+import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
@@ -393,6 +394,7 @@ fun EpisodeServersSheet(
                                         sizeAsked = videoSizes.containsKey(video.videoUrl),
                                         sizeFormat = { Formatter.formatFileSize(context, it) },
                                         unknown = stringResource(AYMR.strings.video_size_unknown),
+                                        downloadedLabel = stringResource(MR.strings.label_downloaded),
                                     ),
                                 )
                             },
