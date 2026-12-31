@@ -117,11 +117,9 @@ fun ContinueWatchingRow(
 ) {
     val preferences = remember { Injekt.get<PlayerPreferences>() }
     // His own "mark as watched" point. Collected, and handed to the loader below, so the card and
-    // the series bar both decide "finished" from the same number.
-    // This series' own mark when it has one: a series set to 50% is finished at 50% here too.
-    val progressThreshold by remember(animeId) {
-        mutableStateOf(preferences.watchedFraction(animeId))
-    }
+    // the series bar both decide "finished" from the same number. A row carries many series, so the
+    // per-series mark is asked inside the loader, once per series.
+    val progressThreshold by preferences.progressPreference().collectAsState()
     val expandedPreference = remember { preferences.continueWatchingExpanded() }
     var expanded by remember { mutableStateOf(expandedPreference.get()) }
     // The series he took out of the row, each with the history time it had when he took it out:
@@ -537,7 +535,10 @@ private suspend fun loadContinueWatching(progressThreshold: Float): List<Continu
                             ?: return@async null
                         val candidate: Episode
                         val progress: Float
-                        val unfinished = last.takeIf { !it.isFinished(progressThreshold) }
+                        // This series' own mark when it has one: a series set to 50% is finished at
+                        // 50% here as it is in the player.
+                        val threshold = playerPreferences.watchedFraction(row.animeId)
+                        val unfinished = last.takeIf { !it.isFinished(threshold) }
                         if (unfinished != null) {
                             candidate = unfinished
                             progress = unfinished.fractionSeen()
