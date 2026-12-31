@@ -104,10 +104,19 @@ class BackupRestorer(
         mangaSourceMapping = backup.backupSources.associate { it.sourceId to it.name }
 
         if (options.libraryEntries) {
-            restoreAmount += backup.backupManga.size + backup.backupAnime.size
+            // Counted the way the steps count themselves down: once per anime *root*, because a
+            // season is restored inside its parent's own step, and once per manga. Counting every
+            // anime row made the total larger than the work, so the bar stopped short and the
+            // notification then said the restore had finished.
+            val animeRoots = backup.backupAnime.count { anime ->
+                anime.parentId == null || backup.backupAnime.none { parent -> parent.id == anime.parentId }
+            }
+            restoreAmount += backup.backupManga.size + animeRoots
         }
         if (options.categories) {
-            restoreAmount += 2 // +2 for anime and manga categories
+            // One step, not two: the category restorer writes the anime and manga categories in one
+            // step and reports once when both are done.
+            restoreAmount += 1
         }
         if (options.appSettings) {
             restoreAmount += 1
