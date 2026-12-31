@@ -11,6 +11,7 @@ import eu.kanade.domain.entries.anime.interactor.EnsureAnimeVideosLibrary
 import eu.kanade.tachiyomi.data.download.DownloadFailure
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.source.anime.AnimeVideosSource
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,8 +20,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import logcat.LogPriority
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.source.anime.service.AnimeSourceManager
+import tachiyomi.i18n.aniyomi.AYMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.concurrent.ConcurrentHashMap
@@ -105,6 +108,9 @@ class SocialDownloadService : Service() {
             logcat(LogPriority.INFO) {
                 "That link is already downloading; refused the second share and kept the card"
             }
+            // Said on the screen: the dialog has closed by now, so a refusal with no word looked
+            // like a share that did nothing.
+            withUIContext { toast(AYMR.strings.social_download_already) }
             return START_NOT_STICKY
         }
         running.incrementAndGet()
