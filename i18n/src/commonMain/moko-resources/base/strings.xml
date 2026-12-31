@@ -559,6 +559,8 @@
     <string name="invalid_backup_file_unknown">Backup file is corrupted</string>
     <string name="backup_restore_missing_sources">Missing sources:</string>
     <string name="backup_restore_missing_trackers">Trackers this app does not have:</string>
+    <string name="restore_confirm_title">Restore this backup?</string>
+    <string name="restore_confirm_body">Restoring puts the app back to what this backup holds: the episodes in it are added, and what you have watched and how far you got go back to the backup unless what is on the device is further along, in which case yours stays. Series go back to the categories they were in when the backup was made, and a series in no category in the backup leaves its categories now. Trackers you are not signed into are skipped.</string>
     <string name="backup_restore_signed_out_trackers">Trackers you are not signed into:</string>
     <string name="backup_restore_signed_out_trackers_what">Sign in to them before restoring, so the progress the backup carries is written to them. Restoring without them keeps the rest.</string>
     <string name="backup_restore_content_full">You may need to install any missing extensions and log in to tracking services afterwards to use them.</string>

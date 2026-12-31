@@ -168,15 +168,13 @@ class MangaRestorer(
                         id = dbChapter.id,
                         bookmark = chapter.bookmark || dbChapter.bookmark,
                     )
+                // Newer wins here too: an old backup must not un-read a chapter he has read since,
+                // and the page he reached is the further of the two.
                 if (dbChapter.read && !updatedChapter.read) {
-                    updatedChapter = updatedChapter.copy(
-                        read = true,
-                        lastPageRead = dbChapter.lastPageRead,
-                    )
-                } else if (updatedChapter.lastPageRead == 0L && dbChapter.lastPageRead != 0L) {
-                    updatedChapter = updatedChapter.copy(
-                        lastPageRead = dbChapter.lastPageRead,
-                    )
+                    updatedChapter = updatedChapter.copy(read = true)
+                }
+                if (dbChapter.lastPageRead > updatedChapter.lastPageRead) {
+                    updatedChapter = updatedChapter.copy(lastPageRead = dbChapter.lastPageRead)
                 }
                 updatedChapter
             }

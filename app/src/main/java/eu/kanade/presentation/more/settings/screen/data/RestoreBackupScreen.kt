@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
@@ -50,6 +52,9 @@ class RestoreBackupScreen(
         val navigator = LocalNavigator.currentOrThrow
         val model = rememberScreenModel { RestoreBackupScreenModel(context, uri) }
         val state by model.state.collectAsState()
+        // A restore writes over what is on the device now, so it is not one tap away: the button asks,
+        // and the question says in full what it replaces.
+        var confirming by remember { mutableStateOf(false) }
 
         Scaffold(
             topBar = {
@@ -64,10 +69,7 @@ class RestoreBackupScreen(
                 contentPadding = contentPadding,
                 actionLabel = stringResource(MR.strings.action_restore),
                 actionEnabled = state.canRestore && state.options.canRestore(),
-                onClickAction = {
-                    model.startRestore()
-                    navigator.pop()
-                },
+                onClickAction = { confirming = true },
             ) {
                 if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
                     item {
@@ -95,6 +97,30 @@ class RestoreBackupScreen(
                     errorMessageItem(state.error)
                 }
             }
+        }
+
+        if (confirming) {
+            AlertDialog(
+                onDismissRequest = { confirming = false },
+                title = { Text(stringResource(MR.strings.restore_confirm_title)) },
+                text = { Text(stringResource(MR.strings.restore_confirm_body)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirming = false
+                            model.startRestore()
+                            navigator.pop()
+                        },
+                    ) {
+                        Text(stringResource(MR.strings.action_restore))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirming = false }) {
+                        Text(stringResource(MR.strings.action_cancel))
+                    }
+                },
+            )
         }
     }
 

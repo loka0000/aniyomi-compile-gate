@@ -210,14 +210,19 @@ class AnimeRestorer(
                         bookmark = episode.bookmark || dbEpisode.bookmark,
                         fillermark = episode.fillermark || dbEpisode.fillermark,
                     )
+                // Newer wins for what he has watched. An old backup used to write its own state over
+                // his: an episode he had watched since went back to unwatched, and a position he had
+                // reached went backwards. Watched stays watched, and the further position wins.
                 if (dbEpisode.seen && !updatedEpisode.seen) {
+                    updatedEpisode = updatedEpisode.copy(seen = true)
+                }
+                if (
+                    progress(dbEpisode.lastSecondSeen, dbEpisode.totalSeconds) >
+                    progress(updatedEpisode.lastSecondSeen, updatedEpisode.totalSeconds)
+                ) {
                     updatedEpisode = updatedEpisode.copy(
-                        seen = true,
                         lastSecondSeen = dbEpisode.lastSecondSeen,
-                    )
-                } else if (updatedEpisode.lastSecondSeen == 0L && dbEpisode.lastSecondSeen != 0L) {
-                    updatedEpisode = updatedEpisode.copy(
-                        lastSecondSeen = dbEpisode.lastSecondSeen,
+                        totalSeconds = dbEpisode.totalSeconds,
                     )
                 }
                 updatedEpisode
@@ -298,6 +303,13 @@ class AnimeRestorer(
             }
         }
     }
+
+    /**
+     * How far into an episode a position is: a fraction of its length, or the raw position when the
+     * length is not known, so two positions can be compared whichever one is longer.
+     */
+    private fun progress(position: Long, totalSeconds: Long): Double =
+        if (totalSeconds > 0) position.toDouble() / totalSeconds else position.toDouble()
 
     private suspend fun updateExistingEpisodes(episodes: List<Episode>) {
         handler.await(true) {
