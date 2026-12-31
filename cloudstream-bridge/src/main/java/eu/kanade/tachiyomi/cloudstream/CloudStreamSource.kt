@@ -94,7 +94,7 @@ class CloudStreamSource(
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e) { "${provider.name}: search failed" }
             throw e
-        }
+        } ?: return AnimesPage(emptyList(), false)
         return AnimesPage(result.items.map { it.toSAnime() }, result.hasNext)
     }
 
