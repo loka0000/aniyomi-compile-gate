@@ -1147,7 +1147,8 @@ class AnimeDownloader(
         (source as? AnimeHttpSource)?.client ?: Injekt.get<NetworkHelper>().client
 
     /** The headers a source sends, when it has any: a source without them asks for none. */
-    private fun headersOf(source: AnimeSource): Headers? = (source as? AnimeHttpSource)?.headers
+    private fun headersOf(source: AnimeSource): Headers =
+        (source as? AnimeHttpSource)?.headers ?: Headers.headersOf()
 
     /** Plain HTTP files can be fetched over several connections at once. */
     private fun shouldDownloadInParallel(video: Video?): Boolean {
