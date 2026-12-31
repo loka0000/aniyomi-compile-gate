@@ -152,9 +152,13 @@ object CatalogPlayback {
                             runCatching { source.getSearchAnime(1, query, source.getFilterList()) }.getOrNull()
                         }?.animes.orEmpty()
                     }.flatten()
-                    answers.firstOrNull { normalize(it.title) == wanted }
+                    // Only an answer that is this title. Taking the first answer whatever it was let
+                    // an extension that ignores the query and hands back its front page win, and the
+                    // episode was then played from that stranger: press episode 5, get episode 5 of
+                    // something else.
+                    answers.filter { isThisTitle(wanted, it.title) }
+                        .minByOrNull { distance(wanted, it.title) }
                         ?.let { Candidate(source, it) }
-                        ?: answers.firstOrNull()?.let { Candidate(source, it) }
                 }
             }.awaitAll().filterNotNull()
         }
@@ -166,6 +170,27 @@ object CatalogPlayback {
                 else -> 2
             }
         }.take(MAX_CANDIDATES)
+    }
+
+    /**
+     * Whether an answer's title is the one that was searched for.
+     *
+     * Exact, or one of the two begins with the other: a tracker writes «اسم العمل» and an extension
+     * may carry «اسم العمل الموسم الثاني», which is the same series. Anything looser lets a source
+     * that answers its own front page through, and a press then plays a different series' episode.
+     */
+    private fun isThisTitle(wanted: String, answer: String): Boolean {
+        val other = normalize(answer)
+        if (other.isEmpty()) return false
+        if (other == wanted) return true
+        if (wanted.length < 4 || other.length < 4) return false
+        return other.startsWith(wanted) || wanted.startsWith(other)
+    }
+
+    /** How far an answer's title is from the one searched for, for ranking the ones that match. */
+    private fun distance(wanted: String, answer: String): Int {
+        val other = normalize(answer)
+        return if (other == wanted) 0 else kotlin.math.abs(other.length - wanted.length) + 1
     }
 
     /** The episode's servers and videos, from this extension. */
