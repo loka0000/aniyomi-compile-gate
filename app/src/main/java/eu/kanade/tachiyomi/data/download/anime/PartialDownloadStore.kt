@@ -27,6 +27,14 @@ data class ByteRangePart(val start: Long, val end: Long) {
 @Serializable
 data class PartialDownloadState(
     val fingerprint: String = "",
+    /**
+     * Which playlist the saved segments belong to, when the download is a playlist.
+     *
+     * Its own field, not part of [fingerprint]: the fingerprint is also what the play-while-
+     * downloading path compares against, and a value carrying a suffix there never matched, so a
+     * download already on the phone was refused as "another rendition" every time.
+     */
+    val playlistHash: Int? = null,
     val totalBytes: Long = 0L,
     val etag: String? = null,
     val lastModified: String? = null,

@@ -98,9 +98,10 @@ class HlsDownloader(client: OkHttpClient) {
         // different list of segments - a re-served playlist, another rendition, a shifted window - is
         // a different download, and joining the old bytes behind the new list gave a file that
         // looked complete with the wrong pieces in it. The count alone was no evidence at all.
-        val playlistFingerprint = "$fingerprint:${plan.segments.joinToString(",").hashCode()}"
+        val playlistHash = plan.segments.joinToString(",").hashCode()
         val resumed = resume?.takeIf {
-            it.fingerprint == playlistFingerprint &&
+            it.fingerprint == fingerprint &&
+                it.playlistHash == playlistHash &&
                 it.segments.isNotEmpty() &&
                 it.totalBytes == plan.segments.size.toLong()
         }
@@ -116,7 +117,8 @@ class HlsDownloader(client: OkHttpClient) {
             dir.listFiles()?.forEach { it.delete() }
         }
         var state = resumed ?: PartialDownloadState(
-            fingerprint = playlistFingerprint,
+            fingerprint = fingerprint,
+            playlistHash = playlistHash,
             totalBytes = plan.segments.size.toLong(),
         )
         onState(state)
