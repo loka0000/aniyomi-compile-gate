@@ -135,10 +135,11 @@ private fun DownloadingIndicator(
         // A paused download is not a running one: it drew the same frozen ring, or an empty one at
         // 0%, so a queue he had paused still looked like it was working.
         val paused = downloadState == MangaDownload.State.PAUSED
-        val indeterminate = !paused && (
-            downloadState == MangaDownload.State.QUEUE ||
-                (downloadState == MangaDownload.State.DOWNLOADING && downloadProgress == 0)
-            )
+        val indeterminate = !paused && when (downloadState) {
+            MangaDownload.State.QUEUE -> true
+            MangaDownload.State.DOWNLOADING -> downloadProgress == 0
+            else -> false
+        }
         if (indeterminate) {
             arrowColor = strokeColor
             CircularProgressIndicator(
