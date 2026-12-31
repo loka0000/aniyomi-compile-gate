@@ -993,12 +993,19 @@ class AnimeDownloader(
                     // If videoFile is not existing then download it
                     if (preferences.useExternalDownloader().get() == download.changeDownloader) {
                         progressJob = scope.launch {
+                            var lastPercent = -1
                             while (download.status == AnimeDownload.State.DOWNLOADING) {
                                 delay(50)
                                 // Checked again after the delay: a pause that lands during it must not be
                                 // overwritten by one more «downloading N%» card - that card is ongoing, offers
                                 // a Pause button that stops nothing, and cannot be swiped away.
-                                if (download.status == AnimeDownload.State.DOWNLOADING) {
+                                // Posted when the whole percentage moves, not every 50 ms: the card was
+                                // rebuilt and posted twenty times a second per transfer, sixty a second
+                                // with the default three slots, to say the same number again.
+                                if (download.status == AnimeDownload.State.DOWNLOADING &&
+                                    download.progress != lastPercent
+                                ) {
+                                    lastPercent = download.progress
                                     notifier.onProgressChange(download)
                                 }
                             }
