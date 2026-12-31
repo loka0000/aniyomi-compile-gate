@@ -79,6 +79,9 @@ fun SubtitleCoverBar(
         // changes once, when the finger leaves.
         var dragX by remember { mutableFloatStateOf(0f) }
         var dragY by remember { mutableFloatStateOf(0f) }
+        // A long press that is released without moving still ends with an up event, and the tap
+        // detector would read that as a tap on the video and toggle the controls.
+        var longPressed by remember { mutableStateOf(false) }
         val latestCenterX by rememberUpdatedState(centerX)
         val latestCenterY by rememberUpdatedState(centerY)
         val latestOnCenterChange by rememberUpdatedState(onCenterChange)
@@ -105,6 +108,7 @@ fun SubtitleCoverBar(
                         Modifier.pointerInput(screenWidth, screenHeight, barWidthPx, barHeightPx) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = {
+                                    longPressed = true
                                     dragX = 0f
                                     dragY = 0f
                                 },
@@ -114,10 +118,12 @@ fun SubtitleCoverBar(
                                     dragY += amount.y
                                 },
                                 onDragCancel = {
+                                    longPressed = false
                                     dragX = 0f
                                     dragY = 0f
                                 },
                                 onDragEnd = {
+                                    longPressed = false
                                     // The bar keeps its size, so its centre is held far enough from
                                     // the edges that no part of it can leave the screen.
                                     val halfWidth = barWidthPx / 2f / screenWidth
@@ -137,11 +143,19 @@ fun SubtitleCoverBar(
                         // topmost pointer node: while it could be moved, every tap inside its
                         // rectangle was swallowed - no controls, no double-tap seek. The same
                         // gestures are answered here instead.
-                        .pointerInput(Unit) {
+                        .pointerInput(latestCenterX, widthFraction) {
                             detectTapGestures(
-                                onTap = { onTap() },
+                                onTap = {
+                                    if (longPressed) longPressed = false else onTap()
+                                },
                                 onDoubleTap = { offset ->
-                                    onDoubleTap((offset.x / size.width).coerceIn(0f, 1f))
+                                    // A fraction of the screen, not of the bar: the player decides the
+                                    // side with the same 0.4/0.6 thresholds the gesture layer uses,
+                                    // and a tap inside a bar at the right edge was arriving as a tap
+                                    // at the left.
+                                    val left = latestCenterX - widthFraction / 2f
+                                    val across = left + (offset.x / size.width) * widthFraction
+                                    onDoubleTap(across.coerceIn(0f, 1f))
                                 },
                             )
                         }
