@@ -32,7 +32,10 @@ object TrailerFinder {
 
     /** The mobile site, so the results fit the small window instead of the desktop layout. */
     private const val YOUTUBE_SEARCH = "https://m.youtube.com/results?search_query="
-    private const val YOUTUBE_EMBED = "https://www.youtube.com/embed/"
+    const val YOUTUBE_EMBED = "https://www.youtube.com/embed/"
+
+    /** The player's own address, so a caller can tell an embed from a page. */
+    const val EMBED_PREFIX = YOUTUBE_EMBED
 
     /** A YouTube video id is eleven characters of this alphabet and nothing else. */
     private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
@@ -53,7 +56,8 @@ object TrailerFinder {
         YOUTUBE_SEARCH + URLEncoder.encode("${title.trim()} trailer", "UTF-8")
 
     /** A video he picked, played inside the popup's window rather than on a page of its own. */
-    fun embedUrl(videoId: String): String = "$YOUTUBE_EMBED$videoId?autoplay=1&rel=0"
+    fun embedUrl(videoId: String): String =
+        "$YOUTUBE_EMBED$videoId?autoplay=1&rel=0&playsinline=1&modestbranding=1&fs=1"
 
     /**
      * The video id in a YouTube link, or null when the link is not a video (a channel, a playlist,

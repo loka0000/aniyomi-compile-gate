@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,6 +42,11 @@ import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+
+/** A desktop browser's own name, so the embedded player draws its player and not its app banner. */
+private const val DESKTOP_USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Chrome/124.0.0.0 Safari/537.36"
 
 /** The video he picked, and where it came from, so the line under it can say which. */
 private data class PlayingTrailer(val videoId: String, val source: String)
@@ -78,11 +84,14 @@ fun TrailerPopup(title: String, onDismiss: () -> Unit) {
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.92f),
+            // The window is the screen: a trailer watched in a strip of it is not watched at all.
+            modifier = Modifier
+                .fillMaxWidth(0.98f)
+                .fillMaxHeight(0.92f),
             shape = MaterialTheme.shapes.large,
             tonalElevation = 6.dp,
         ) {
-            Column {
+            Column(modifier = Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -107,6 +116,9 @@ fun TrailerPopup(title: String, onDismiss: () -> Unit) {
                             url = TrailerFinder.embedUrl(current.videoId),
                             onVideo = { playing = PlayingTrailer(it, "YouTube") },
                             onFailed = {},
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f),
                         )
                         Row(
                             modifier = Modifier
@@ -161,6 +173,9 @@ fun TrailerPopup(title: String, onDismiss: () -> Unit) {
                                 url = TrailerFinder.searchUrl(title),
                                 onVideo = { playing = PlayingTrailer(it, "YouTube") },
                                 onFailed = { searchFailed = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
                             )
                         }
                         Text(
@@ -220,23 +235,26 @@ private fun TrailerWeb(
     url: String,
     onVideo: (String) -> Unit,
     onFailed: () -> Unit,
+    modifier: Modifier,
 ) {
     key(url) {
         var progress by remember { mutableStateOf(0) }
         // A plain holder, not state: the view is created during layout and only read on dispose.
         val holder = remember { arrayOfNulls<WebView>(1) }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f),
-        ) {
+        Box(modifier = modifier) {
             AndroidView(
                 factory = { context ->
                     WebView(context).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
+                        // The embedded player, asked for as a desktop browser, is the player without
+                        // YouTube's mobile app banner: the bar that took the top of the box and left
+                        // a thumbnail under it.
+                        if (url.startsWith(TrailerFinder.EMBED_PREFIX)) {
+                            settings.userAgentString = DESKTOP_USER_AGENT
+                        }
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView, newProgress: Int) {
                                 progress = newProgress
