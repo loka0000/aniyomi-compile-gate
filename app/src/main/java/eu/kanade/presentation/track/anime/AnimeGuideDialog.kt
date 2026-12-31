@@ -344,7 +344,9 @@ fun AnimeGuideDialog(
                     .map { block.service to it }
             }
         if (chosen.isEmpty()) {
-            onDismiss()
+            // Nothing ticked is not a reason to throw the guide away - and a confirm pressed while
+            // the search is still running closed it and lost the search. The button is disabled in
+            // both cases; this is the guard behind it.
             return
         }
         saving = true
@@ -515,6 +517,9 @@ fun AnimeGuideDialog(
     val ordered = state.blocks.sortedBy { block -> services.indexOf(block.service) }
     // The services that could not be reached, in the order he has them, each with its own way back.
     val unreachable = services.filter { it.key in state.failed }
+    // The services that cannot be asked at all: their row says what they need, and no search of
+    // theirs ever ran, so an empty result under them would be a claim that nothing was found.
+    val setupNeeded = services.filter { it.needsSetup }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(text = stringResource(AYMR.strings.guide_title)) },
@@ -595,7 +600,7 @@ fun AnimeGuideDialog(
                             )
                         }
                     }
-                    services.filter { it.needsSetup }.forEach { service ->
+                    setupNeeded.forEach { service ->
                         item(key = "setup-${service.key}") {
                             GuideNeedsSetupRow(service)
                         }
@@ -609,7 +614,9 @@ fun AnimeGuideDialog(
                             )
                         }
                     }
-                    if (ordered.isEmpty() && unreachable.isEmpty() && !searching) {
+                    // A catalogue that needs a key was never asked, so «nothing found» under its
+                    // setup row claimed a search that did not happen.
+                    if (ordered.isEmpty() && unreachable.isEmpty() && setupNeeded.isEmpty() && !searching) {
                         item {
                             Text(
                                 text = stringResource(
@@ -626,7 +633,12 @@ fun AnimeGuideDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { confirm() }) {
+            TextButton(
+                onClick = { confirm() },
+                // Nothing to confirm yet: no tick, or a search still running. Pressed anyway it
+                // used to close the whole guide and throw the search away.
+                enabled = state.selected.isNotEmpty() && !searching && !saving,
+            ) {
                 Text(text = stringResource(AYMR.strings.guide_confirm))
             }
         },
