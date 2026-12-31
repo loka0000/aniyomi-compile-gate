@@ -978,7 +978,7 @@ object AnimeParts {
         val strikes = stored.firstOrNull { it.startsWith("$key|") }?.substringAfter('|')?.toIntOrNull() ?: 0
         val next = strikes + 1
         val kept = stored.filterNot { it.startsWith("$key|") }
-        preferences.set(kept + "$key|$next")
+        preferences.set(kept.toSet() + "$key|$next")
         return next < DEAD_AFTER
     }
 
