@@ -110,6 +110,15 @@ object CloudflareBypass {
     @Volatile private var cachedUserAgent: String? = null
 
     /**
+     * The browser each site's clearance was earned with, by host.
+     *
+     * One agent for every site was the same as no agent at all: a site was given a browser its
+     * clearance was not earned with, Cloudflare refused the cookie, and the panel came back. The
+     * single value stays as the one used when a site has none of its own.
+     */
+    private val hostAgents = ConcurrentHashMap<String, String>()
+
+    /**
      * The sites this bypass looks after: the ones an installed extension lives on, and any site it
      * has solved for. Nothing outside this set is touched, so the app's own traffic and every other
      * host keep the browser they always presented.
@@ -280,7 +289,7 @@ object CloudflareBypass {
         val host = request.url.host
         if (host !in managedHosts) return request
         if (!shouldRunOn(host)) return request
-        val userAgent = browserUserAgent() ?: return request
+        val userAgent = browserUserAgent(host) ?: return request
         if (request.header("User-Agent") == userAgent) return request
         return request.newBuilder().header("User-Agent", userAgent).build()
     }
@@ -350,7 +359,7 @@ object CloudflareBypass {
             if (failedAt[target.host]?.let { now() - it < FAILED_RETRY_MS } == true) continue
             // A clearance in the store is not a reason to skip the site: a cookie that outlived what
             // the site gave it looks alive here and is dead there, and the only way to know is to ask.
-            when (needsChallenge(target.url, browserUserAgent() ?: target.userAgent)) {
+            when (needsChallenge(target.url, browserUserAgent(target.host) ?: target.userAgent)) {
                 null -> {
                     logcat { "cloudflare: ${target.host} could not be asked" }
                     record(target, Result.UNKNOWN)
@@ -657,9 +666,11 @@ object CloudflareBypass {
                 // the first one gave every other site the first site's agent after a restart, and
                 // its clearance was refused as a stranger's cookie. The agent kept in memory is the
                 // one the last line names, which is the one a solve will present.
-                parts.getOrNull(2)
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { cachedUserAgent = it }
+                val agent = parts.getOrNull(2)?.takeIf { it.isNotBlank() }
+                if (agent != null) {
+                    url.toHttpUrlOrNull()?.host?.let { hostAgents[it] = agent }
+                    cachedUserAgent = agent
+                }
                 if (url.startsWith("https://", ignoreCase = true)) {
                     // Written as a session cookie: the app puts it back on every start, so nothing
                     // here claims a lifetime the site did not give it. A clearance the site has
@@ -682,7 +693,8 @@ object CloudflareBypass {
      * The browser the challenge is solved in, and the one fingerprint every request to a managed
      * site presents, so the site sees one browser and one session.
      */
-    private fun browserUserAgent(): String? {
+    private fun browserUserAgent(host: String? = null): String? {
+        host?.let { hostAgents[it] }?.let { return it }
         cachedUserAgent?.let { return it }
         val agent = (if (features.cloudflareRealBrowser().get()) realBrowserUserAgent() else webViewUserAgent())
             ?: return null

@@ -287,6 +287,16 @@ class CloudflarePanel {
         runCatching { web?.destroy() }
     }
 
+    /** Whether the page the window is on belongs to the site that was asked for. */
+    private fun sameSite(current: String?, wanted: String): Boolean {
+        if (current.isNullOrBlank()) return false
+        val here = runCatching { android.net.Uri.parse(current).host }.getOrNull() ?: return false
+        val there = runCatching { android.net.Uri.parse(wanted).host }.getOrNull() ?: return false
+        if (here.equals(there, ignoreCase = true)) return true
+        // The challenge itself lives on a subdomain of the site's own name, or under /cdn-cgi/.
+        return here.endsWith(".$there", ignoreCase = true) || there.endsWith(".$here", ignoreCase = true)
+    }
+
     private fun load(web: WebView, url: String) {
         loadStartedAt = System.currentTimeMillis()
         pageFinished = false
@@ -308,7 +318,9 @@ class CloudflarePanel {
             if (clearance(url)?.let { it != before } == true) return true
             val web = webView ?: return false
             if (ticks % 8 == 0) tickChallengeBox(web, onSeen)
-            if (cleanPage) return true
+            // A clean page is the success it looks like only on the site's own address: a page that
+            // finished on a challenge address, or a login or error page, is not a clearance.
+            if (cleanPage && sameSite(web.url, url)) return true
             if (!hinted && tapHint != null && System.currentTimeMillis() - started > 9_000) {
                 hinted = true
                 status?.let { it.text = tapHint }
@@ -411,7 +423,10 @@ class CloudflarePanel {
                 "if(b&&!b.checked){var q=b.getBoundingClientRect();" +
                 "if(q.width>10&&q.height>10){return 'pt:'+(q.left+q.width/2)+','+(q.top+q.height/2)}}" +
                 "var t=document.title||'';" +
-                "if(/moment|Attention Required|Verifying|security verification/i.test(t))return 'page';" +
+                "if(/moment|Attention Required|Verifying|security verification|Checking your browser" +
+                "|Just a moment|cf-browser-verification/i.test(t))return 'page';" +
+                "if(document.querySelector('#challenge-form,#cf-challenge-running,.cf-browser-verification'))" +
+                "return 'page';" +
                 "return 'no'}catch(e){return 'no'}})()"
     }
 }
