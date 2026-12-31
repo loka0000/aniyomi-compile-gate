@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -176,6 +177,9 @@ private fun BoxScope.CoverTextOverlay(
                 ),
             ),
             minLines = 1,
+            // Two lines at most: the dark band is a third of a 2:3 cover, and a four-line Arabic
+            // title climbed onto the artwork in white over the picture.
+            maxLines = 2,
         )
         if (onClickContinueViewing != null) {
             ContinueViewingButton(
@@ -243,6 +247,9 @@ fun EntryComfortableGridItem(
                 title = title,
                 style = MaterialTheme.typography.titleSmall,
                 minLines = 2,
+                // Held to two lines: one long title made its whole row taller than the others and
+                // left a gap under every item beside it.
+                maxLines = 2,
             )
         }
     }
@@ -314,6 +321,7 @@ private fun GridItemTitle(
     title: String,
     style: TextStyle,
     minLines: Int,
+    maxLines: Int = Int.MAX_VALUE,
     modifier: Modifier = Modifier,
 ) {
     Text(
@@ -322,6 +330,8 @@ private fun GridItemTitle(
         fontSize = 12.sp,
         lineHeight = 18.sp,
         minLines = minLines,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
         style = style,
     )
 }
