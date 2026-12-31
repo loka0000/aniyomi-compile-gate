@@ -36,6 +36,7 @@ import eu.kanade.presentation.cast.CastDevicePickerDialog
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.Hoster
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.data.download.anime.VideoRowLabel
 import eu.kanade.tachiyomi.data.download.anime.VideoSizeResolver
 import eu.kanade.tachiyomi.ui.player.EpisodeResume
 import eu.kanade.tachiyomi.ui.player.cast.CastController
@@ -380,20 +381,19 @@ fun EpisodeServersSheet(
                             },
                             label = {
                                 val size = videoSizes[video.videoUrl]
-                                val sizeText = when {
-                                    // Not asked yet: the row is drawn now and its size arrives later.
-                                    !videoSizes.containsKey(video.videoUrl) -> null
-                                    size != null -> Formatter.formatFileSize(context, size)
-                                    // A playlist or a manifest: it has no size of its own, and a small
-                                    // number there was the length of the list, not of the episode.
-                                    else -> stringResource(AYMR.strings.video_size_unknown)
-                                }
+                                // Every source's rows read the same way: quality, the link's own
+                                // name, then the size - and «غير معروف» where neither the link nor
+                                // anything inferable says it.
                                 Text(
-                                    text = if (sizeText != null) {
-                                        "${video.videoTitle} · $sizeText"
-                                    } else {
-                                        video.videoTitle
-                                    },
+                                    text = VideoRowLabel.row(
+                                        video = video,
+                                        quality = VideoRowLabel.quality(video)
+                                            ?: VideoSizeResolver.cachedQuality(video),
+                                        size = size,
+                                        sizeAsked = videoSizes.containsKey(video.videoUrl),
+                                        sizeFormat = { Formatter.formatFileSize(context, it) },
+                                        unknown = stringResource(AYMR.strings.video_size_unknown),
+                                    ),
                                 )
                             },
                         )

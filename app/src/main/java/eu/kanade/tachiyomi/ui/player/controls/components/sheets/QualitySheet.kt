@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.player.components.PlayerSheet
 import eu.kanade.tachiyomi.animesource.model.Hoster
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.data.download.anime.VideoRowLabel
+import eu.kanade.tachiyomi.data.download.anime.VideoSizeResolver
 import eu.kanade.tachiyomi.ui.player.controls.components.HiddenItemsRow
 import eu.kanade.tachiyomi.ui.player.controls.components.VisibilityButton
 import eu.kanade.tachiyomi.ui.player.settings.OrderNetwork
@@ -263,6 +265,7 @@ fun QualitySheetVideoContent(
                 onClick = { onClickVideo(0, videoIdx) },
                 noHoster = true,
                 size = videoSizes[videoList[videoIdx].videoUrl],
+                sizeAsked = videoSizes.containsKey(videoList[videoIdx].videoUrl),
                 moving = moving,
                 canMoveUp = videoIdx != order.firstOrNull(),
                 canMoveDown = videoIdx != order.lastOrNull(),
@@ -411,6 +414,7 @@ internal fun LazyListScope.hosterContent(
                                 video = it.videoList[videoIdx],
                                 videoState = hoster.videoState[videoIdx],
                                 size = videoSizes[it.videoList[videoIdx].videoUrl],
+                                sizeAsked = videoSizes.containsKey(it.videoList[videoIdx].videoUrl),
                                 selected = selectedVideoIndex == Pair(hosterIdx, videoIdx),
                                 onClick = { onClickVideo(hosterIdx, videoIdx) },
                                 noHoster = false,
@@ -497,7 +501,8 @@ fun HosterTrack(
                 val qualities = hoster.videoList
                     .mapNotNull { video ->
                         video.videoTitle.takeIf { it.isNotBlank() && it != DOWNLOADED_TITLE }
-                            ?: video.resolution?.takeIf { it > 0 }?.let { "${it}p" }
+                            ?: VideoRowLabel.quality(video)
+                            ?: VideoSizeResolver.cachedQuality(video)
                     }
                     .distinct()
                 Text(
@@ -658,14 +663,22 @@ private fun VideoText(
     noHoster: Boolean,
     modifier: Modifier = Modifier,
     size: Long? = null,
+    sizeAsked: Boolean = false,
 ) {
     val context = LocalContext.current
+    val unknown = stringResource(AYMR.strings.video_size_unknown)
     Text(
-        text = if (size != null) {
-            "${video.videoTitle} · ${Formatter.formatShortFileSize(context, size)}"
-        } else {
-            video.videoTitle
-        },
+        // Every source's rows read the same way: quality, then the link's own name, then the size -
+        // and «غير معروف» where the link does not say and nothing can be inferred.
+        text = VideoRowLabel.row(
+            video = video,
+            quality = VideoRowLabel.quality(video) ?: VideoSizeResolver.cachedQuality(video),
+            size = size,
+            // A null size with the url absent from the sheet's map is still being asked.
+            sizeAsked = size != null || sizeAsked,
+            sizeFormat = { Formatter.formatShortFileSize(context, it) },
+            unknown = unknown,
+        ),
         fontStyle = if (selected) FontStyle.Italic else FontStyle.Normal,
         fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Normal,
         style = MaterialTheme.typography.bodyMedium,

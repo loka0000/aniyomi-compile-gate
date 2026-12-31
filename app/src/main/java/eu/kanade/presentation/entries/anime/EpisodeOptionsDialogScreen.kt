@@ -60,6 +60,7 @@ import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.Hoster
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadManager
+import eu.kanade.tachiyomi.data.download.anime.VideoRowLabel
 import eu.kanade.tachiyomi.data.download.anime.VideoSizeResolver
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.player.controls.components.VisibilityScope
@@ -666,7 +667,15 @@ private fun VideoList(
         Column {
             if (currentVideo != null && currentVideo.videoUrl.isNotEmpty() && !showAllQualities) {
                 ClickableRow(
-                    text = currentVideo.videoTitle,
+                    text = VideoRowLabel.row(
+                        video = currentVideo,
+                        quality = VideoRowLabel.quality(currentVideo)
+                            ?: VideoSizeResolver.cachedQuality(currentVideo),
+                        size = videoSizes[currentVideo.videoUrl],
+                        sizeAsked = videoSizes.containsKey(currentVideo.videoUrl),
+                        sizeFormat = { android.text.format.Formatter.formatFileSize(context, it) },
+                        unknown = stringResource(AYMR.strings.video_size_unknown),
+                    ),
                     icon = null,
                     onClick = { onShowAllQualities(true) },
                     showDropdownArrow = true,
@@ -688,7 +697,11 @@ private fun VideoList(
                 val useExternalDownloader = downloadPreferences.useExternalDownloader().get()
 
                 QualityOptions(
-                    qualityName = toDownload.videoTitle.takeIf { it.isNotBlank() },
+                    qualityName = VideoRowLabel.name(
+                        toDownload,
+                        VideoRowLabel.quality(toDownload)
+                            ?: VideoSizeResolver.cachedQuality(toDownload),
+                    ).takeIf { it.isNotBlank() },
                     // The boolean downstream is «use the other downloader than the default», not
                     // «internal»: the downloader takes the in-app road when the preference and this flag
                     // agree. So each row passes what makes it the one it says - with the external

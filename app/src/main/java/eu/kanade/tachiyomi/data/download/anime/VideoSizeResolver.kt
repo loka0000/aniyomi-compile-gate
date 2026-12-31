@@ -27,17 +27,31 @@ object VideoSizeResolver {
 
     private val cache = ConcurrentHashMap<String, Long>()
 
+    /** The heights the manifests named, by url: a playlist says the height of what it lists. */
+    private val heights = ConcurrentHashMap<String, Int>()
+
     fun cached(video: Video): Long? = cache[video.videoUrl]
+
+    fun cachedQuality(video: Video): String? = heights[video.videoUrl]?.let { "${it}p" }
 
     /** A playlist or a manifest: it lists the pieces, so its own length is not the episode's. */
     private val MANIFEST = Regex("\\.(m3u8|mpd)(\\?|#|$)", RegexOption.IGNORE_CASE)
+
+    /** How much of a playlist is read to find its RESOLUTION line. */
+    private const val MANIFEST_READ_BYTES = 64L * 1024L
 
     suspend fun resolve(source: AnimeSource?, video: Video): Long? = withContext(Dispatchers.IO) {
         val url = video.videoUrl
         if (!url.startsWith("http")) return@withContext null
         // «٢٧ كيلوبايت» for an episode is the length of its playlist, and a size that cannot be
-        // trusted is worse than none: a manifest answers unknown, and the row says so.
-        if (MANIFEST.containsMatchIn(url)) return@withContext null
+        // trusted is worse than none: a manifest answers unknown, and the row says so. Its own text
+        // is still worth reading, because it names the height of the pieces it lists.
+        if (MANIFEST.containsMatchIn(url)) {
+            val client = (source as? AnimeHttpSource)?.client ?: Injekt.get<NetworkHelper>().client
+            runCatching { manifestHeight(client, url, video.headers) }.getOrNull()
+                ?.let { heights[url] = it }
+            return@withContext null
+        }
         cache[url]?.let { return@withContext it }
 
         val client = (source as? AnimeHttpSource)?.client ?: Injekt.get<NetworkHelper>().client
@@ -46,6 +60,26 @@ object VideoSizeResolver {
 
         size?.takeIf { it > 0L }?.also { cache[url] = it }
     }
+
+    /** The height a playlist names for what it lists, from its RESOLUTION attribute. */
+    private fun manifestHeight(client: OkHttpClient, url: String, extraHeaders: Headers?): Int? {
+        val request = Request.Builder()
+            .url(url)
+            .apply { extraHeaders?.let { headers(it) } }
+            .build()
+        return client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            // A master playlist is a few hundred bytes; reading the head of it is enough and keeps a
+            // large media playlist from being pulled down for one number.
+            val text = response.body.source().let { source ->
+                source.request(MANIFEST_READ_BYTES)
+                source.buffer.snapshot().utf8()
+            }
+            HEIGHT.find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        }
+    }
+
+    private val HEIGHT = Regex("""RESOLUTION=\d+x(\d+)""")
 
     private fun head(client: OkHttpClient, url: String, extraHeaders: Headers?): Long? {
         val request = Request.Builder()
