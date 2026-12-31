@@ -3516,6 +3516,10 @@ class PlayerViewModel @JvmOverloads constructor(
                 preferences = Injekt.get<SubtitlePreferences>(),
                 videoUrl = videoUrl,
                 sourceTrackKey = source.label,
+                // The episode the translation is for: the same series' other episodes share an
+                // address without its query, and a key without the episode handed one episode's
+                // translation to another.
+                episodeId = currentEpisode.value?.id ?: -1L,
                 sourceFile = file,
                 onState = { state ->
                     _translationState.value = when (state) {
@@ -3642,6 +3646,7 @@ class PlayerViewModel @JvmOverloads constructor(
                 season = anime.seasonNumber.takeIf { it > 0 }?.toInt(),
                 episode = episode.episode_number.toInt(),
                 videoUrl = video.videoUrl,
+                episodeId = episode.id,
             ) ?: return@launchIO
             if (loadToken == itemLoadToken) {
                 addSubtitleFile(file, OPEN_SUBTITLES_LABEL, SubtitleSources.OPEN_SUBTITLES)

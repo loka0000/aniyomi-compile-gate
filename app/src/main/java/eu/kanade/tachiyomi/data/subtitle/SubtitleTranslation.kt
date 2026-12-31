@@ -176,11 +176,12 @@ object SubtitleTranslation {
         preferences: SubtitlePreferences,
         videoUrl: String,
         sourceTrackKey: String,
+        episodeId: Long,
         sourceFile: File,
         onState: (ModelState) -> Unit,
         onProgress: (done: Int, total: Int) -> Unit,
     ): File? = withContext(Dispatchers.IO) {
-        val target = preferences.translatedSubtitleFile(videoUrl, sourceTrackKey)
+        val target = preferences.translatedSubtitleFile(videoUrl, sourceTrackKey, episodeId)
         if (target.length() > 0L) return@withContext target
         val body = runCatching { sourceFile.readText() }.getOrNull() ?: return@withContext null
         val format = SubtitleTranslator.Format.of(sourceFile.name, body.take(400))

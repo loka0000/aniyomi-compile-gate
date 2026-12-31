@@ -57,11 +57,12 @@ object ArabicSubtitles {
         season: Int?,
         episode: Int,
         videoUrl: String,
+        episodeId: Long,
     ): File? = withContext(Dispatchers.IO) {
         val key = preferences.openSubtitlesApiKey().get().trim()
         if (key.isEmpty()) return@withContext null
         // One subtitle per episode, kept: a second visit opens the file instead of asking again.
-        val target = preferences.arabicSubtitleFile(videoUrl)
+        val target = preferences.arabicSubtitleFile(videoUrl, episodeId)
         if (target.length() > 0L) return@withContext target
         try {
             val query = buildString {

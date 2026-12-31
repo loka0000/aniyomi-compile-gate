@@ -921,6 +921,7 @@ class AnimeDownloader(
                             season = download.anime.seasonNumber.takeIf { it > 0 }?.toInt(),
                             episode = download.episode.episodeNumber.toInt(),
                             videoUrl = "download:${download.episode.url}",
+                            episodeId = download.episode.id,
                         )
                     } ?: return@runCatching
                     val subtitleName = videoBaseName?.let { "$it.ar.srt" } ?: return@runCatching

@@ -108,12 +108,16 @@ class SubtitlePreferences(
         }
     }
 
-    fun arabicSubtitleFile(videoUrl: String): File {
+    fun arabicSubtitleFile(videoUrl: String, episodeId: Long): File {
         // Keyed on the address without its signature, the same key the buffer cache uses: a signed
         // link changes on every play, so hashing the whole URL made every play a new file, and the
         // site was asked again each time until the free quota was gone.
+        //
+        // The episode is part of the key as well. Dropping the query takes the episode with it on
+        // any host that names the episode there, and two episodes of one series then shared a file:
+        // the second played the first one's Arabic subtitle, with no request and no error, for good.
         val digest = MessageDigest.getInstance("SHA-1")
-            .digest(PlayerBufferCache.keyOf(videoUrl).toByteArray())
+            .digest("$episodeId|${PlayerBufferCache.keyOf(videoUrl)}".toByteArray())
             .joinToString("") { String.format(java.util.Locale.ROOT, "%02x", it) }
             .take(16)
         return File(arabicSubtitleDir(), "$digest.ar.srt")
@@ -127,9 +131,9 @@ class SubtitlePreferences(
      * name, so a translation made from the English track is never handed to a track in another
      * language - a cache that answered the wrong question would be worse than no cache.
      */
-    fun translatedSubtitleFile(videoUrl: String, sourceKey: String): File {
+    fun translatedSubtitleFile(videoUrl: String, sourceKey: String, episodeId: Long): File {
         val digest = MessageDigest.getInstance("SHA-1")
-            .digest("$sourceKey|${PlayerBufferCache.keyOf(videoUrl)}".toByteArray())
+            .digest("$sourceKey|$episodeId|${PlayerBufferCache.keyOf(videoUrl)}".toByteArray())
             .joinToString("") { String.format(java.util.Locale.ROOT, "%02x", it) }
             .take(16)
         return File(arabicSubtitleDir(), "$digest.mt-ar.srt")
