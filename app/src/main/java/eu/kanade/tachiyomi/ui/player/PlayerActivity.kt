@@ -1778,7 +1778,12 @@ class PlayerActivity : BaseActivity() {
                         // spend a request asking again.
                         !PlayerBufferCache.hasContent(bufferKey) &&
                         PlaylistSniffer.isPlaylist(media3Uri, media3Headers)
-                    if (looksLikePlaylist) media3Engine.markPlaylist(media3Uri)
+                    // The type comes with it: the sniffer only ever matches an "#EXTM3U" body, and
+                    // a marked playlist with no type left the engine choosing the plain factory and
+                    // reading the manifest as a progressive file, which is the case this exists for.
+                    if (looksLikePlaylist) {
+                        media3Engine.markPlaylist(media3Uri, "application/vnd.apple.mpegurl")
+                    }
                     // The episode's own subtitles, handed over with the picture the way its sound
                     // stream is. The list says which extension brought each one.
                     val extensionName = viewModel.currentSource.value?.name
