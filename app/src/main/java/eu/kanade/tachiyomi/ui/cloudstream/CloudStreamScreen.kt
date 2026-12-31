@@ -28,7 +28,6 @@ class CloudStreamScreen : Screen() {
             onRetryRepository = screenModel::retryRepository,
             onInstall = screenModel::install,
             onRemovePlugin = screenModel::removePlugin,
-            onMessageShown = screenModel::dismissMessage,
         )
     }
 }

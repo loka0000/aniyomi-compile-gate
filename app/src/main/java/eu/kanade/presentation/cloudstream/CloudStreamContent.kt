@@ -31,7 +31,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.tachiyomi.cloudstream.CloudStreamPluginInfo
@@ -39,7 +38,6 @@ import eu.kanade.tachiyomi.cloudstream.CloudStreamRepo
 import eu.kanade.tachiyomi.cloudstream.InstalledCloudStreamPlugin
 import eu.kanade.tachiyomi.cloudstream.PluginProblem
 import eu.kanade.tachiyomi.ui.cloudstream.CloudStreamScreenModel
-import eu.kanade.tachiyomi.util.system.toast
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
@@ -62,9 +60,7 @@ fun CloudStreamContent(
     onRetryRepository: (String) -> Unit,
     onInstall: (CloudStreamPluginInfo) -> Unit,
     onRemovePlugin: (String) -> Unit,
-    onMessageShown: () -> Unit,
 ) {
-    val context = LocalContext.current
     // What he asked to take away, held until he confirms it: an uninstall is not a press he can take
     // back, and the row's own button was one press away from it.
     var removingPlugin by remember { mutableStateOf<CloudStreamPluginInfo?>(null) }
@@ -86,12 +82,8 @@ fun CloudStreamContent(
             stringResource(message.resource)
         }
     }
-    LaunchedEffect(state.message) {
-        if (messageText != null) {
-            context.toast(messageText)
-            onMessageShown()
-        }
-    }
+    // The reason a link was not added stays on the screen beside the field he typed it in: a toast
+    // left before he could read which of the four things went wrong.
 
     Scaffold(
         topBar = {
@@ -163,6 +155,14 @@ fun CloudStreamContent(
                         modifier = Modifier.padding(top = 8.dp),
                     ) {
                         Text(stringResource(AYMR.strings.cloudstream_add_repository))
+                    }
+                    if (messageText != null) {
+                        Text(
+                            text = messageText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
                     }
                 }
             }
