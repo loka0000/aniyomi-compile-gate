@@ -1407,6 +1407,11 @@ object CastController : SessionManagerListener<CastSession> {
         }
         CastStatusHolder.state.value = null
         CastStatusHolder.connecting.value = null
+        // The card in the shade goes with the cast, ended from here or from the television. Its own
+        // way out reads isConnected at that instant, and the session manager has not always let go
+        // of the session by then - so a cast ended from the TV side could leave a placeholder card
+        // behind with nothing playing.
+        appContext?.let { CastNotificationService.stop(it) }
         val episodeOnTv = item?.episodeId
         item = null
         queue = null
