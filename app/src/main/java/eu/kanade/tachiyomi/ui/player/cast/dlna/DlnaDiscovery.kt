@@ -144,6 +144,7 @@ object DlnaDiscovery {
         var friendlyName: String? = null
         var modelName: String? = null
         var udn: String? = null
+        var urlBase: String? = null
         var serviceType: String? = null
         var controlUrl: String? = null
         var scpdUrl: String? = null
@@ -159,6 +160,7 @@ object DlnaDiscovery {
                             "friendlyName" -> if (friendlyName == null) friendlyName = text
                             "modelName" -> if (modelName == null) modelName = text
                             "UDN" -> if (udn == null) udn = text
+                            "URLBase" -> if (urlBase == null) urlBase = text
                             "serviceType" -> serviceType = text
                             "controlURL" -> controlUrl = text
                             "SCPDURL" -> scpdUrl = text
@@ -194,11 +196,14 @@ object DlnaDiscovery {
                 ?: UNNAMED_DEVICE,
             modelName = modelName,
             location = location,
-            avTransportControlUrl = absolute(location, avTransport.second) ?: return null,
-            renderingControlControlUrl = renderingControl?.let { absolute(location, it.second) },
+            // A set that publishes a URLBase has its control URLs relative to that, not to the
+            // description's own address: resolving against the location sent every control call to
+            // the wrong place.
+            avTransportControlUrl = absolute(urlBase ?: location, avTransport.second) ?: return null,
+            renderingControlControlUrl = renderingControl?.let { absolute(urlBase ?: location, it.second) },
             renderingControlScpdUrl = renderingControl
                 ?.third
-                ?.let { absolute(location, it) },
+                ?.let { absolute(urlBase ?: location, it) },
         )
     }
 
