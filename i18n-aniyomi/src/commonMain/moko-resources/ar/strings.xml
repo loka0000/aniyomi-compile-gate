@@ -976,6 +976,7 @@
     <string name="guide_confirm_nothing_new">مفيش جديد يتسجل</string>
     <string name="episode_options_finding_quality">بيختار الجودة…</string>
     <string name="episode_download_quality">نزّل %1$s</string>
+    <string name="screenshot_save_failed">مش قادر أحفظ الصورة</string>
     <string name="screenshot_failed">مقدرتش آخد الصورة</string>
     <string name="hidden_video_refused">ده مخفي. دوس على العين عشان يشتغل</string>
     <string name="track_entry_missing">مش لاقي بيانات الأنمي. حدّث وجرب تاني</string>

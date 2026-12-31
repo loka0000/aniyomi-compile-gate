@@ -4398,7 +4398,18 @@ class PlayerViewModel @JvmOverloads constructor(
                 eventChannel.send(Event.ShareImage(uri, seconds))
             } catch (e: Throwable) {
                 logcat(LogPriority.ERROR, e)
-                if (e is ScreenshotFailed) withUIContext { context.toast(AYMR.strings.screenshot_failed) }
+                // A share that failed said nothing at all unless the capture itself failed, so the
+                // tap looked like it had done nothing. A failed save is told apart from a failed
+                // capture, the way the save path tells them apart.
+                withUIContext {
+                    context.toast(
+                        if (e is ScreenshotFailed) {
+                            AYMR.strings.screenshot_failed
+                        } else {
+                            AYMR.strings.screenshot_save_failed
+                        },
+                    )
+                }
             }
         }
     }
