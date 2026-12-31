@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.catalog
 
 import eu.kanade.tachiyomi.BuildConfig
+import eu.kanade.tachiyomi.data.tmdb.TmdbClient
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.data.track.simkl.SimklApi
 import eu.kanade.tachiyomi.network.NetworkHelper
@@ -144,13 +145,19 @@ object CatalogDetailLoader {
         val path = if (item.kind == CatalogKind.FILM) "movie" else "tv"
         val language = Locale.getDefault().language.ifBlank { "en" }
         var root = JSONObject(
-            get("$TMDB/$path/${item.remoteId}?api_key=${encode(key)}&language=$language&append_to_response=videos"),
+            get(
+                "$TMDB/$path/${item.remoteId}?${keyParam(key)}language=$language&append_to_response=videos",
+                bearer = bearerOf(key),
+            ),
         )
         // TMDB has no Arabic text for everything: when it answers without one, the page asks again
         // in English for this one title rather than showing a card with no description at all.
         if (language != "en" && root.optString("overview").isBlank()) {
             root = JSONObject(
-                get("$TMDB/$path/${item.remoteId}?api_key=${encode(key)}&language=en&append_to_response=videos"),
+                get(
+                    "$TMDB/$path/${item.remoteId}?${keyParam(key)}language=en&append_to_response=videos",
+                    bearer = bearerOf(key),
+                ),
             )
         }
         val videos = root.optJSONObject("videos")?.optJSONArray("results")
@@ -215,7 +222,12 @@ object CatalogDetailLoader {
         // screen opens in a moment instead of after twenty calls. The page says how far it goes.
         for (season in 1..minOf(seasons, TMDB_SEASON_LIMIT)) {
             val root = runCatching {
-                JSONObject(get("$TMDB/tv/$tvId/season/$season?api_key=${encode(key)}&language=en"))
+                JSONObject(
+                    get(
+                        "$TMDB/tv/$tvId/season/$season?${keyParam(key)}language=en",
+                        bearer = bearerOf(key),
+                    ),
+                )
             }.getOrNull() ?: continue
             val array = root.optJSONArray("episodes") ?: continue
             for (index in 0 until array.length()) {
@@ -306,17 +318,31 @@ object CatalogDetailLoader {
             "&app-name=aniyomi&app-version=" +
             encode(BuildConfig.VERSION_NAME)
 
-    private suspend fun get(url: String, withSimklToken: Boolean = false): String = withContext(Dispatchers.IO) {
-        val body = fetch(url, withSimklToken)
+    /** The key as a query parameter, or nothing when the key is a read token. */
+    private fun keyParam(key: String): String =
+        if (TmdbClient.isReadToken(key)) "" else "api_key=${encode(key)}&"
+
+    /** The same key as the header a read token goes in, or null for an ordinary one. */
+    private fun bearerOf(key: String): String? = key.takeIf { TmdbClient.isReadToken(it) }
+
+    private suspend fun get(
+        url: String,
+        withSimklToken: Boolean = false,
+        bearer: String? = null,
+    ): String = withContext(Dispatchers.IO) {
+        val body = fetch(url, withSimklToken, bearer)
         // A token the server no longer accepts must not empty the page: the catalogue answers
         // without one, so the call is made again anonymously, the same way the rows do it.
-        if (body == null && withSimklToken) fetch(url, withToken = false) else body
+        if (body == null && withSimklToken) fetch(url, withToken = false, bearer = bearer) else body
     } ?: throw IOException("the request was refused")
 
-    private fun fetch(url: String, withToken: Boolean): String? {
+    private fun fetch(url: String, withToken: Boolean, bearer: String? = null): String? {
         val builder = Request.Builder()
             .url(url)
             .header("User-Agent", "Aniyomi v${BuildConfig.VERSION_NAME}")
+        // A v4 read token is a bearer token, not a parameter: sent as api_key it answers 401, so
+        // the rows loaded and every item page said the tracker could not be reached.
+        bearer?.let { builder.header("Authorization", "Bearer $it") }
         if (withToken) {
             runCatching { Injekt.get<TrackerManager>().simkl.restoreToken()?.accessToken }
                 .getOrNull()
