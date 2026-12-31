@@ -232,10 +232,11 @@ object SubtitleBurn {
                 // asking for them on a file is a command ffmpeg refuses outright. A file on this
                 // phone needs none anyway.
                 if (input.startsWith("http")) {
-                    headerArgument(headers)?.let { addAll(listOf("-headers", it)) }
+                    // Unquoted: this list goes to ffmpeg as an array, and that call strips nothing.
+                    headerArgument(headers, quoted = false)?.let { addAll(listOf("-headers", it)) }
                 }
                 add("-i")
-                add(tokenOf(input))
+                add(tokenOf(input, quoted = false))
                 add("-vf")
                 add(filter)
                 // The picture has to be re-encoded for the subtitle to be in it; veryfast keeps that
@@ -366,22 +367,32 @@ object SubtitleBurn {
     /**
      * The headers as ffmpeg takes them, or null when there are none.
      *
-     * ffmpeg reads them from one value with a line break between the headers, and the value has to
-     * survive the parser that splits the command: it is wrapped in single quotes for that, which is
-     * also why a quote inside a value is dropped rather than allowed to end the value early.
+     * ffmpeg reads them from one value with a line break between the headers. [quoted] says whether
+     * that value has to survive a command string that is split afterwards: the two probes build a
+     * string and are split, so they need the quotes. The burn hands ffmpeg an argument array, and
+     * that call does not split or unquote anything - a quoted header line reached the server
+     * starting with an apostrophe, the CDN answered 400, and every burn of a link with headers
+     * failed. A quote inside a value is dropped either way, so it cannot end the value early.
      */
-    private fun headerArgument(headers: Headers?): String? {
+    private fun headerArgument(headers: Headers?, quoted: Boolean = true): String? {
         if (headers == null || headers.size == 0) return null
         val lines = (0 until headers.size).joinToString("\r\n") { index ->
             "${headers.name(index)}: ${headers.value(index)}"
         }
         if (lines.isBlank()) return null
-        return "'${lines.replace("'", "")}\r\n'"
+        val clean = lines.replace("'", "")
+        return if (quoted) "'$clean\r\n'" else "$clean\r\n"
     }
 
-    /** A value as one word of the command: quoted only when it holds a space. */
-    private fun tokenOf(value: String): String =
-        if (value.any { it == ' ' }) "'${value.replace("'", "")}'" else value
+    /**
+     * A value as one word of the command: quoted only when it holds a space, and only when the
+     * command is a string that is split afterwards. In an array it is already one word.
+     */
+    private fun tokenOf(value: String, quoted: Boolean = true): String = when {
+        !quoted -> value.replace("'", "")
+        value.any { it == ' ' } -> "'${value.replace("'", "")}'"
+        else -> value
+    }
 
     /**
      * How long the video is, so the burn's own clock can be read as a fraction of it.
