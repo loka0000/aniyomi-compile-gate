@@ -1,8 +1,10 @@
 package eu.kanade.presentation.more.settings.screen.browse
 
+import android.app.Application
 import androidx.compose.runtime.Immutable
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
+import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
@@ -72,16 +74,19 @@ class AnimeExtensionStoresScreenModel(
                     dismissDialog()
                 }
                 .onFailure { throwable ->
+                    // The dialog is Arabic: an exception's own message, or the words "unknown
+                    // error", are not. The same formatter the rest of the app uses says it.
+                    val message = with(Injekt.get<Application>()) { throwable.formattedMessage }
                     updateSuccessState {
                         it.copy(
                             dialog = when (it.dialog) {
                                 is AnimeExtensionStoreDialog.Create -> it.dialog.copy(
                                     processing = false,
-                                    errorMessage = throwable.message ?: "unknown error",
+                                    errorMessage = message,
                                 )
                                 is AnimeExtensionStoreDialog.Confirm -> it.dialog.copy(
                                     processing = false,
-                                    errorMessage = throwable.message ?: "unknown error",
+                                    errorMessage = message,
                                 )
                                 else -> it.dialog
                             },
