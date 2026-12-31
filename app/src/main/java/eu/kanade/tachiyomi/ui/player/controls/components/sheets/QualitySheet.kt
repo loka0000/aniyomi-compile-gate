@@ -567,6 +567,8 @@ fun VideoTrack(
     noHoster: Boolean,
     modifier: Modifier = Modifier,
     size: Long? = null,
+    /** Whether the size was asked for at all: a row still waiting says nothing, a known unknown says so. */
+    sizeAsked: Boolean = false,
     moving: Boolean = false,
     canMoveUp: Boolean = true,
     canMoveDown: Boolean = true,
@@ -598,6 +600,7 @@ fun VideoTrack(
                 noHoster = true,
                 modifier = Modifier.weight(1f),
                 size = size,
+                sizeAsked = sizeAsked,
             )
             VideoIcon(
                 videoState = videoState,
@@ -614,6 +617,7 @@ fun VideoTrack(
                 noHoster = false,
                 modifier = Modifier.weight(1f),
                 size = size,
+                sizeAsked = sizeAsked,
             )
         }
         if (moving) {
