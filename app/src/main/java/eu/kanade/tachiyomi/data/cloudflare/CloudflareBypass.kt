@@ -78,13 +78,7 @@ object CloudflareBypass {
     private const val MAX_SAVED_CLEARANCES = 100
     private const val CLEARANCE_COOKIE = "cf_clearance"
 
-    /** The shape of a remembered quiet site, so a line written by an older build is not trusted. */
-    private const val KNOWN_SITES_SHAPE = "v2"
-
     private val CHROME_VERSION = Regex("""Chrome/([\d.]+)""")
-
-    /** How long a site that answered normally is left alone before it is asked again. */
-    private const val KNOWN_GOOD_TTL_MS = 6 * 60 * 60 * 1000L
 
     /** A site whose attempt just failed is not attempted again at once, so a dead site is not a loop. */
     private const val FAILED_RETRY_MS = 10_000L
@@ -104,16 +98,6 @@ object CloudflareBypass {
 
     private var panel: CloudflarePanel? = null
     private var batch = 0
-    private var knownLoaded = false
-    private var knownDirty = false
-
-    /**
-     * When each site last answered normally, so an app open does not ask it again before the answer
-     * has had time to change. A site that answers a challenge later is dropped from here, so it is
-     * looked at on the next open instead of being remembered as quiet for good.
-     */
-    private val knownAt = ConcurrentHashMap<String, Long>()
-
     /**
      * When an attempt on a site failed, so a site that cannot be solved is not attempted again on
      * every request behind it. A site that was solved has no entry: the moment it challenges again
@@ -221,7 +205,6 @@ object CloudflareBypass {
                     } finally {
                         batch--
                         if (activeSolves.get() <= 0) hidePanel()
-                        saveKnownSites()
                     }
                 }
             } catch (e: Exception) {
@@ -353,14 +336,17 @@ object CloudflareBypass {
         return false
     }
 
-    private suspend fun warmUp(force: Boolean = false) {
-        loadKnownSites()
+    private suspend fun warmUp() {
         val targets = awaitTargets()
         targets.forEach { managedHosts.add(it.host) }
         logcat { "cloudflare: ${targets.size} extension sites to check" }
         for (target in targets) {
             if (!shouldRunOn(target.host)) continue
-            if (!force && target.host !in needsSolve && recentlyGood(target.host)) continue
+            // Every site is asked on every pass, «check now» and app open alike. A site that answered
+            // normally six hours ago is not evidence that it answers normally now: a clearance runs
+            // out, a challenge starts, and the pass would then end having checked nothing while
+            // «آخر فحص» showed a fresh time. He asked for every site on every launch, so there is no
+            // remembered-quiet list to skip them by.
             if (failedAt[target.host]?.let { now() - it < FAILED_RETRY_MS } == true) continue
             // A clearance in the store is not a reason to skip the site: a cookie that outlived what
             // the site gave it looks alive here and is dead there, and the only way to know is to ask.
@@ -371,12 +357,10 @@ object CloudflareBypass {
                 }
                 false -> {
                     logcat { "cloudflare: ${target.host} answers normally" }
-                    markGood(target.host)
                     record(target, Result.NORMAL)
                 }
                 true -> {
                     logcat { "cloudflare: ${target.host} answers with a check" }
-                    markChallenging(target.host)
                     record(target, Result.CHALLENGE)
                     solve(target)
                 }
@@ -413,11 +397,10 @@ object CloudflareBypass {
                 }
                 batch++
                 try {
-                    warmUp(force = true)
+                    warmUp()
                 } finally {
                     batch--
                     if (activeSolves.get() <= 0) hidePanel()
-                    saveKnownSites()
                 }
             } catch (e: Exception) {
                 logcat(LogPriority.WARN, e) { "cloudflare: the check stopped" }
@@ -426,53 +409,6 @@ object CloudflareBypass {
             }
         }
         return CheckStart.STARTED
-    }
-
-    /** A site that answered normally is left alone until the answer has had time to change. */
-    private fun recentlyGood(host: String): Boolean {
-        val at = knownAt[host] ?: return false
-        if (now() - at < KNOWN_GOOD_TTL_MS) return true
-        knownAt.remove(host)
-        knownDirty = true
-        return false
-    }
-
-    private fun markGood(host: String) {
-        knownAt[host] = now()
-        knownDirty = true
-    }
-
-    /** The site does answer with a challenge, so it is not one of the quiet ones any more. */
-    private fun markChallenging(host: String) {
-        if (knownAt.remove(host) != null) knownDirty = true
-    }
-
-    private fun loadKnownSites() {
-        if (knownLoaded) return
-        knownLoaded = true
-        features.cloudflareKnownSites().get().forEach { line ->
-            // "host<TAB>time<TAB>shape" is this build's shape. A line from an older build is not
-            // trusted: one of those could have been written for a site that was answering with a
-            // challenge page it called a normal answer, and that site would stay unvisited for six
-            // hours after the fix. Every site is asked once more, and then remembered properly.
-            val parts = line.split('\t')
-            if (parts.size < 3 || parts[2].trim() != KNOWN_SITES_SHAPE) return@forEach
-            val host = parts[0].trim()
-            if (host.isEmpty()) return@forEach
-            val at = parts[1].trim().toLongOrNull() ?: 0L
-            knownAt[host] = at
-        }
-    }
-
-    private suspend fun saveKnownSites() {
-        if (!knownDirty) return
-        knownDirty = false
-        features.cloudflareKnownSites().set(
-            knownAt.entries.toList()
-                .takeLast(MAX_SAVED_CLEARANCES)
-                .map { "${it.key}\t${it.value}\t$KNOWN_SITES_SHAPE" }
-                .toSet(),
-        )
     }
 
     /**
