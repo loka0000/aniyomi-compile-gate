@@ -102,7 +102,9 @@ fun SubtitlesMiscellaneousCard(
             // property to read, so the slider started from a number that had nothing to do with
             // what he had chosen.
             var subScale by remember {
-                mutableStateOf(preferences.subtitleFontScale().get())
+                // A size saved before the slider had this floor is lifted onto it, so the thumb is
+                // never drawn outside the range it can move in.
+                mutableStateOf(preferences.subtitleFontScale().get().coerceAtLeast(MIN_SUBTITLE_SCALE))
             }
             var subPos by remember {
                 mutableStateOf(if (onMedia3) preferences.subtitlePos().get() else MPVLib.getPropertyInt("sub-pos"))
@@ -124,6 +126,9 @@ fun SubtitlesMiscellaneousCard(
                     if (!onMedia3) MPVLib.setPropertyDouble("sub-scale", it.toDouble())
                 },
                 max = 5f,
+                // From the smallest size the engine will really draw: Media3 clamps anything under
+                // 0.3, so the bottom sixth of the slider moved the number and changed nothing.
+                min = MIN_SUBTITLE_SCALE,
                 icon = {
                     Icon(
                         Icons.Default.FormatSize,
@@ -202,3 +207,6 @@ fun SubtitlesMiscellaneousCard(
         }
     }
 }
+
+/** The smallest subtitle size the engines draw: the same floor Media3 applies. */
+private const val MIN_SUBTITLE_SCALE = 0.3f
