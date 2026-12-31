@@ -69,6 +69,7 @@ import aniyomi.core.common.torrent.TorrentServerUtils
 import com.hippo.unifile.UniFile
 import eu.kanade.domain.items.episode.interactor.SetSeenStatus
 import eu.kanade.presentation.theme.TachiyomiTheme
+import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.animesource.model.ChapterType
 import eu.kanade.tachiyomi.animesource.model.Hoster
 import eu.kanade.tachiyomi.animesource.model.HttpServer
@@ -1842,7 +1843,10 @@ class PlayerActivity : BaseActivity() {
         val message = if (error is PlayerViewModel.ExceptionWithStringResource) {
             stringResource(error.stringResource)
         } else {
-            error.message.orEmpty()
+            // Not the exception's own message: that put «HTTP 403», or the name of a Java class, in
+            // an Arabic dialog - and this dialog is where he asks why the episode did not play. The
+            // formatter the rest of the app uses says it in the app's words.
+            with(this) { error.formattedMessage }
         }
         // A toast disappears before it is read and leaves a black player behind. Say why, then close.
         AlertDialog.Builder(this)
