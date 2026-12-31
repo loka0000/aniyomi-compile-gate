@@ -112,6 +112,10 @@ class AnimeDownloadHolder(private val view: View, val adapter: AnimeDownloadAdap
                 view.context.stringResource(MR.strings.download_notifier_title_error)
             download.status == AnimeDownload.State.PAUSED ->
                 view.context.stringResource(AYMR.strings.download_paused)
+            // A row waiting for a slot, or held by the charging gate, is not downloading yet: it
+            // said «جارٍ التنزيل…» with a spinner while nothing was moving.
+            download.status == AnimeDownload.State.QUEUE ->
+                view.context.stringResource(AYMR.strings.download_waiting)
             download.progress <= 0 ->
                 view.context.stringResource(MR.strings.update_check_notification_download_in_progress)
             else -> view.context.stringResource(AYMR.strings.episode_download_progress, download.progress)

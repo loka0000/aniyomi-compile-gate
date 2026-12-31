@@ -552,6 +552,7 @@
     <string name="episode_download_speed">%1$s/s</string>
     <string name="episode_download_remaining">%1$s left</string>
     <string name="download_error">Error</string>
+    <string name="download_waiting">Waiting its turn…</string>
     <string name="download_paused">Paused</string>
     <string name="download_pause">Pause download</string>
     <string name="download_resume">Resume download</string>
