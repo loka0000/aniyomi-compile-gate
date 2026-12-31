@@ -69,7 +69,9 @@ fun CastDevicePickerDialog(
     var attempt by remember { mutableIntStateOf(0) }
     var searching by remember { mutableStateOf(true) }
     var devices by remember { mutableStateOf<List<DlnaDevice>>(emptyList()) }
-    var sendingTo by remember { mutableStateOf<String?>(null) }
+    // Keyed on the device, not its name: two sets in one house are often both called the same
+    // thing, and the spinner then showed on both rows.
+    var sendingTo by remember { mutableStateOf<DlnaDevice?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(attempt) {
@@ -85,7 +87,7 @@ fun CastDevicePickerDialog(
             return
         }
         error = null
-        sendingTo = device.friendlyName
+        sendingTo = device
         scope.launch {
             val result = CastController.connectDlna(device, castItem, castQueue, fromPlayer)
             sendingTo = null
@@ -167,16 +169,21 @@ fun CastDevicePickerDialog(
                                     text = device.friendlyName,
                                     style = MaterialTheme.typography.bodyLarge,
                                 )
+                                // The address is what tells two sets with one name apart.
                                 val model = device.modelName
-                                if (!model.isNullOrBlank() && model != device.friendlyName) {
+                                val detail = listOfNotNull(
+                                    model?.takeIf { it.isNotBlank() && it != device.friendlyName },
+                                    device.location.hostOrNull(),
+                                ).joinToString(" · ")
+                                if (detail.isNotEmpty()) {
                                     Text(
-                                        text = model,
+                                        text = detail,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
-                            if (sendingTo == device.friendlyName) {
+                            if (sendingTo?.udn == device.udn) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             }
                         }
@@ -246,3 +253,6 @@ private fun PickerDivider() {
             .background(MaterialTheme.colorScheme.outlineVariant),
     )
 }
+
+/** The host part of a description address, so a person sees a place rather than a URL. */
+private fun String.hostOrNull(): String? = runCatching { java.net.URI(this).host }.getOrNull()
