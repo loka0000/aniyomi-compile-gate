@@ -131,7 +131,9 @@ fun LatestItemContent(
                             )
                         }
                     }
-                    detail.status?.let { status ->
+                    // In the app's words: TMDB answers «Returning Series» and AniList «RELEASING»,
+                    // and those were printed as they came.
+                    statusLabel(detail.status.orEmpty())?.let { status ->
                         item(key = "status") {
                             Text(
                                 text = stringResource(AYMR.strings.latest_item_status, status),
@@ -178,12 +180,11 @@ fun LatestItemContent(
                                 stringResource(AYMR.strings.latest_section_no_tmdb_key)
                             is CatalogFailure.Unreachable -> stringResource(
                                 AYMR.strings.latest_section_unreachable,
-                                failure.source,
-                                failure.exception,
+                                sourceLabel(failure.source),
                             )
                             is CatalogFailure.Http -> stringResource(
                                 AYMR.strings.latest_section_http,
-                                failure.source,
+                                sourceLabel(failure.source),
                                 failure.code.toString(),
                             )
                             null -> stringResource(AYMR.strings.latest_item_no_episodes)

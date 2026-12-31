@@ -1129,7 +1129,7 @@
     <string name="latest_section_failed">القسم ده ما اتقريش دلوقتي</string>
     <string name="latest_section_no_tmdb_key">القسم ده محتاج مفتاح TMDB من الإعدادات</string>
     <string name="latest_section_http">%1$s رجّع %2$s</string>
-    <string name="latest_section_unreachable">%1$s مش راضي يرد (%2$s)</string>
+    <string name="latest_section_unreachable">%1$s مش راضي يرد</string>
     <string name="latest_section_empty">مفيش حاجة هنا لسه</string>
     <string name="latest_reorder">رتّب الأقسام</string>
     <string name="latest_move_up">قدّم</string>
@@ -1140,6 +1140,14 @@
     <string name="latest_item_dates">التواريخ</string>
     <string name="latest_item_started">بدأ في %1$s</string>
     <string name="latest_item_ended">انتهى في %1$s</string>
+    <string name="latest_source_extensions">الإضافات</string>
+    <string name="latest_status_ongoing">مستمر</string>
+    <string name="latest_status_finished">خلص</string>
+    <string name="latest_status_cancelled">اتلغى</string>
+    <string name="latest_status_in_production">تحت الإنتاج</string>
+    <string name="latest_status_planned">مخطط</string>
+    <string name="latest_status_hiatus">واقف مؤقت</string>
+    <string name="latest_status_released">صدر</string>
     <string name="latest_item_status">الحالة: %1$s</string>
     <string name="latest_item_episodes">الحلقات</string>
     <string name="latest_item_episode_number">حلقة %1$d</string>

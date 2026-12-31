@@ -190,9 +190,12 @@ private fun SectionHeader(
 @Composable
 private fun reasonText(failure: CatalogFailure): String = when (failure) {
     CatalogFailure.MissingTmdbKey -> stringResource(AYMR.strings.latest_section_no_tmdb_key)
-    is CatalogFailure.Http -> stringResource(AYMR.strings.latest_section_http, failure.source, failure.code.toString())
+    is CatalogFailure.Http ->
+        stringResource(AYMR.strings.latest_section_http, sourceLabel(failure.source), failure.code.toString())
+    // The exception's own class name is not a sentence for him: the source is named, and that is
+    // what he can act on.
     is CatalogFailure.Unreachable ->
-        stringResource(AYMR.strings.latest_section_unreachable, failure.source, failure.exception)
+        stringResource(AYMR.strings.latest_section_unreachable, sourceLabel(failure.source))
 }
 
 @Composable

@@ -1168,7 +1168,7 @@
     <string name="latest_section_failed">Could not read this section right now</string>
     <string name="latest_section_no_tmdb_key">This section needs your TMDB key, from Settings</string>
     <string name="latest_section_http">%1$s answered %2$s</string>
-    <string name="latest_section_unreachable">%1$s could not be reached (%2$s)</string>
+    <string name="latest_section_unreachable">%1$s could not be reached</string>
     <string name="latest_section_empty">Nothing here yet</string>
     <string name="latest_reorder">Reorder the sections</string>
     <string name="latest_move_up">Move up</string>
@@ -1179,6 +1179,14 @@
     <string name="latest_item_dates">Dates</string>
     <string name="latest_item_started">Started %1$s</string>
     <string name="latest_item_ended">Ended %1$s</string>
+    <string name="latest_source_extensions">the extensions</string>
+    <string name="latest_status_ongoing">Ongoing</string>
+    <string name="latest_status_finished">Finished</string>
+    <string name="latest_status_cancelled">Cancelled</string>
+    <string name="latest_status_in_production">In production</string>
+    <string name="latest_status_planned">Planned</string>
+    <string name="latest_status_hiatus">On a break</string>
+    <string name="latest_status_released">Released</string>
     <string name="latest_item_status">Status: %1$s</string>
     <string name="latest_item_episodes">Episodes</string>
     <string name="latest_item_episode_number">Episode %1$d</string>
