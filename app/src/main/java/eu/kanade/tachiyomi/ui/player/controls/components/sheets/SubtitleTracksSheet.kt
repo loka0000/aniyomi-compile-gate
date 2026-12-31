@@ -115,7 +115,13 @@ fun SubtitlesSheet(
             // Hidden for the track that was already translated, for a translated track itself (it is
             // not a source: offering it translated Arabic into Arabic and then blamed the track), and
             // with nothing selected, where there is nothing to translate.
-            val selectedName = tracks.firstOrNull { it.id == selectedTracks.firstOrNull() }?.name
+            // The list opens with the Off row, so «nothing selected» arrives here as the Off row's
+            // own id: counting it made its name a selection, the translate row was offered, and
+            // pressing it answered that the subtitle was embedded in the file. Only a real track
+            // counts as something to translate.
+            val selectedName = tracks
+                .firstOrNull { it.id >= 0 && it.id == selectedTracks.firstOrNull() }
+                ?.name
             val alreadyTranslated = translatedFromLabel != null && selectedName == translatedFromLabel
             val selectedIsMachine = SubtitleSources.of(selectedName) == SubtitleSources.MACHINE
             if (translationState != null && selectedName != null && !alreadyTranslated && !selectedIsMachine) {

@@ -3473,7 +3473,9 @@ class PlayerViewModel @JvmOverloads constructor(
             return
         }
         val selected = _selectedSubtitles.value.first
-        val track = subtitleTracks.value.firstOrNull { it.id == selected }
+        // The «Off» row is not a track to translate: it is what «nothing selected» reads as, and
+        // counted here it fell through to the line about a subtitle inside the video file.
+        val track = subtitleTracks.value.firstOrNull { it.id >= 0 && it.id == selected }
         // Nothing selected is not the same thing as a track inside the video file: the first has
         // nothing to translate yet, and the line about a track in the file explains the wrong thing.
         if (track == null) {
