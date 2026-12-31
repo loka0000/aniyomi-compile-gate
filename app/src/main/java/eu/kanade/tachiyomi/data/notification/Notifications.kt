@@ -53,6 +53,14 @@ object Notifications {
     const val ID_SOCIAL_DOWNLOAD_ERROR = -207
 
     /**
+     * The first of the per-download cards of the social downloader.
+     *
+     * Each link gets its own id from here down, because one id for all of them meant two downloads
+     * fought over one card and whichever finished first cancelled the other's.
+     */
+    const val ID_SOCIAL_DOWNLOAD_PROGRESS_FIRST = -208
+
+    /**
      * Notification channel and ids used by the library updater.
      */
     const val CHANNEL_NEW_CHAPTERS_EPISODES = "new_chapters_episodes_channel"

@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.social
 
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
@@ -61,6 +62,12 @@ class SocialDownloadService : Service() {
      */
     private val progressByUrl = ConcurrentHashMap<String, Float>()
 
+    /** The card each link is drawn on, and the one the service holds in front. */
+    private val cardIds = ConcurrentHashMap<String, Int>()
+    private val nextCardId = AtomicInteger(0)
+
+    @Volatile private var foregroundCard: Int? = null
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
             val url = intent.getStringExtra(EXTRA_URL)
@@ -94,10 +101,7 @@ class SocialDownloadService : Service() {
         // few seconds to call startForeground or the process is killed - and the one thing that would
         // have cleared it in time is the running download's next whole-percent callback, which is
         // exactly what is not firing when the card looks stuck and he shares the link again.
-        startForeground(
-            Notifications.ID_SOCIAL_DOWNLOAD_PROGRESS,
-            notifier.progress(title, progressByUrl[url] ?: 0f, cancelIntent(url)),
-        )
+        showCard(url, title, progressByUrl[url] ?: 0f)
 
         // One link is one download. Sharing the same link again while it is running used to overwrite
         // jobs[url]: the first download kept running with nothing holding it, cancel stopped only the
@@ -140,16 +144,13 @@ class SocialDownloadService : Service() {
                     if (percent != lastPercent) {
                         lastPercent = percent
                         progressByUrl[url] = value
-                        startForeground(
-                            Notifications.ID_SOCIAL_DOWNLOAD_PROGRESS,
-                            notifier.progress(title, value, cancelIntent(url)),
-                        )
+                        showCard(url, title, value)
                     }
                 },
             )
             if (url in cancelled) return
             if (name == null) {
-                notifier.failed()
+                notifier.failed(id = cardIdFor(url))
                 return
             }
             // The new file belongs on the «Aniyomi videos» shelf straight away, and the entry it
@@ -157,14 +158,14 @@ class SocialDownloadService : Service() {
             // The file is saved whether or not the shelf can be read back: a refresh that throws
             // used to report a finished download as a failure, and the card never appeared.
             val anime = runCatching { Injekt.get<EnsureAnimeVideosLibrary>().awaitWithRefresh() }.getOrNull()
-            notifier.complete(title, name, anime?.id)
+            notifier.complete(title, name, anime?.id, cardIdFor(url))
         } catch (e: CancellationException) {
             // He stopped it from the card; that is not a failure to report.
             throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Social download failed" }
             // The card says which kind of failure it was, instead of only that one happened.
-            notifier.failed(DownloadFailure.message(this, e))
+            notifier.failed(DownloadFailure.message(this, e), cardIdFor(url))
         } finally {
             // Whether it was cancelled, failed or finished, this link is done: left in the set, the
             // next share of the same link would download the file and then return before the card
@@ -172,11 +173,57 @@ class SocialDownloadService : Service() {
             cancelled.remove(url)
             jobs.remove(url)
             progressByUrl.remove(url)
+            // This link's card goes, and a download still running takes the front of the service
+            // over from it: one card for all of them meant the one that finished took the other's
+            // card, and its Cancel, with it.
+            closeCard(url, title)
             // The foreground card goes only when the last download this service carries is done.
             if (running.decrementAndGet() <= 0) {
                 stopForegroundNow()
                 stopSelf()
             }
+        }
+    }
+
+    /** The card id of a link, handed out once and kept for as long as it downloads. */
+    private fun cardIdFor(url: String): Int = cardIds.getOrPut(url) {
+        Notifications.ID_SOCIAL_DOWNLOAD_PROGRESS_FIRST - nextCardId.getAndIncrement()
+    }
+
+    /**
+     * Draws one download's card.
+     *
+     * A foreground service has a single card of its own, so the first download holds that one and
+     * the rest are cards of their own beside it - each with the Cancel that belongs to its link.
+     */
+    private fun showCard(url: String, title: String?, value: Float) {
+        val id = cardIdFor(url)
+        val notification = notifier.progress(title, value, cancelIntent(url))
+        if (foregroundCard == null || foregroundCard == id) {
+            foregroundCard = id
+            startForeground(id, notification)
+        } else {
+            getSystemService(NotificationManager::class.java)?.notify(id, notification)
+        }
+    }
+
+    /** Takes a finished link's card down, and puts a download that is still running in front. */
+    private fun closeCard(url: String, title: String?) {
+        val id = cardIds.remove(url) ?: return
+        if (foregroundCard != id) {
+            notifier.dismissProgress(id)
+            return
+        }
+        foregroundCard = null
+        val next = cardIds.entries.firstOrNull()
+        if (next == null) {
+            stopForegroundNow()
+        } else {
+            foregroundCard = next.value
+            startForeground(
+                next.value,
+                notifier.progress(title, progressByUrl[next.key] ?: 0f, cancelIntent(next.key)),
+            )
         }
     }
 

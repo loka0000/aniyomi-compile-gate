@@ -84,8 +84,13 @@ internal class SocialDownloadNotifier(private val context: Context) {
     }
 
     /** The card that takes its place once the file is in the folder. */
-    fun complete(title: String?, fileName: String, animeId: Long?) {
-        context.notificationManager.cancel(Notifications.ID_SOCIAL_DOWNLOAD_PROGRESS)
+    fun complete(
+        title: String?,
+        fileName: String,
+        animeId: Long?,
+        id: Int = Notifications.ID_SOCIAL_DOWNLOAD_PROGRESS,
+    ) {
+        context.notificationManager.cancel(id)
         val notification = context.notificationBuilder(Notifications.CHANNEL_DOWNLOADER_PROGRESS) {
             setLargeIcon(BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher))
             setAutoCancel(true)
@@ -108,8 +113,8 @@ internal class SocialDownloadNotifier(private val context: Context) {
     }
 
     /** The card that says the download did not happen. */
-    fun failed(reason: String? = null) {
-        context.notificationManager.cancel(Notifications.ID_SOCIAL_DOWNLOAD_PROGRESS)
+    fun failed(reason: String? = null, id: Int = Notifications.ID_SOCIAL_DOWNLOAD_PROGRESS) {
+        context.notificationManager.cancel(id)
         val notification = context.notificationBuilder(Notifications.CHANNEL_DOWNLOADER_ERROR) {
             setAutoCancel(true)
             setSmallIcon(R.drawable.ic_warning_white_24dp)
@@ -121,7 +126,7 @@ internal class SocialDownloadNotifier(private val context: Context) {
     }
 
     /** Takes the running card down without leaving anything behind, for a download he stopped. */
-    fun dismissProgress() {
-        context.notificationManager.cancel(Notifications.ID_SOCIAL_DOWNLOAD_PROGRESS)
+    fun dismissProgress(id: Int = Notifications.ID_SOCIAL_DOWNLOAD_PROGRESS) {
+        context.notificationManager.cancel(id)
     }
 }
