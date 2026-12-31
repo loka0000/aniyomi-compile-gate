@@ -84,6 +84,9 @@ fun LatestItemContent(
         if (state.loading || detail == null) {
             LoadingScreen(modifier = Modifier.padding(contentPadding))
         } else {
+            // Read here, outside the list: statusLabel is composable (it resolves a translated
+            // string), and a composable call cannot be made from the list's own scope.
+            val statusText = statusLabel(detail.status.orEmpty())
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -133,7 +136,7 @@ fun LatestItemContent(
                     }
                     // In the app's words: TMDB answers «Returning Series» and AniList «RELEASING»,
                     // and those were printed as they came.
-                    statusLabel(detail.status.orEmpty())?.let { status ->
+                    statusText?.let { status ->
                         item(key = "status") {
                             Text(
                                 text = stringResource(AYMR.strings.latest_item_status, status),
