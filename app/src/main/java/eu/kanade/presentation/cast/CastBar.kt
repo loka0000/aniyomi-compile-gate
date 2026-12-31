@@ -179,6 +179,13 @@ private fun CastBarContent(
     // request, so a press that changed nothing doubles it, up to a ceiling.
     var stepSize by remember(info.deviceName) { mutableStateOf(VOLUME_STEP) }
 
+    // The position the skip buttons count from, for the same reason the volume counts from the level
+    // last asked for: the set reports where it is once a second, so two quick «+10 ث» presses both
+    // stepped from the same reported position and moved the set ten seconds instead of twenty. A new
+    // report takes over again as soon as it brings one.
+    var commandedPosition by remember(info.deviceName) { mutableStateOf(info.positionMs) }
+    var lastReportedPosition by remember(info.deviceName) { mutableStateOf(info.positionMs) }
+
     /** Asks the TV for a volume; the bar keeps showing only what the TV reports back. */
     fun requestVolume(volume: Float) {
         val target = volume.coerceIn(0f, 1f)
@@ -219,6 +226,14 @@ private fun CastBarContent(
         requestVolume(commandedVolume + direction * stepSize)
     }
 
+    /** One press on a skip button, counted from the position already asked for. */
+    fun seekBy(deltaMs: Long) {
+        val limit = if (info.durationMs > 0L) info.durationMs else Long.MAX_VALUE
+        val target = (commandedPosition + deltaMs).coerceIn(0L, limit)
+        commandedPosition = target
+        CastController.seekTo(target)
+    }
+
     /** One press on the row under the volume: how much of the sound is taken off, in tens. */
     fun stepGain(direction: Int) {
         // From 100% the first press down lands on GAIN_START, not on 100 - GAIN_STEP. Ten per cent is
@@ -234,6 +249,12 @@ private fun CastBarContent(
         setGain(next)
     }
 
+    LaunchedEffect(info.positionMs) {
+        if (info.positionMs != lastReportedPosition) {
+            lastReportedPosition = info.positionMs
+            commandedPosition = info.positionMs
+        }
+    }
     LaunchedEffect(info.muted) {
         commandedMute = info.muted
     }
@@ -403,7 +424,11 @@ private fun CastBarContent(
                             onValueChangeFinished = {
                                 val fraction = dragFraction
                                 if (fraction != null && info.durationMs > 0L) {
-                                    CastController.seekTo((fraction * info.durationMs).toLong())
+                                    val target = (fraction * info.durationMs).toLong()
+                                    // The buttons count from here too: the bar asked for this
+                                    // position, whatever the set last reported.
+                                    commandedPosition = target
+                                    CastController.seekTo(target)
                                 }
                                 dragFraction = null
                             },
@@ -431,10 +456,10 @@ private fun CastBarContent(
                                 onClick = { CastController.previousEpisode() },
                             )
                             CastBarButton(text = backMinuteLabel) {
-                                CastController.seekTo(info.positionMs - 60_000L)
+                                seekBy(-60_000L)
                             }
                             CastBarButton(text = backTenLabel) {
-                                CastController.seekTo(info.positionMs - 10_000L)
+                                seekBy(-10_000L)
                             }
                             Spacer(Modifier.weight(1f))
                             CastBarIcon(
@@ -450,10 +475,10 @@ private fun CastBarContent(
                             )
                             Spacer(Modifier.weight(1f))
                             CastBarButton(text = forwardTenLabel) {
-                                CastController.seekTo(info.positionMs + 10_000L)
+                                seekBy(10_000L)
                             }
                             CastBarButton(text = forwardMinuteLabel) {
-                                CastController.seekTo(info.positionMs + 60_000L)
+                                seekBy(60_000L)
                             }
                             CastBarIcon(
                                 icon = Icons.Default.SkipNext,
