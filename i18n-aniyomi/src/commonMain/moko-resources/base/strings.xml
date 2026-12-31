@@ -1095,6 +1095,8 @@
     <string name="extension_install_failed_storage">The file could not be written on this phone.</string>
     <string name="extension_install_failed_unknown">The install did not finish.</string>
     <string name="extension_disabled_header">Turned off by a setting</string>
+    <string name="extension_broken_remove_title">Remove this extension?</string>
+    <string name="extension_broken_remove_body">%1$s is installed and cannot be loaded. Removing it takes its sources with it.</string>
     <string name="extension_broken_header">Not working</string>
     <string name="extension_broken_remove">Remove</string>
     <string name="extension_broken_nsfw">Content for adults, and the switch that allows it is off</string>

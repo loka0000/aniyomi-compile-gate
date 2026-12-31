@@ -155,6 +155,9 @@ private fun ExtensionContent(
 ) {
     val context = LocalContext.current
     var trustState by remember { mutableStateOf<MangaExtension.Untrusted?>(null) }
+    // The X on a broken row asks first, like every other uninstall in the app: one tap there
+    // removed an extension without a word.
+    var brokenToRemove by remember { mutableStateOf<MangaLoadResult.Error?>(null) }
 
     // The ones that are installed and cannot be loaded, above the rest: they are why a source
     // he had is not in browse, and this is the only place that can take them off.
@@ -224,7 +227,7 @@ private fun ExtensionContent(
             ) { error ->
                 BrokenExtensionRow(
                     error = error,
-                    onUninstall = { onUninstallBrokenExtension(error) },
+                    onUninstall = { brokenToRemove = error },
                     modifier = Modifier.animateItemFastScroll(),
                 )
             }
@@ -321,6 +324,37 @@ private fun ExtensionContent(
     }
     // Held in a local so neither callback reads the var again: it is set to null by the first one,
     // and the second tap on the dialog would have read a null.
+    val pendingRemove = brokenToRemove
+    if (pendingRemove != null) {
+        AlertDialog(
+            onDismissRequest = { brokenToRemove = null },
+            title = { Text(stringResource(AYMR.strings.extension_broken_remove_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        AYMR.strings.extension_broken_remove_body,
+                        pendingRemove.name,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        brokenToRemove = null
+                        onUninstallBrokenExtension(pendingRemove)
+                    },
+                ) {
+                    Text(stringResource(MR.strings.action_remove))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { brokenToRemove = null }) {
+                    Text(stringResource(MR.strings.action_cancel))
+                }
+            },
+        )
+    }
+
     val pendingTrust = trustState
     if (pendingTrust != null) {
         ExtensionTrustDialog(
