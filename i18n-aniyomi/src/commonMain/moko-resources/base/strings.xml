@@ -1081,6 +1081,16 @@
     <string name="updates_row_cap">The list stops at %1$d updates; anything older is not shown.</string>
     <string name="extension_update_unavailable">The repository has no newer version of this extension yet</string>
     <string name="extension_uninstall_failed">Could not remove that extension.</string>
+    <string name="extension_broken_header">Not working</string>
+    <string name="extension_broken_remove">Remove</string>
+    <string name="extension_broken_nsfw">Content for adults, and the switch that allows it is off</string>
+    <string name="extension_broken_missing_app_info">Its package cannot be read</string>
+    <string name="extension_broken_missing_version">It states no version</string>
+    <string name="extension_broken_lib_version">It needs an extension library this app does not have</string>
+    <string name="extension_broken_not_signed">It is not signed</string>
+    <string name="extension_broken_class_loader">Its own code could not be loaded</string>
+    <string name="extension_broken_missing_source_class">It states no source class</string>
+    <string name="extension_broken_source_class">Its source class could not be created</string>
     <string name="confirm_set_image_as_background">Use this image as the background?</string>
     <string name="confirm_set_image_as_thumbnail">Use this image as the thumbnail?</string>
     <string name="stream_not_answering">The stream is not answering</string>

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
@@ -49,14 +50,17 @@ import eu.kanade.presentation.entries.components.DotSeparatorNoSpaceText
 import eu.kanade.presentation.more.settings.screen.browse.MangaExtensionReposScreen
 import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.presentation.util.rememberRequestPackageInstallsPermissionState
+import eu.kanade.tachiyomi.extension.ExtensionLoadError
 import eu.kanade.tachiyomi.extension.InstallStep
 import eu.kanade.tachiyomi.extension.manga.model.MangaExtension
+import eu.kanade.tachiyomi.extension.manga.model.MangaLoadResult
 import eu.kanade.tachiyomi.ui.browse.manga.extension.MangaExtensionUiModel
 import eu.kanade.tachiyomi.ui.browse.manga.extension.MangaExtensionsScreenModel
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import eu.kanade.tachiyomi.util.system.launchRequestPackageInstallsPermission
 import kotlinx.collections.immutable.persistentListOf
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
 import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.components.material.padding
@@ -79,6 +83,7 @@ fun MangaExtensionScreen(
     onOpenWebView: (MangaExtension.Available) -> Unit,
     onInstallExtension: (MangaExtension.Available) -> Unit,
     onUninstallExtension: (MangaExtension) -> Unit,
+    onUninstallBrokenExtension: (MangaLoadResult.Error) -> Unit,
     onUpdateExtension: (MangaExtension.Installed) -> Unit,
     onTrustExtension: (MangaExtension.Untrusted) -> Unit,
     onOpenExtension: (MangaExtension.Installed) -> Unit,
@@ -121,6 +126,7 @@ fun MangaExtensionScreen(
                     onOpenWebView = onOpenWebView,
                     onInstallExtension = onInstallExtension,
                     onUninstallExtension = onUninstallExtension,
+                    onUninstallBrokenExtension = onUninstallBrokenExtension,
                     onUpdateExtension = onUpdateExtension,
                     onTrustExtension = onTrustExtension,
                     onOpenExtension = onOpenExtension,
@@ -140,6 +146,7 @@ private fun ExtensionContent(
     onClickItemCancel: (MangaExtension) -> Unit,
     onInstallExtension: (MangaExtension.Available) -> Unit,
     onUninstallExtension: (MangaExtension) -> Unit,
+    onUninstallBrokenExtension: (MangaLoadResult.Error) -> Unit,
     onUpdateExtension: (MangaExtension.Installed) -> Unit,
     onTrustExtension: (MangaExtension.Untrusted) -> Unit,
     onOpenExtension: (MangaExtension.Installed) -> Unit,
@@ -159,6 +166,36 @@ private fun ExtensionContent(
                     modifier = Modifier.clickable {
                         context.launchRequestPackageInstallsPermission()
                     },
+                )
+            }
+        }
+
+        // The ones that are installed and cannot be loaded, above the rest: they are why a source
+        // he had is not in browse, and this is the only place that can take them off.
+        val broken = remember(state.broken, state.searchQuery) {
+            val query = state.searchQuery.orEmpty()
+            if (query.isEmpty()) {
+                state.broken
+            } else {
+                state.broken.filter {
+                    it.name.contains(query, ignoreCase = true) ||
+                        it.pkgName.contains(query, ignoreCase = true)
+                }
+            }
+        }
+        if (broken.isNotEmpty()) {
+            item(contentType = "header", key = "extensionHeader-broken") {
+                ExtensionHeader(text = stringResource(AYMR.strings.extension_broken_header))
+            }
+            items(
+                items = broken,
+                contentType = { "broken" },
+                key = { "extension-broken-${it.pkgName}" },
+            ) { error ->
+                BrokenExtensionRow(
+                    error = error,
+                    onUninstall = { onUninstallBrokenExtension(error) },
+                    modifier = Modifier.animateItemFastScroll(),
                 )
             }
         }
@@ -271,6 +308,65 @@ private fun ExtensionContent(
         )
     }
 }
+
+/**
+ * An installed extension that could not be loaded: what it is, why, and the way to remove it.
+ */
+@Composable
+private fun BrokenExtensionRow(
+    error: MangaLoadResult.Error,
+    onUninstall: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = MaterialTheme.padding.medium,
+                vertical = MaterialTheme.padding.small,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = error.name,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                text = buildString {
+                    append(brokenReason(error.reason))
+                    if (error.versionName.isNotEmpty()) {
+                        append(" · ")
+                        append(error.versionName)
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        IconButton(onClick = onUninstall) {
+            Icon(
+                imageVector = Icons.Outlined.Close,
+                contentDescription = stringResource(AYMR.strings.extension_broken_remove),
+            )
+        }
+    }
+}
+
+/** The reason a broken extension gives, in the app's own words. */
+@Composable
+private fun brokenReason(reason: ExtensionLoadError): String = stringResource(
+    when (reason) {
+        ExtensionLoadError.NSFW -> AYMR.strings.extension_broken_nsfw
+        ExtensionLoadError.MISSING_APP_INFO -> AYMR.strings.extension_broken_missing_app_info
+        ExtensionLoadError.MISSING_VERSION -> AYMR.strings.extension_broken_missing_version
+        ExtensionLoadError.LIB_VERSION -> AYMR.strings.extension_broken_lib_version
+        ExtensionLoadError.NOT_SIGNED -> AYMR.strings.extension_broken_not_signed
+        ExtensionLoadError.CLASS_LOADER -> AYMR.strings.extension_broken_class_loader
+        ExtensionLoadError.MISSING_SOURCE_CLASS -> AYMR.strings.extension_broken_missing_source_class
+        ExtensionLoadError.SOURCE_CLASS -> AYMR.strings.extension_broken_source_class
+    },
+)
 
 @Composable
 private fun ExtensionItem(

@@ -74,6 +74,16 @@ class AnimeExtensionManager(
     private val untrustedExtensionsMapFlow = MutableStateFlow(emptyMap<String, AnimeExtension.Untrusted>())
     val untrustedExtensionsFlow = untrustedExtensionsMapFlow.mapExtensions(scope)
 
+    /**
+     * The installed extensions that could not be loaded, with the reason each one gives.
+     *
+     * Kept apart from the loaded ones because nothing may use them as a source, and kept at all
+     * because the installed list is the only place that offers remove: an extension that fails to
+     * load has to appear there, or it can never be taken off.
+     */
+    private val failedExtensionsMapFlow = MutableStateFlow(emptyMap<String, AnimeLoadResult.Error>())
+    val failedExtensionsFlow: StateFlow<Map<String, AnimeLoadResult.Error>> = failedExtensionsMapFlow.asStateFlow()
+
     init {
         initAnimeExtensions()
         AnimeExtensionInstallReceiver(AnimeInstallationListener()).register(context)
@@ -143,6 +153,12 @@ class AnimeExtensionManager(
         untrustedExtensionsMapFlow.value = animeextensions
             .filterIsInstance<AnimeLoadResult.Untrusted>()
             .associate { it.extension.pkgName to it.extension }
+
+        // An event with no package name in it is not a row: there is nothing there to remove.
+        failedExtensionsMapFlow.value = animeextensions
+            .filterIsInstance<AnimeLoadResult.Error>()
+            .filter { it.pkgName.isNotBlank() }
+            .associateBy { it.pkgName }
 
         _isInitialized.value = true
     }
@@ -285,8 +301,11 @@ class AnimeExtensionManager(
      */
 
     /** @return false when the uninstall could not be started. */
-    fun uninstallExtension(extension: AnimeExtension): Boolean {
-        return installer.uninstallApk(extension.pkgName)
+    fun uninstallExtension(extension: AnimeExtension): Boolean = uninstallExtension(extension.pkgName)
+
+    /** The same, for an extension that never loaded: there is only a package name to remove. */
+    fun uninstallExtension(pkgName: String): Boolean {
+        return installer.uninstallApk(pkgName)
     }
 
     /**

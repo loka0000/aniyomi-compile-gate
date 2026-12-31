@@ -10,6 +10,7 @@ import androidx.core.content.pm.PackageInfoCompat
 import dalvik.system.PathClassLoader
 import eu.kanade.domain.extension.manga.interactor.TrustMangaExtension
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.extension.ExtensionLoadError
 import eu.kanade.tachiyomi.extension.manga.model.MangaExtension
 import eu.kanade.tachiyomi.extension.manga.model.MangaLoadResult
 import eu.kanade.tachiyomi.source.CatalogueSource
@@ -190,7 +191,16 @@ internal object MangaExtensionLoader {
         val extensionPackage = getMangaExtensionInfoFromPkgName(context, pkgName)
         if (extensionPackage == null) {
             logcat(LogPriority.ERROR) { "Extension package is not found ($pkgName)" }
-            return MangaLoadResult.Error
+            // No package to read: the name is the package name, and the row says it cannot be read
+            // rather than vanishing.
+            return MangaLoadResult.Error(
+                name = pkgName,
+                pkgName = pkgName,
+                versionName = "",
+                versionCode = 0L,
+                isShared = false,
+                reason = ExtensionLoadError.MISSING_APP_INFO,
+            )
         }
         return loadMangaExtension(context, extensionPackage)
     }
@@ -238,6 +248,24 @@ internal object MangaExtensionLoader {
     }
 
     /**
+     * An extension that could not be loaded, as a row the installed list can draw and remove.
+     */
+    private fun broken(
+        pkgInfo: PackageInfo,
+        isShared: Boolean,
+        name: String?,
+        versionName: String?,
+        reason: ExtensionLoadError,
+    ) = MangaLoadResult.Error(
+        name = name?.takeIf { it.isNotBlank() } ?: pkgInfo.packageName,
+        pkgName = pkgInfo.packageName,
+        versionName = versionName.orEmpty(),
+        versionCode = PackageInfoCompat.getLongVersionCode(pkgInfo),
+        isShared = isShared,
+        reason = reason,
+    )
+
+    /**
      * Loads an extension
      *
      * @param context The application context.
@@ -246,8 +274,20 @@ internal object MangaExtensionLoader {
     private suspend fun loadMangaExtension(context: Context, extensionInfo: MangaExtensionInfo): MangaLoadResult {
         val pkgManager = context.packageManager
         val pkgInfo = extensionInfo.packageInfo
-        val appInfo = pkgInfo.applicationInfo!!
+        // A package that parses but states no application info is a row with a reason, not a crash:
+        // this runs while the manager is being built, and a `!!` here took the app's start with it.
+        val appInfo = pkgInfo.applicationInfo
         val pkgName = pkgInfo.packageName
+        if (appInfo == null) {
+            logcat(LogPriority.WARN) { "Missing applicationInfo for extension $pkgName" }
+            return broken(
+                pkgInfo,
+                extensionInfo.isShared,
+                null,
+                pkgInfo.versionName,
+                ExtensionLoadError.MISSING_APP_INFO,
+            )
+        }
 
         val extName = pkgManager.getApplicationLabel(appInfo).toString().substringAfter(
             "Tachiyomi: ",
@@ -257,7 +297,7 @@ internal object MangaExtensionLoader {
 
         if (versionName.isNullOrEmpty()) {
             logcat(LogPriority.WARN) { "Missing versionName for extension $extName" }
-            return MangaLoadResult.Error
+            return broken(pkgInfo, extensionInfo.isShared, extName, versionName, ExtensionLoadError.MISSING_VERSION)
         }
 
         // Validate lib version
@@ -267,13 +307,13 @@ internal object MangaExtensionLoader {
                 "Lib version is $libVersion, while only versions " +
                     "$LIB_VERSION_MIN to $LIB_VERSION_MAX are allowed"
             }
-            return MangaLoadResult.Error
+            return broken(pkgInfo, extensionInfo.isShared, extName, versionName, ExtensionLoadError.LIB_VERSION)
         }
 
         val signatures = getSignatures(pkgInfo)
         if (signatures.isNullOrEmpty()) {
             logcat(LogPriority.WARN) { "Package $pkgName isn't signed" }
-            return MangaLoadResult.Error
+            return broken(pkgInfo, extensionInfo.isShared, extName, versionName, ExtensionLoadError.NOT_SIGNED)
         } else if (!trustExtension.isTrusted(pkgInfo, signatures)) {
             val extension = MangaExtension.Untrusted(
                 extName,
@@ -290,14 +330,14 @@ internal object MangaExtensionLoader {
         val isNsfw = appInfo.metaData.getInt(METADATA_NSFW) == 1
         if (!loadNsfwSource && isNsfw) {
             logcat(LogPriority.WARN) { "NSFW extension $pkgName not allowed" }
-            return MangaLoadResult.Error
+            return broken(pkgInfo, extensionInfo.isShared, extName, versionName, ExtensionLoadError.NSFW)
         }
 
         val classLoader = try {
             ChildFirstPathClassLoader(appInfo.sourceDir, null, context.classLoader)
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Extension load error: $extName ($pkgName)" }
-            return MangaLoadResult.Error
+            return broken(pkgInfo, extensionInfo.isShared, extName, versionName, ExtensionLoadError.CLASS_LOADER)
         }
 
         val sources = appInfo.metaData.getString(METADATA_SOURCE_CLASS)!!
@@ -335,11 +375,23 @@ internal object MangaExtensionLoader {
                         }
                     } catch (e: Throwable) {
                         logcat(LogPriority.ERROR, e) { "Extension load error: $extName ($it)" }
-                        return MangaLoadResult.Error
+                        return broken(
+                            pkgInfo,
+                            extensionInfo.isShared,
+                            extName,
+                            versionName,
+                            ExtensionLoadError.SOURCE_CLASS,
+                        )
                     }
                 } catch (e: Throwable) {
                     logcat(LogPriority.ERROR, e) { "Extension load error: $extName ($it)" }
-                    return MangaLoadResult.Error
+                    return broken(
+                        pkgInfo,
+                        extensionInfo.isShared,
+                        extName,
+                        versionName,
+                        ExtensionLoadError.SOURCE_CLASS,
+                    )
                 }
             }
 

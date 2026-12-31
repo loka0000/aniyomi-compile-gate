@@ -972,6 +972,16 @@
     <string name="updates_row_cap">القايمة بتقف عند %1$d تحديث، واللي أقدم مش ظاهر</string>
     <string name="extension_update_unavailable">مفيش نسخة أحدث من الإضافة دي في المستودع لسه</string>
     <string name="extension_uninstall_failed">مش قادر أشيل الإضافة دي</string>
+    <string name="extension_broken_header">مش شغالة</string>
+    <string name="extension_broken_remove">شيل</string>
+    <string name="extension_broken_nsfw">محتوى للكبار، والمفتاح بتاعه مقفول</string>
+    <string name="extension_broken_missing_app_info">الباكدج بتاعها مش مقروء</string>
+    <string name="extension_broken_missing_version">مكتوب فيها مفيش إصدار</string>
+    <string name="extension_broken_lib_version">محتاجة مكتبة إضافات مش موجودة في التطبيق</string>
+    <string name="extension_broken_not_signed">مش موقّعة</string>
+    <string name="extension_broken_class_loader">الكود بتاعها مش اتحمّل</string>
+    <string name="extension_broken_missing_source_class">مكتوب فيها مفيش كلاس مصدر</string>
+    <string name="extension_broken_source_class">كلاس المصدر مش اتعمل</string>
     <string name="confirm_set_image_as_background">هل تريد تعيين هذه الصورة كخلفية؟</string>
     <string name="confirm_set_image_as_thumbnail">هل تريد تعيين هذه الصورة كمصغّرة؟</string>
     <string name="stream_not_answering">السيرفر مش بيرد</string>

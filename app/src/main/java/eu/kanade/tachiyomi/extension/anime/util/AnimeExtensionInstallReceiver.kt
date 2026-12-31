@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import eu.kanade.tachiyomi.BuildConfig
+import eu.kanade.tachiyomi.extension.ExtensionLoadError
 import eu.kanade.tachiyomi.extension.anime.model.AnimeExtension
 import eu.kanade.tachiyomi.extension.anime.model.AnimeLoadResult
 import kotlinx.coroutines.CoroutineScope
@@ -97,7 +98,14 @@ internal class AnimeExtensionInstallReceiver(private val listener: Listener) : B
         val pkgName = getPackageNameFromIntent(intent)
         if (pkgName == null) {
             logcat(LogPriority.WARN) { "Package name not found" }
-            return AnimeLoadResult.Error
+            return AnimeLoadResult.Error(
+                name = "",
+                pkgName = "",
+                versionName = "",
+                versionCode = 0L,
+                isShared = false,
+                reason = ExtensionLoadError.MISSING_APP_INFO,
+            )
         }
         return AnimeExtensionLoader.loadExtensionFromPkgName(context, pkgName)
     }

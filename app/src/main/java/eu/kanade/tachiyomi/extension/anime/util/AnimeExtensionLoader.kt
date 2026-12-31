@@ -12,6 +12,7 @@ import eu.kanade.domain.extension.anime.interactor.TrustAnimeExtension
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.AnimeSourceFactory
+import eu.kanade.tachiyomi.extension.ExtensionLoadError
 import eu.kanade.tachiyomi.extension.anime.model.AnimeExtension
 import eu.kanade.tachiyomi.extension.anime.model.AnimeLoadResult
 import eu.kanade.tachiyomi.util.lang.Hash
@@ -179,6 +180,26 @@ internal object AnimeExtensionLoader {
     }
 
     /**
+     * An extension that could not be loaded, as a row the installed list can draw and remove.
+     */
+    private fun broken(
+        pkgInfo: PackageInfo,
+        isShared: Boolean,
+        name: String?,
+        versionName: String?,
+        reason: ExtensionLoadError,
+    ) = AnimeLoadResult.Error(
+        // A package whose own label cannot be read is still named by its package, which is the one
+        // thing the list needs to offer remove.
+        name = name?.takeIf { it.isNotBlank() } ?: pkgInfo.packageName,
+        pkgName = pkgInfo.packageName,
+        versionName = versionName.orEmpty(),
+        versionCode = PackageInfoCompat.getLongVersionCode(pkgInfo),
+        isShared = isShared,
+        reason = reason,
+    )
+
+    /**
      * Attempts to load an extension from the given package name. It checks if the extension
      * contains the required feature flag before trying to load it.
      */
@@ -186,7 +207,16 @@ internal object AnimeExtensionLoader {
         val extensionPackage = getAnimeExtensionInfoFromPkgName(context, pkgName)
         if (extensionPackage == null) {
             logcat(LogPriority.ERROR) { "Extension package is not found ($pkgName)" }
-            return AnimeLoadResult.Error
+            // No package to read: the name is the package name, and the row says it cannot be read
+            // rather than vanishing.
+            return AnimeLoadResult.Error(
+                name = pkgName,
+                pkgName = pkgName,
+                versionName = "",
+                versionCode = 0L,
+                isShared = false,
+                reason = ExtensionLoadError.MISSING_APP_INFO,
+            )
         }
         return loadExtension(context, extensionPackage)
     }
@@ -250,7 +280,13 @@ internal object AnimeExtensionLoader {
         val pkgName = pkgInfo.packageName
         if (appInfo == null) {
             logcat(LogPriority.WARN) { "Missing applicationInfo for extension $pkgName" }
-            return AnimeLoadResult.Error
+            return broken(
+                pkgInfo,
+                extensionInfo.isShared,
+                null,
+                pkgInfo.versionName,
+                ExtensionLoadError.MISSING_APP_INFO,
+            )
         }
 
         val extName = appInfo.metaData.getString(METADATA_NAME)
@@ -260,7 +296,7 @@ internal object AnimeExtensionLoader {
 
         if (versionName.isNullOrEmpty()) {
             logcat(LogPriority.WARN) { "Missing versionName for extension $extName" }
-            return AnimeLoadResult.Error
+            return broken(pkgInfo, extensionInfo.isShared, extName, versionName, ExtensionLoadError.MISSING_VERSION)
         }
 
         // Validate lib version
@@ -273,13 +309,13 @@ internal object AnimeExtensionLoader {
             logcat(LogPriority.WARN) {
                 "Lib version is $libVersion, while only version(s) ${SUPPORTED_LIB_VERSIONS.joinToString()} are supported"
             }
-            return AnimeLoadResult.Error
+            return broken(pkgInfo, extensionInfo.isShared, extName, versionName, ExtensionLoadError.LIB_VERSION)
         }
 
         val signatures = getSignatures(pkgInfo)
         if (signatures.isNullOrEmpty()) {
             logcat(LogPriority.WARN) { "Package $pkgName isn't signed" }
-            return AnimeLoadResult.Error
+            return broken(pkgInfo, extensionInfo.isShared, extName, versionName, ExtensionLoadError.NOT_SIGNED)
         } else if (!trustExtension.isTrusted(pkgInfo, signatures)) {
             val extension = AnimeExtension.Untrusted(
                 extName,
@@ -297,7 +333,7 @@ internal object AnimeExtensionLoader {
             appInfo.metaData.getInt(METADATA_NSFW) == 1
         if (!loadNsfwSource && isNsfw) {
             logcat(LogPriority.WARN) { "NSFW extension $pkgName not allowed" }
-            return AnimeLoadResult.Error
+            return broken(pkgInfo, extensionInfo.isShared, extName, versionName, ExtensionLoadError.NSFW)
         }
 
         val isTorrent = appInfo.metaData.getBoolean(METADATA_IS_TORRENT) ||
@@ -306,13 +342,19 @@ internal object AnimeExtensionLoader {
             ChildFirstPathClassLoader(appInfo.sourceDir, null, context.classLoader)
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Extension load error: $extName ($pkgName)" }
-            return AnimeLoadResult.Error
+            return broken(pkgInfo, extensionInfo.isShared, extName, versionName, ExtensionLoadError.CLASS_LOADER)
         }
 
         val sourceClasses = appInfo.metaData?.getString(METADATA_SOURCE_CLASS)
         if (sourceClasses.isNullOrEmpty()) {
             logcat(LogPriority.WARN) { "Missing source class for extension $extName ($pkgName)" }
-            return AnimeLoadResult.Error
+            return broken(
+                pkgInfo,
+                extensionInfo.isShared,
+                extName,
+                versionName,
+                ExtensionLoadError.MISSING_SOURCE_CLASS,
+            )
         }
         val sources = sourceClasses
             .split(";")
@@ -349,11 +391,23 @@ internal object AnimeExtensionLoader {
                         }
                     } catch (e: Throwable) {
                         logcat(LogPriority.ERROR, e) { "Extension load error: $extName ($it)" }
-                        return AnimeLoadResult.Error
+                        return broken(
+                            pkgInfo,
+                            extensionInfo.isShared,
+                            extName,
+                            versionName,
+                            ExtensionLoadError.SOURCE_CLASS,
+                        )
                     }
                 } catch (e: Throwable) {
                     logcat(LogPriority.ERROR, e) { "Extension load error: $extName ($it)" }
-                    return AnimeLoadResult.Error
+                    return broken(
+                        pkgInfo,
+                        extensionInfo.isShared,
+                        extName,
+                        versionName,
+                        ExtensionLoadError.SOURCE_CLASS,
+                    )
                 }
             }
 

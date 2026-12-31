@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.extension.InstallStep
 import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
 import eu.kanade.tachiyomi.extension.anime.model.AnimeExtension
+import eu.kanade.tachiyomi.extension.anime.model.AnimeLoadResult
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.delay
@@ -144,6 +145,14 @@ class AnimeExtensionsScreenModel(
                     }
                 }
         }
+        // The extensions that are installed and cannot be loaded: the list below is the only place
+        // that offers remove, so they have to reach it.
+        screenModelScope.launchIO {
+            extensionManager.failedExtensionsFlow.collect { failed ->
+                mutableState.update { state -> state.copy(broken = failed.values.toList()) }
+            }
+        }
+
         screenModelScope.launchIO { findAvailableExtensions() }
 
         preferences.animeExtensionUpdatesCount().changes()
@@ -223,6 +232,16 @@ class AnimeExtensionsScreenModel(
         }
     }
 
+    fun uninstallBrokenExtension(extension: AnimeLoadResult.Error) {
+        screenModelScope.launchIO {
+            if (!extensionManager.uninstallExtension(extension.pkgName)) {
+                withUIContext {
+                    Injekt.get<Application>().toast(AYMR.strings.extension_uninstall_failed)
+                }
+            }
+        }
+    }
+
     fun findAvailableExtensions() {
         screenModelScope.launchIO {
             mutableState.update { it.copy(isRefreshing = true) }
@@ -249,8 +268,9 @@ class AnimeExtensionsScreenModel(
         val updates: Int = 0,
         val installer: BasePreferences.ExtensionInstaller? = null,
         val searchQuery: String? = null,
+        val broken: List<AnimeLoadResult.Error> = emptyList(),
     ) {
-        val isEmpty = items.isEmpty()
+        val isEmpty = items.isEmpty() && broken.isEmpty()
     }
 }
 

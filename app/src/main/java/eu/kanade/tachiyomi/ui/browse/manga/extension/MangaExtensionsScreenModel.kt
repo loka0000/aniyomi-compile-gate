@@ -12,6 +12,7 @@ import eu.kanade.presentation.components.SEARCH_DEBOUNCE_MILLIS
 import eu.kanade.tachiyomi.extension.InstallStep
 import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
 import eu.kanade.tachiyomi.extension.manga.model.MangaExtension
+import eu.kanade.tachiyomi.extension.manga.model.MangaLoadResult
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import eu.kanade.tachiyomi.util.system.toast
@@ -145,6 +146,14 @@ class MangaExtensionsScreenModel(
                 }
         }
 
+        // The extensions that are installed and cannot be loaded: the list below is the only place
+        // that offers remove, so they have to reach it.
+        screenModelScope.launchIO {
+            extensionManager.failedExtensionsFlow.collect { failed ->
+                mutableState.update { state -> state.copy(broken = failed.values.toList()) }
+            }
+        }
+
         screenModelScope.launchIO { findAvailableExtensions() }
 
         preferences.mangaExtensionUpdatesCount().changes()
@@ -220,6 +229,14 @@ class MangaExtensionsScreenModel(
         }
     }
 
+    fun uninstallBrokenExtension(extension: MangaLoadResult.Error) {
+        screenModelScope.launchIO {
+            if (!extensionManager.uninstallExtension(extension.pkgName)) {
+                withUIContext { Injekt.get<Application>().toast(AYMR.strings.extension_uninstall_failed) }
+            }
+        }
+    }
+
     fun findAvailableExtensions() {
         screenModelScope.launchIO {
             mutableState.update { it.copy(isRefreshing = true) }
@@ -247,8 +264,9 @@ class MangaExtensionsScreenModel(
         val updates: Int = 0,
         val installer: BasePreferences.ExtensionInstaller? = null,
         val searchQuery: String? = null,
+        val broken: List<MangaLoadResult.Error> = emptyList(),
     ) {
-        val isEmpty = items.isEmpty()
+        val isEmpty = items.isEmpty() && broken.isEmpty()
     }
 }
 
