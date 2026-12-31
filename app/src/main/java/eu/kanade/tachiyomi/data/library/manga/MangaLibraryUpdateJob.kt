@@ -291,17 +291,26 @@ class MangaLibraryUpdateJob(private val context: Context, workerParams: WorkerPa
                                             newUpdates.add(manga to newChapters.toTypedArray())
                                         }
                                     } catch (e: Throwable) {
-                                        val errorMessage = when (e) {
-                                            is NoChaptersException -> context.stringResource(
-                                                MR.strings.no_chapters_error,
-                                            )
-                                            // failedUpdates will already have the source, don't need to copy it into the message
-                                            is SourceNotInstalledException -> context.stringResource(
-                                                MR.strings.loader_not_implemented_error,
-                                            )
-                                            else -> e.message
+                                        // A source that answers with no chapters for a manga that
+                                        // already has them is not an error, the same rule the anime
+                                        // job follows: he hides what he read and waits for new
+                                        // chapters, so «nothing new» is the ordinary answer to an
+                                        // update, and naming it a failure told him every run that
+                                        // every such manga was broken.
+                                        val nothingNew = e is NoChaptersException && libraryManga.totalCount > 0
+                                        if (!nothingNew) {
+                                            val errorMessage = when (e) {
+                                                is NoChaptersException -> context.stringResource(
+                                                    MR.strings.no_chapters_error,
+                                                )
+                                                // failedUpdates will already have the source, don't need to copy it into the message
+                                                is SourceNotInstalledException -> context.stringResource(
+                                                    MR.strings.loader_not_implemented_error,
+                                                )
+                                                else -> e.message
+                                            }
+                                            failedUpdates.add(manga to errorMessage)
                                         }
-                                        failedUpdates.add(manga to errorMessage)
                                     }
                                 }
                             }
