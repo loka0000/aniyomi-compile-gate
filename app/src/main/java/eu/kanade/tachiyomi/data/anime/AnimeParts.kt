@@ -1863,6 +1863,8 @@ object AnimeParts {
             // A day and no time: the moment stays null on purpose, so the count is in days and no row
             // ever invents hours TMDB did not state.
             val nextDay = dates.map { it.day }.filter { day -> day >= today }.minOrNull()
+            // What has aired of the season, read off the dates it states for its own episodes.
+            val airedDays = dates.count { it.day <= today }
             val cours = if ((episodes ?: 0) > 12) {
                 coursOf(name, episodes, "series", air?.take(4).orEmpty(), dates)
             } else {
