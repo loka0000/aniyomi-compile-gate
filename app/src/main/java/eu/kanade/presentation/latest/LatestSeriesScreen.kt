@@ -31,8 +31,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.tachiyomi.data.catalog.CatalogFailure
 import eu.kanade.tachiyomi.data.catalog.CatalogItem
 import eu.kanade.tachiyomi.data.catalog.CatalogSection
 import eu.kanade.tachiyomi.ui.latest.LatestSeriesScreenModel
@@ -108,9 +108,16 @@ fun LatestSeriesScreen(
                     when {
                         row == null -> Unit
                         row.items.isEmpty() -> item(key = "message-${section.key}") {
-                            SectionMessage(
-                                if (row.failed) AYMR.strings.latest_section_failed else AYMR.strings.latest_section_empty,
-                            )
+                            // The row says why it is empty: a key that was never set, an error code,
+                            // or the exception that stopped the read. One sentence for all of them
+                            // left him unable to tell a broken row from an empty one.
+                            val fallback = if (row.failed) {
+                                AYMR.strings.latest_section_failed
+                            } else {
+                                AYMR.strings.latest_section_empty
+                            }
+                            val message = row.reason?.let { reasonText(it) } ?: stringResource(fallback)
+                            SectionMessage(message)
                         }
                         else -> item(key = "row-${section.key}") {
                             LazyRow(
@@ -165,10 +172,19 @@ private fun SectionHeader(
     }
 }
 
+/** One row's reason, said in the row's own place. */
 @Composable
-private fun SectionMessage(stringRes: StringResource) {
+private fun reasonText(failure: CatalogFailure): String = when (failure) {
+    CatalogFailure.MissingTmdbKey -> stringResource(AYMR.strings.latest_section_no_tmdb_key)
+    is CatalogFailure.Http -> stringResource(AYMR.strings.latest_section_http, failure.source, failure.code.toString())
+    is CatalogFailure.Unreachable ->
+        stringResource(AYMR.strings.latest_section_unreachable, failure.source, failure.exception)
+}
+
+@Composable
+private fun SectionMessage(message: String) {
     Text(
-        text = stringResource(stringRes),
+        text = message,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Start,

@@ -1061,6 +1061,9 @@
     <string name="latest_section_soon_series">قريبًا: مسلسلات</string>
     <string name="latest_section_soon_anime">قريبًا: أنمي</string>
     <string name="latest_section_failed">القسم ده ما اتقريش دلوقتي</string>
+    <string name="latest_section_no_tmdb_key">القسم ده محتاج مفتاح TMDB من الإعدادات</string>
+    <string name="latest_section_http">%1$s رجّع %2$s</string>
+    <string name="latest_section_unreachable">%1$s مش راضي يرد (%2$s)</string>
     <string name="latest_section_empty">مفيش حاجة هنا لسه</string>
     <string name="latest_reorder">رتّب الأقسام</string>
     <string name="latest_move_up">قدّم</string>

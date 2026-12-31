@@ -207,9 +207,11 @@ fun AnimeGuideDialog(
     // catalogues spell it differently. The whole search is saved, so turning the phone does not throw
     // away what he found and what he ticked.
     var state by rememberSaveable(
+        // A search that cannot be written or read back costs the search, not the screen: a saver
+        // that throws takes the composition down with it, and this one runs on the home screen.
         stateSaver = Saver(
-            save = { it.toJson() },
-            restore = { raw -> searchFromJson(raw, services) },
+            save = { runCatching { it.toJson() }.getOrNull() },
+            restore = { raw -> runCatching { searchFromJson(raw, services) }.getOrNull() },
         ),
     ) {
         mutableStateOf(GuideSearch(query = initialQuery))

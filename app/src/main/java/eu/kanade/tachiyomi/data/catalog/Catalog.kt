@@ -91,10 +91,24 @@ enum class CatalogSection(
     }
 }
 
+/** Why a row came back empty, so the row says the reason instead of one sentence for everything. */
+sealed interface CatalogFailure {
+    /** The row is read from TMDB and no TMDB key is set, so TMDB was never asked. */
+    object MissingTmdbKey : CatalogFailure
+
+    /** A source answered with an error instead of a list. */
+    data class Http(val source: String, val code: Int) : CatalogFailure
+
+    /** A source could not be reached at all: the exception class is the reason. */
+    data class Unreachable(val source: String, val exception: String) : CatalogFailure
+}
+
 /** One row's worth of items, and whether the row could be read at all. */
 data class CatalogRow(
     val section: CatalogSection,
     val items: List<CatalogItem>,
-    /** True when the tracker answered nothing or could not be reached, so the row can say so. */
+    /** True when the row is empty because a source failed, rather than because it had nothing. */
     val failed: Boolean = false,
+    /** The reason the row is empty, said on the row itself. */
+    val reason: CatalogFailure? = null,
 )

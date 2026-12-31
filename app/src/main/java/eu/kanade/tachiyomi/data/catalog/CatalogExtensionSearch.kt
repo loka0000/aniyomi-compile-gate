@@ -29,6 +29,15 @@ object CatalogExtensionSearch {
     /** The words an Arabic extension lists a recorded play under. */
     private val PLAY_QUERIES = listOf("مسرحيات", "مسرحية")
 
+    /**
+     * What a title has to carry to be a play.
+     *
+     * A source's search answers what it thinks matches the word, and a source that ignores the query
+     * answers its own front page: the row then shows whatever that source carries, under a title that
+     * says plays. Keeping only the titles that name a play is what makes the row mean what it says.
+     */
+    private val PLAY_TITLE = Regex("مسرح")
+
     /** Plays, as his extensions have them. */
     suspend fun plays(): List<CatalogItem> = search(PLAY_QUERIES)
 
@@ -53,7 +62,10 @@ object CatalogExtensionSearch {
         }.awaitAll().flatten()
 
         // The same play sits in several extensions; the row shows it once.
-        found.distinctBy { it.title.trim().lowercase() }.take(MAX_ITEMS)
+        found
+            .filter { PLAY_TITLE.containsMatchIn(it.title) }
+            .distinctBy { it.title.trim().lowercase() }
+            .take(MAX_ITEMS)
     }
 
     private fun item(source: AnimeCatalogueSource, anime: SAnime): CatalogItem? {

@@ -14,6 +14,7 @@ import java.net.URLEncoder
 import java.time.LocalDate
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * The rows of the «آخر المسلسلات» page.
@@ -73,92 +74,172 @@ object CatalogFeeds {
         synchronized(cache) { cache.clear() }
     }
 
-    /** How many of one row's reads failed, so a half-answered row is still a row. */
+    /** Why one row's reads failed, so an empty row can say the reason instead of one sentence. */
     private class Reads {
-        var failures = 0
+        var failure: CatalogFailure? = null
+
+        fun note(cause: CatalogFailure) {
+            if (failure == null) failure = cause
+        }
     }
+
+    /** A source answered with an error code rather than a list. */
+    private class HttpStatus(val source: String, val code: Int) : IOException("$source answered $code")
 
     private suspend fun read(section: CatalogSection, key: String): CatalogRow {
         val reads = Reads()
         val items = when (section) {
             CatalogSection.ARABIC ->
-                quiet(reads) {
-                    tmdb(key, "/discover/movie", "with_original_language=ar&sort_by=primary_release_date.desc", CatalogKind.FILM)
+                quiet(reads, "TMDB") {
+                    tmdb(
+                        reads,
+                        key,
+                        "/discover/movie",
+                        "with_original_language=ar&sort_by=primary_release_date.desc",
+                        CatalogKind.FILM,
+                    )
                 } +
-                    quiet(reads) {
-                        tmdb(key, "/discover/tv", "with_original_language=ar&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                    quiet(reads, "TMDB") {
+                        tmdb(
+                            reads,
+                            key,
+                            "/discover/tv",
+                            "with_original_language=ar&sort_by=first_air_date.desc",
+                            CatalogKind.SERIES,
+                        )
                     }
 
             // Simkl's Korean drama catalogue is 500 titles deep and carries an overview and a
             // trailer for each; TMDB answers what is newest, which is what this page is about.
             CatalogSection.KOREAN ->
-                quiet(reads) {
-                    tmdb(key, "/discover/tv", "with_original_language=ko&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                quiet(reads, "TMDB") {
+                    tmdb(
+                        reads,
+                        key,
+                        "/discover/tv",
+                        "with_original_language=ko&sort_by=first_air_date.desc",
+                        CatalogKind.SERIES,
+                    )
                 } +
-                    quiet(reads) {
-                        tmdb(key, "/discover/movie", "with_original_language=ko&sort_by=primary_release_date.desc", CatalogKind.FILM)
+                    quiet(reads, "Simkl") {
+                        tmdb(
+                            reads,
+                            key,
+                            "/discover/movie",
+                            "with_original_language=ko&sort_by=primary_release_date.desc",
+                            CatalogKind.FILM,
+                        )
                     } +
-                    quiet(reads) { CatalogSimkl.genre("tv", "korean-drama") }
+                    quiet(reads, "Simkl") { CatalogSimkl.genre("tv", "korean-drama") }
 
             CatalogSection.ASIAN ->
-                quiet(reads) {
-                    tmdb(key, "/discover/tv", "with_original_language=zh&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                quiet(reads, "TMDB") {
+                    tmdb(
+                        reads,
+                        key,
+                        "/discover/tv",
+                        "with_original_language=zh&sort_by=first_air_date.desc",
+                        CatalogKind.SERIES,
+                    )
                 } +
-                    quiet(reads) {
-                        tmdb(key, "/discover/tv", "with_original_language=th&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                    quiet(reads, "TMDB") {
+                        tmdb(
+                            reads,
+                            key,
+                            "/discover/tv",
+                            "with_original_language=th&sort_by=first_air_date.desc",
+                            CatalogKind.SERIES,
+                        )
                     } +
-                    quiet(reads) {
-                        tmdb(key, "/discover/movie", "with_original_language=zh&sort_by=primary_release_date.desc", CatalogKind.FILM)
+                    quiet(reads, "TMDB") {
+                        tmdb(
+                            reads,
+                            key,
+                            "/discover/movie",
+                            "with_original_language=zh&sort_by=primary_release_date.desc",
+                            CatalogKind.FILM,
+                        )
                     }
 
             CatalogSection.INDIAN ->
-                quiet(reads) {
-                    tmdb(key, "/discover/movie", "with_original_language=hi&sort_by=primary_release_date.desc", CatalogKind.FILM)
+                quiet(reads, "TMDB") {
+                    tmdb(
+                        reads,
+                        key,
+                        "/discover/movie",
+                        "with_original_language=hi&sort_by=primary_release_date.desc",
+                        CatalogKind.FILM,
+                    )
                 } +
-                    quiet(reads) {
-                        tmdb(key, "/discover/tv", "with_original_language=hi&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                    quiet(reads, "TMDB") {
+                        tmdb(
+                            reads,
+                            key,
+                            "/discover/tv",
+                            "with_original_language=hi&sort_by=first_air_date.desc",
+                            CatalogKind.SERIES,
+                        )
                     }
 
             // A recorded play is a television film to TMDB, which is the nearest thing a tracker has:
             // there is no «play» genre anywhere. The extensions are where plays really live, so the
             // row is both, and a play an extension has opens as the entry it is.
             CatalogSection.PLAYS ->
-                quiet(reads) {
-                    tmdb(key, "/discover/tv", "with_original_language=ar&with_genres=10770&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                quiet(reads, "extensions") {
+                    tmdb(
+                        reads,
+                        key,
+                        "/discover/tv",
+                        "with_original_language=ar&with_genres=10770&sort_by=first_air_date.desc",
+                        CatalogKind.SERIES,
+                    )
                 } +
-                    quiet(reads) { CatalogExtensionSearch.plays() }
+                    quiet(reads, "extensions") { CatalogExtensionSearch.plays() }
 
             // Programmes are the television genres: talk, news and reality.
             CatalogSection.EGYPTIAN_PROGRAMS ->
-                quiet(reads) {
-                    tmdb(key, "/discover/tv", "with_origin_country=EG&with_genres=10767%7C10763%7C10764&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                quiet(reads, "TMDB") {
+                    tmdb(
+                        reads,
+                        key,
+                        "/discover/tv",
+                        "with_origin_country=EG&with_genres=10767%7C10763%7C10764&sort_by=first_air_date.desc",
+                        CatalogKind.SERIES,
+                    )
                 }
 
             CatalogSection.ARABIC_PROGRAMS ->
-                quiet(reads) {
-                    tmdb(key, "/discover/tv", "with_original_language=ar&with_genres=10767%7C10763%7C10764&sort_by=first_air_date.desc", CatalogKind.SERIES)
+                quiet(reads, "TMDB") {
+                    tmdb(
+                        reads,
+                        key,
+                        "/discover/tv",
+                        "with_original_language=ar&with_genres=10767%7C10763%7C10764&sort_by=first_air_date.desc",
+                        CatalogKind.SERIES,
+                    )
                 }
 
             // Both lists are "what is popular now", so they are woven rather than stacked: a row
             // that put one source's twenty above the other's would never show the second at all.
             CatalogSection.ANIME -> interleave(
                 listOf(
-                    quiet(reads) { anilist(ANILIST_AIRING, upcoming = false) },
-                    quiet(reads) { CatalogSimkl.trending("anime") },
+                    quiet(reads, "AniList") { anilist(ANILIST_AIRING, upcoming = false) },
+                    quiet(reads, "Simkl") { CatalogSimkl.trending("anime") },
                 ),
             )
 
             CatalogSection.SOON_FILMS -> interleave(
                 listOf(
-                    quiet(reads) { tmdb(key, "/movie/upcoming", "", CatalogKind.FILM, upcoming = true) },
-                    quiet(reads) { CatalogSimkl.movieReleases() },
+                    quiet(reads, "TMDB") { tmdb(reads, key, "/movie/upcoming", "", CatalogKind.FILM, upcoming = true) },
+                    quiet(reads, "Simkl") { CatalogSimkl.movieReleases() },
                 ),
             )
 
             CatalogSection.SOON_SERIES -> interleave(
                 listOf(
-                    quiet(reads) {
+                    quiet(reads, "TMDB") {
                         tmdb(
+                            reads,
                             key,
                             "/discover/tv",
                             "sort_by=popularity.desc&first_air_date.gte=" + LocalDate.now().toString(),
@@ -166,14 +247,14 @@ object CatalogFeeds {
                             upcoming = true,
                         )
                     },
-                    quiet(reads) { CatalogSimkl.premieresSoon("tv") },
+                    quiet(reads, "Simkl") { CatalogSimkl.premieresSoon("tv") },
                 ),
             )
 
             CatalogSection.SOON_ANIME -> interleave(
                 listOf(
-                    quiet(reads) { anilist(ANILIST_UPCOMING, upcoming = true) },
-                    quiet(reads) { CatalogSimkl.premieresSoon("anime") },
+                    quiet(reads, "AniList") { anilist(ANILIST_UPCOMING, upcoming = true) },
+                    quiet(reads, "Simkl") { CatalogSimkl.premieresSoon("anime") },
                 ),
             )
         }
@@ -185,7 +266,8 @@ object CatalogFeeds {
             .distinctBy { it.title.trim().lowercase() }
             .take(MAX_ROW)
         // A row is only broken when nothing at all came back: one source failing is not the row.
-        return CatalogRow(section, distinct, failed = distinct.isEmpty() && reads.failures > 0)
+        val reason = reads.failure.takeIf { distinct.isEmpty() }
+        return CatalogRow(section, distinct, failed = reason != null, reason = reason)
     }
 
     /**
@@ -208,22 +290,33 @@ object CatalogFeeds {
      * the failure is only counted so a row that ends up empty can say it was broken rather than
      * merely empty.
      */
-    private suspend fun quiet(reads: Reads, block: suspend () -> List<CatalogItem>): List<CatalogItem> =
-        runCatching { block() }.getOrElse {
-            reads.failures++
+    private suspend fun quiet(reads: Reads, source: String, block: suspend () -> List<CatalogItem>): List<CatalogItem> =
+        try {
+            block()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (status: HttpStatus) {
+            reads.note(CatalogFailure.Http(status.source, status.code))
+            emptyList()
+        } catch (throwable: Throwable) {
+            reads.note(CatalogFailure.Unreachable(source, throwable.javaClass.simpleName))
             emptyList()
         }
 
     // ---- TMDB ----
 
     private suspend fun tmdb(
+        reads: Reads,
         key: String,
         path: String,
         query: String,
         kind: CatalogKind,
         upcoming: Boolean = false,
     ): List<CatalogItem> {
-        if (key.isBlank()) return emptyList()
+        if (key.isBlank()) {
+            reads.note(CatalogFailure.MissingTmdbKey)
+            return emptyList()
+        }
         val url = buildString {
             append(TMDB).append(path)
             append("?api_key=").append(URLEncoder.encode(key, "UTF-8"))
@@ -231,7 +324,7 @@ object CatalogFeeds {
             append("&page=1")
             if (query.isNotEmpty()) append("&").append(query)
         }
-        val json = getJson(url) ?: return emptyList()
+        val json = getJson(url, "TMDB") ?: return emptyList()
         val results = json.optJSONArray("results") ?: return emptyList()
         return (0 until results.length()).mapNotNull { index ->
             val item = results.optJSONObject(index) ?: return@mapNotNull null
@@ -278,7 +371,7 @@ object CatalogFeeds {
             val call = Injekt.get<NetworkHelper>().client.newCall(request)
             call.timeout().timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
             call.execute().use { response ->
-                if (!response.isSuccessful) throw IOException("AniList answered ${response.code}")
+                if (!response.isSuccessful) throw HttpStatus("AniList", response.code)
                 JSONObject(response.body.string())
             }
         }
@@ -318,7 +411,11 @@ object CatalogFeeds {
                     .takeIf { it.isNotBlank() },
                 airDate = item.optJSONObject("nextAiringEpisode")?.optLong("airingAt")
                     ?.takeIf { it > 0L }
-                    ?.let { java.time.Instant.ofEpochSecond(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString() }
+                    ?.let {
+                        java.time.Instant.ofEpochSecond(
+                            it,
+                        ).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+                    }
                     ?: date,
                 score = item.optInt("averageScore").takeIf { it > 0 }?.div(10.0),
                 upcoming = upcoming,
@@ -336,7 +433,7 @@ object CatalogFeeds {
     private val TAG = Regex("<[^>]*>")
     private val BREAK = Regex("\\s+")
 
-    private suspend fun getJson(url: String): JSONObject? = withContext(Dispatchers.IO) {
+    private suspend fun getJson(url: String, source: String): JSONObject? = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", "Aniyomi")
@@ -344,7 +441,7 @@ object CatalogFeeds {
         val call = Injekt.get<NetworkHelper>().client.newCall(request)
         call.timeout().timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
         call.execute().use { response ->
-            if (!response.isSuccessful) throw IOException("$url answered ${response.code}")
+            if (!response.isSuccessful) throw HttpStatus(source, response.code)
             JSONObject(response.body.string())
         }
     }

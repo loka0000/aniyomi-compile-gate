@@ -118,8 +118,10 @@ object CloudStreamBridge {
         val repositories = readRepositories()
         val found = repositories.flatMap { repo ->
             repo.pluginLists.flatMap { listUrl ->
-                val text = fetchText(listUrl) ?: return@flatMap emptyList()
-                CloudStreamPluginInfo.parseList(repo.url, text)
+                when (val text = fetch(listUrl)) {
+                    is Fetch.Ok -> CloudStreamPluginInfo.parseList(repo.url, text.text)
+                    is Fetch.Failed -> emptyList()
+                }
             }
         }
         found.distinctBy { it.internalName }
