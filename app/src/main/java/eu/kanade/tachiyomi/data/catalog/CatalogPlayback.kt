@@ -90,11 +90,14 @@ object CatalogPlayback {
         context: Context,
         item: CatalogItem,
         episodeNumber: Int,
+        episodeSeason: Int? = null,
         externalPlayer: Boolean,
     ): Result {
         // One deadline for the whole search. Starting the player is outside it, so a slow extension
         // can cost the press its time but can never cancel the play it was about to hand over.
-        val lookup = withTimeoutOrNull(PLAY_DEADLINE_MS) { find(item.title, episodeNumber) }
+        val lookup = withTimeoutOrNull(PLAY_DEADLINE_MS) {
+            find(item.title, episodeNumber, episodeSeason)
+        }
             ?: Lookup.TimedOut
 
         return when (lookup) {
@@ -110,7 +113,7 @@ object CatalogPlayback {
         }
     }
 
-    private suspend fun find(title: String, number: Int): Lookup {
+    private suspend fun find(title: String, number: Int, season: Int?): Lookup {
         val candidates = candidates(title)
         if (candidates.isEmpty()) return Lookup.None(Result.NoExtension)
 
@@ -118,7 +121,7 @@ object CatalogPlayback {
         // video beats servers that answered nothing, which beats an extension without the episode.
         var reason: Result = Result.NoEpisode
         for (candidate in candidates) {
-            when (val attempt = resolve(candidate, number)) {
+            when (val attempt = resolve(candidate, number, season)) {
                 is Attempt.Ready -> return Lookup.Found(candidate, attempt.resolved)
                 Attempt.NoEpisode -> Unit
                 Attempt.NoServer -> if (reason == Result.NoEpisode) reason = Result.NoServer
@@ -194,7 +197,7 @@ object CatalogPlayback {
     }
 
     /** The episode's servers and videos, from this extension. */
-    private suspend fun resolve(candidate: Candidate, number: Int): Attempt {
+    private suspend fun resolve(candidate: Candidate, number: Int, season: Int?): Attempt {
         val detailed = withTimeoutOrNull(DETAIL_TIMEOUT_MS) {
             runCatching { candidate.source.getAnimeDetails(candidate.anime) }.getOrNull()
         } ?: candidate.anime
@@ -206,10 +209,22 @@ object CatalogPlayback {
 
         // The episode with that number, not the row in that place: an episode list can run newest
         // first, and reading it by position handed him a different episode than the one he pressed.
-        val target = episodes.firstOrNull { abs(it.episode_number.toDouble() - number) < 0.01 }
-            ?: episodes.minByOrNull { abs(it.episode_number.toDouble() - number) }
+        // Each season numbers its episodes from one, and the list runs season by season, so the
+        // season decides which of the episodes carrying this number was pressed: season two's
+        // episode one is the second episode one in the list. Matching on the number alone played
+        // season one's episode under a season two row.
+        val sameNumber = episodes.filter { abs(it.episode_number.toDouble() - number) < 0.01 }
+        val target = if (sameNumber.isNotEmpty()) {
+            if (season != null && season > 1) {
+                sameNumber.getOrNull(season - 1) ?: sameNumber.last()
+            } else {
+                sameNumber.first()
+            }
+        } else {
+            episodes.minByOrNull { abs(it.episode_number.toDouble() - number) }
                 ?.takeIf { abs(it.episode_number.toDouble() - number) <= 0.51 }
-            ?: return Attempt.NoEpisode
+                ?: return Attempt.NoEpisode
+        }
 
         val hosters = withTimeoutOrNull(DETAIL_TIMEOUT_MS) {
             runCatching { candidate.source.getHosterList(target) }.getOrNull()

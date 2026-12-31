@@ -64,6 +64,9 @@ class LatestItemScreen(
                             context = context,
                             item = item,
                             episodeNumber = episode.number,
+                            // The season goes with it: a series with two seasons has an episode
+                            // one in each, and the number alone played season one's.
+                            episodeSeason = episode.season,
                             externalPlayer = playerPreferences.alwaysUseExternalPlayer().get(),
                         )
                         playingEpisode = null

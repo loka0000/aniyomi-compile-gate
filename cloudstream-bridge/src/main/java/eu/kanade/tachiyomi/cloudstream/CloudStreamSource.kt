@@ -92,8 +92,12 @@ class CloudStreamSource(
     }
 
     override suspend fun getAnimeDetails(anime: SAnime): SAnime {
-        val response = load(anime.url) ?: return anime
-        return response.toSAnime(anime)
+        val ref = EntryRef.of(anime.url)
+        val response = load(ref.url) ?: return anime
+        // The marker the entry carried - its season, its audio variant - is what makes its episode
+        // list the one he opened. The response's own url carries none, so copying it over dropped
+        // the season, and every season's episode numbering started again from the first.
+        return response.toSAnime(anime).also { it.url = ref.encode() }
     }
 
     override suspend fun getEpisodeList(anime: SAnime): List<SEpisode> {
@@ -110,7 +114,11 @@ class CloudStreamSource(
     ): SAnimeEpisodeUpdate {
         val ref = EntryRef.of(anime.url)
         val response = load(ref.url)
-        val updated = if (fetchDetails && response != null) response.toSAnime(anime) else anime
+        val updated = if (fetchDetails && response != null) {
+            response.toSAnime(anime).also { it.url = ref.encode() }
+        } else {
+            anime
+        }
         val list = if (fetchEpisodes && response != null) {
             response.toSEpisodes(ref.season, ref.variant)
         } else {
