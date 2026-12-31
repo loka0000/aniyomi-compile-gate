@@ -121,7 +121,15 @@ class CloudStreamScreenModel(
     fun removeRepository(url: String) {
         screenModelScope.launch {
             bridge.removeRepository(url)
-            mutableState.update { it.copy(repositories = bridge.repositories.value) }
+            // The plugins that came from this repository went with it, so the installed list is read
+            // again rather than kept: a row for a plugin that is no longer on the device would be a
+            // button that does nothing.
+            mutableState.update {
+                it.copy(
+                    repositories = bridge.repositories.value,
+                    installed = bridge.installed.value,
+                )
+            }
             readPlugins()
         }
     }

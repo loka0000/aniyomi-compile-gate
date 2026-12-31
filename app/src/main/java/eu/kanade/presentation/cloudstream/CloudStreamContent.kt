@@ -19,7 +19,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -67,6 +66,7 @@ fun CloudStreamContent(
     // What he asked to take away, held until he confirms it: an uninstall is not a press he can take
     // back, and the row's own button was one press away from it.
     var removingPlugin by remember { mutableStateOf<CloudStreamPluginInfo?>(null) }
+    var removingRepository by remember { mutableStateOf<CloudStreamRepo?>(null) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
     var seenRepositories by remember { mutableStateOf(state.repositories.map { it.url }.toSet()) }
     LaunchedEffect(state.repositories) {
@@ -179,7 +179,7 @@ fun CloudStreamContent(
                             expanded + repository.url
                         }
                     },
-                    onRemove = { onRemoveRepository(repository.url) },
+                    onRemove = { removingRepository = repository },
                 )
                 if (isOpen) {
                     plugins.forEach { plugin ->
@@ -198,6 +198,75 @@ fun CloudStreamContent(
                 }
             }
         }
+    }
+
+    // A plugin whose repository is gone has no row to live in, so it is kept in one of its own:
+    // installed, loaded, and otherwise impossible to see or to remove.
+    val orphaned = state.installed.filter { installed ->
+        state.repositories.none { it.url == installed.repoUrl }
+    }
+    if (orphaned.isNotEmpty()) {
+        Text(
+            text = stringResource(AYMR.strings.cloudstream_orphaned_plugins),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 20.dp, bottom = 4.dp),
+        )
+        orphaned.forEach { installed ->
+            InstalledPluginRow(
+                installed = installed,
+                onRemove = {
+                    removingPlugin = state.plugins.firstOrNull {
+                        it.internalName == installed.internalName
+                    } ?: CloudStreamPluginInfo(
+                        repoUrl = installed.repoUrl,
+                        internalName = installed.internalName,
+                        name = installed.name,
+                        url = "",
+                        version = installed.version,
+                        apiVersion = 1,
+                        language = installed.language,
+                        status = 1,
+                        iconUrl = installed.iconUrl,
+                    )
+                },
+            )
+        }
+    }
+
+    removingRepository?.let { repository ->
+        val count = state.installed.count { it.repoUrl == repository.url }
+        AlertDialog(
+            onDismissRequest = { removingRepository = null },
+            title = { Text(stringResource(AYMR.strings.cloudstream_remove_repository_title, repository.name)) },
+            text = {
+                Text(
+                    if (count > 0) {
+                        stringResource(
+                            AYMR.strings.cloudstream_remove_repository_body,
+                            count.toString(),
+                        )
+                    } else {
+                        stringResource(AYMR.strings.cloudstream_remove_repository_body_empty)
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onRemoveRepository(repository.url)
+                        removingRepository = null
+                    },
+                ) {
+                    Text(stringResource(AYMR.strings.cloudstream_remove))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { removingRepository = null }) {
+                    Text(stringResource(AYMR.strings.cloudstream_cancel))
+                }
+            },
+        )
     }
 
     removingPlugin?.let { plugin ->
@@ -325,6 +394,37 @@ private fun PluginRow(
             Button(onClick = onInstall) {
                 Text(stringResource(AYMR.strings.cloudstream_install))
             }
+        }
+    }
+}
+
+/** One installed plugin whose repository is gone: a name, its state, and the way to remove it. */
+@Composable
+private fun InstalledPluginRow(installed: InstalledCloudStreamPlugin, onRemove: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = installed.name, style = MaterialTheme.typography.bodyLarge)
+            if (installed.version > 0) {
+                Text(
+                    text = stringResource(AYMR.strings.cloudstream_plugin_version, installed.version),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Text(
+            text = stringResource(AYMR.strings.cloudstream_installed),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        TextButton(onClick = onRemove) {
+            Text(stringResource(AYMR.strings.cloudstream_remove))
         }
     }
 }

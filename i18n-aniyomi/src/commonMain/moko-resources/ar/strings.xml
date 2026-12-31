@@ -1128,6 +1128,10 @@
     <string name="cloudstream_plugin_failed">ما اتحمّلش: %1$s</string>
     <string name="cloudstream_remove_confirm_title">تشيل %1$s؟</string>
     <string name="cloudstream_remove_confirm_body">الإضافة هتتشال من التطبيق ومصادرها هتختفي من التصفح والبحث.</string>
+    <string name="cloudstream_orphaned_plugins">إضافات من غير مستودع</string>
+    <string name="cloudstream_remove_repository_title">تشيل المستودع %1$s؟</string>
+    <string name="cloudstream_remove_repository_body">هيتشال معاه %1$s إضافة اتثبتت منه، ومصادرها هتختفي.</string>
+    <string name="cloudstream_remove_repository_body_empty">المستودع ده هيتشال.</string>
     <string name="cloudstream_cancel">إلغاء</string>
     <string name="cloudstream_installed">متثبّت</string>
     <string name="cloudstream_plugin_version">إصدار %1$d</string>

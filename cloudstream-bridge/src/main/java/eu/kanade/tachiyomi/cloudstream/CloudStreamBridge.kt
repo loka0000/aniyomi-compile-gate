@@ -117,10 +117,26 @@ object CloudStreamBridge {
         CloudStreamRepositoryResult.Added(repo)
     }
 
+    /**
+     * Takes a repository away, and the plugins that came from it with it.
+     *
+     * Dropping only the entry left its plugins installed and loaded - their sources stayed in browse
+     * and search - while the screen can only draw a plugin under a repository, so they were
+     * unreachable and could not be uninstalled from the app at all. A repository owns what came from
+     * it, so both go together; the screen asks before either does.
+     */
     suspend fun removeRepository(url: String) {
         val repositories = readRepositories().filterNot { it.url == url }
         saveRepositories(repositories)
         _repositories.value = repositories
+
+        val plugins = InstalledCloudStreamPlugin.parseList(preferences.plugins().get())
+        val fromThisRepository = plugins.filter { it.repoUrl == url }
+        fromThisRepository.forEach { runCatching { File(it.path).delete() } }
+        if (fromThisRepository.isNotEmpty()) {
+            savePlugins(plugins.filterNot { it.repoUrl == url })
+        }
+        reload()
     }
 
     /** Every plugin the given repositories offer, each read from its own plugin list. */
