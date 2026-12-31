@@ -548,7 +548,11 @@ fun PlayerControls(
                         },
                         timersInverted = Pair(false, invertDuration),
                         durationTimerOnCLick = { playerPreferences.invertDuration().set(!invertDuration) },
-                        positionTimerOnClick = {},
+                        // The left timer rippled and did nothing while the right one toggles the
+                        // countdown: both are the same switch, so both set it.
+                        positionTimerOnClick = {
+                            playerPreferences.invertDuration().set(!invertDuration)
+                        },
                         chapters = chapters,
                     )
                 }
