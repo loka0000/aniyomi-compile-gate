@@ -114,7 +114,7 @@ class SocialDownloadService : Service() {
             }
             // Said on the screen: the dialog has closed by now, so a refusal with no word looked
             // like a share that did nothing.
-            withUIContext { toast(AYMR.strings.social_download_already) }
+            scope.launch { withUIContext { toast(AYMR.strings.social_download_already) } }
             return START_NOT_STICKY
         }
         running.incrementAndGet()
