@@ -116,6 +116,10 @@ class AnimeDownloadHolder(private val view: View, val adapter: AnimeDownloadAdap
             // said «جارٍ التنزيل…» with a spinner while nothing was moving.
             download.status == AnimeDownload.State.QUEUE ->
                 view.context.stringResource(AYMR.strings.download_waiting)
+            // A finished row says it finished: with progress 0 it fell through to the line below and
+            // read «جارٍ التنزيل…» for an episode that was already on the phone.
+            download.status == AnimeDownload.State.DOWNLOADED ->
+                view.context.stringResource(MR.strings.label_downloaded)
             download.progress <= 0 ->
                 view.context.stringResource(MR.strings.update_check_notification_download_in_progress)
             else -> view.context.stringResource(AYMR.strings.episode_download_progress, download.progress)
