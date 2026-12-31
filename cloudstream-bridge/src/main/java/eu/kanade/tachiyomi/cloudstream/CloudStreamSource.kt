@@ -174,11 +174,27 @@ class CloudStreamSource(
 
     override suspend fun getRelatedAnimeList(anime: SAnime): List<AnimeRelation> = emptyList()
 
-    /** CloudStream has no hosters: the provider itself is the one server an episode has. */
-    override suspend fun getHosterList(episode: SEpisode): List<Hoster> =
-        listOf(Hoster(hosterUrl = episode.url, hosterName = provider.name))
+    /**
+     * CloudStream has no hosters: the provider itself is the one server an episode has.
+     *
+     * The videos are resolved here, not when the player asks for them. This source is not an
+     * AnimeHttpSource, and the player's loader takes a hoster with no video list and a source that is
+     * not an HTTP source straight to "source not supported" - it never asked this source for its
+     * links at all, which is why every plugin played nothing and why no reason was ever recorded.
+     */
+    override suspend fun getHosterList(episode: SEpisode): List<Hoster> = listOf(
+        Hoster(
+            hosterUrl = episode.url,
+            hosterName = provider.name,
+            videoList = videosFor(episode.url),
+        ),
+    )
 
-    override suspend fun getVideoList(hoster: Hoster): List<Video> {
+    override suspend fun getVideoList(hoster: Hoster): List<Video> =
+        hoster.videoList ?: videosFor(hoster.hosterUrl)
+
+    /** One episode's links, as the provider states them, with the reason kept when there are none. */
+    private suspend fun videosFor(url: String): List<Video> {
         val links = mutableListOf<ExtractorLink>()
         val subtitles = mutableListOf<Track>()
         var failure: Throwable? = null
@@ -188,7 +204,7 @@ class CloudStreamSource(
         // with the provider's own name.
         val answered = runCatching {
             provider.loadLinks(
-                hoster.hosterUrl,
+                url,
                 false,
                 { subtitle -> subtitles += Track(url = subtitle.url, lang = subtitle.lang) },
                 { link -> links += link },
@@ -209,7 +225,7 @@ class CloudStreamSource(
         } else {
             val thrown = failure?.let { it.javaClass.simpleName + (it.message?.let { m -> ": $m" } ?: "") }
             logcat(LogPriority.WARN) {
-                "${provider.name}: no link for ${hoster.hosterUrl} (answered=$answered, thrown=$thrown)"
+                "${provider.name}: no link for $url (answered=$answered, thrown=$thrown)"
             }
             when {
                 thrown != null -> thrown
