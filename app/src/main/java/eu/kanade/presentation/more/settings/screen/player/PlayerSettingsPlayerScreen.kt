@@ -1,9 +1,11 @@
 package eu.kanade.presentation.more.settings.screen.player
 
+import android.content.pm.PackageInfo
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.presentation.more.settings.Preference
@@ -26,6 +28,8 @@ import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toPersistentMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -337,9 +341,13 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
         val externalPlayerPreference = playerPreferences.externalPlayerPreference()
 
         val pm = basePreferences.context.packageManager
-        // Once per screen, not once per recomposition: a full binder scan of installed packages.
-        val installedPackages = remember { pm.getInstalledPackages(0) }
-        val supportedPlayers = installedPackages.filter { it.packageName in externalPlayers }
+        // Read off the main thread: getInstalledPackages is a full binder scan, and it ran during
+        // composition, so opening the player settings waited on it. Once per screen, as before.
+        val supportedPlayers by produceState(initialValue = emptyList<PackageInfo>()) {
+            value = withContext(Dispatchers.IO) {
+                pm.getInstalledPackages(0).filter { it.packageName in externalPlayers }
+            }
+        }
 
         val packageNames = supportedPlayers.map { it.packageName }
         val packageNamesReadable = supportedPlayers
@@ -358,7 +366,7 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
                 ),
                 Preference.PreferenceItem.ListPreference(
                     preference = externalPlayerPreference,
-                    entries = (mapOf("" to "None") + packageNamesMap).toPersistentMap(),
+                    entries = (mapOf("" to stringResource(MR.strings.none)) + packageNamesMap).toPersistentMap(),
                     title = stringResource(AYMR.strings.pref_external_player_preference),
                 ),
             ),
