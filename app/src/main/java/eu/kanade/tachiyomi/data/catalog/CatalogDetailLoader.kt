@@ -52,16 +52,21 @@ object CatalogDetailLoader {
         // The page says why it is empty. A missing TMDB key left it blank with nothing at all, while
         // the rows above it already said «القسم ده محتاج مفتاح TMDB من الإعدادات».
         fallback(item).copy(
-            failure = if (throwable is MissingTmdbKey) {
-                CatalogFailure.MissingTmdbKey
-            } else {
-                CatalogFailure.Unreachable(item.sourceId, throwable.javaClass.simpleName)
+            failure = when {
+                throwable is MissingTmdbKey -> CatalogFailure.MissingTmdbKey
+                // A 500 or a 429 is the tracker answering, not the tracker being out of reach: it
+                // used to become a plain IOException, so the page said «مش قادر أوصل» for both.
+                throwable is HttpStatus -> CatalogFailure.Http(throwable.source, throwable.code)
+                else -> CatalogFailure.Unreachable(item.sourceId, throwable.javaClass.simpleName)
             },
         )
     }
 
     /** The TMDB key is not set, which is a different thing from TMDB being unreachable. */
     private class MissingTmdbKey : IOException("no TMDB key")
+
+    /** A source answered with an error status, which is not the same as being out of reach. */
+    private class HttpStatus(val source: String, val code: Int) : IOException("$source answered $code")
 
     /** What the page can still say when the tracker could not be asked. */
     private fun fallback(item: CatalogItem) = CatalogDetail(
@@ -354,7 +359,7 @@ object CatalogDetailLoader {
             when {
                 response.isSuccessful -> response.body.string()
                 response.code == 401 || response.code == 403 -> null
-                else -> throw IOException("$url answered ${response.code}")
+                else -> throw HttpStatus(url, response.code)
             }
         }
     }
@@ -368,7 +373,7 @@ object CatalogDetailLoader {
         val call = Injekt.get<NetworkHelper>().client.newCall(request)
         call.timeout().timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
         call.execute().use { response ->
-            if (!response.isSuccessful) throw IOException("$url answered ${response.code}")
+            if (!response.isSuccessful) throw HttpStatus(url, response.code)
             response.body.string()
         }
     }
