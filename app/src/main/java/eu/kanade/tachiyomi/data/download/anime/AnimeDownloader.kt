@@ -1112,7 +1112,10 @@ class AnimeDownloader(
                         torrentDownloadToFile(download, tmpDir, filename)
                     shouldDownloadInParallel(video) ->
                         parallelDownload(download, tmpDir, filename, key)
-                    isHls(video) ->
+                    // A manifest is a manifest: the bridge declares DASH as well as HLS, and a
+                    // declared one is not fetched as if it were the episode. The playlist path
+                    // answers null for what it cannot join, and ffmpeg takes it from there.
+                    isManifest(video) ->
                         hlsDownload(download, tmpDir, filename, key)
                             ?: ffmpegDownloadToFile(download, tmpDir, filename)
                     else ->
@@ -1191,16 +1194,26 @@ class AnimeDownloader(
         val url = video?.videoUrl ?: return false
         if (preferences.downloadConnections().get() <= 1) return false
         if (!url.startsWith("http")) return false
-        return !isHls(video) && !url.substringBefore('?').lowercase().endsWith(".mpd")
+        return !isManifest(video)
     }
 
-    private fun isHls(video: Video?): Boolean {
+    /**
+     * Whether the link is a playlist or a manifest rather than a file.
+     *
+     * The declared type is asked first, because that is what the source itself said: a bridge hands
+     * HLS and DASH over on addresses that end in nothing in particular, and fetched as a file a
+     * manifest is a few kilobytes of text stored as the episode and marked ready. The address is the
+     * fallback for a source that declares nothing.
+     */
+    private fun isManifest(video: Video?): Boolean {
         val url = video?.videoUrl ?: return false
-        // What the source itself said first: a bridge that hands HLS over on an address with no
-        // extension was downloaded as a file - a few kilobytes of "#EXTM3U" stored as the episode
-        // and marked ready - because only the address was ever asked.
-        if (video.declaredMimeType()?.contains("mpegurl", ignoreCase = true) == true) return true
-        return url.substringBefore('?').lowercase().endsWith(".m3u8")
+        val declared = video.declaredMimeType()
+        if (declared != null) {
+            if (declared.contains("mpegurl", ignoreCase = true)) return true
+            if (declared.contains("dash+xml", ignoreCase = true)) return true
+        }
+        val path = url.substringBefore('?').lowercase()
+        return path.endsWith(".m3u8") || path.endsWith(".mpd")
     }
 
     /** Downloads the video over the configured number of connections, resuming what is already there. */
@@ -1233,18 +1246,30 @@ class AnimeDownloader(
         // The bytes are read here because nothing else in this path looks at them.
         if (looksLikePlaylist(data)) {
             partials.clear(key)
-            throw IOException("the link answers with a playlist, not a file")
+            // The bytes say the address is a manifest the source never declared. That is not a
+            // failed episode: the playlist path is what such a link wants, and ffmpeg is behind it.
+            // Throwing here used to fail the episode after twelve attempts, each one fetching and
+            // clearing the manifest again.
+            return hlsDownload(download, tmpDir, filename, key)
+                ?: ffmpegDownloadToFile(download, tmpDir, filename)
         }
         return storeInDownloadDir(data, tmpDir, filename, key)
     }
 
-    /** Whether the file starts like an HLS manifest, whatever the address called it. */
+    /**
+     * Whether the file starts like a manifest, whatever the address called it.
+     *
+     * HLS opens with `#EXTM3U` and DASH with an XML document whose root is `MPD`, so both are read
+     * here: an MPD body used to be stored as the episode.
+     */
     private fun looksLikePlaylist(file: File): Boolean = runCatching {
         if (!file.exists() || file.length() == 0L) return false
         file.inputStream().use { input ->
-            val head = ByteArray(7)
+            val head = ByteArray(256)
             val read = input.read(head)
-            read == head.size && String(head, Charsets.US_ASCII).startsWith("#EXTM3U")
+            if (read <= 0) return false
+            val text = String(head, 0, read, Charsets.US_ASCII).trimStart()
+            text.startsWith("#EXTM3U") || text.startsWith("<?xml") || text.startsWith("<MPD")
         }
     }.getOrDefault(false)
 
