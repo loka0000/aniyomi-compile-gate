@@ -302,6 +302,43 @@ private fun getIndex() = settingScreens
             contents = screen.getPreferences(),
         )
     }
+    .plus(permissionsIndex())
+
+/**
+ * The permissions page in the index.
+ *
+ * It is not a preference screen - every row asks the system for something and shows whether it is
+ * granted - so it cannot be listed with the rest. Its rows are here so the page can be found by
+ * search at all, and a press on a result opens it.
+ */
+@Composable
+@NonRestartableComposable
+private fun permissionsIndex() = SettingsData(
+    title = stringResource(AYMR.strings.pref_permissions_title),
+    route = PermissionsScreen,
+    contents = listOf(
+        Preference.PreferenceItem.TextPreference(
+            title = stringResource(AYMR.strings.permission_notifications_title),
+            subtitle = stringResource(AYMR.strings.permission_notifications_summary),
+        ),
+        Preference.PreferenceItem.TextPreference(
+            title = stringResource(AYMR.strings.permission_all_files_title),
+            subtitle = stringResource(AYMR.strings.permission_all_files_summary),
+        ),
+        Preference.PreferenceItem.TextPreference(
+            title = stringResource(AYMR.strings.permission_install_title),
+            subtitle = stringResource(AYMR.strings.permission_install_summary),
+        ),
+        Preference.PreferenceItem.TextPreference(
+            title = stringResource(AYMR.strings.permission_battery_title),
+            subtitle = stringResource(AYMR.strings.permission_battery_summary),
+        ),
+        Preference.PreferenceItem.TextPreference(
+            title = stringResource(AYMR.strings.permission_network_title),
+            subtitle = stringResource(AYMR.strings.permission_network_summary),
+        ),
+    ),
+)
 
 @Composable
 @NonRestartableComposable
@@ -336,6 +373,10 @@ private val playerSettingScreens = listOf(
 )
 
 private val settingScreens = listOf(
+    // The page every switch lives on, and the two pages of switches that were not in this index at
+    // all: the features page, the Cloudflare page, and the permissions page. A switch that cannot be
+    // found by search is a switch he has to remember the way to.
+    SettingsFeaturesScreen,
     SettingsAppearanceScreen,
     SettingsLibraryScreen,
     SettingsReaderScreen,
@@ -344,6 +385,7 @@ private val settingScreens = listOf(
     SettingsBrowseScreen,
     SettingsDataScreen,
     SettingsSecurityScreen,
+    SettingsCloudflareScreen,
     SettingsAdvancedScreen,
 )
 
