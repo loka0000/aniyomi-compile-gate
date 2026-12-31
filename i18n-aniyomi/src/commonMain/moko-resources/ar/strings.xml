@@ -561,6 +561,12 @@
     <string name="pref_tmdb_api_key">مفتاح TMDB</string>
     <string name="pref_tmdb_api_key_summary">مفتاحك من حسابك في TMDB، وبيفضل على الجهاز ده بس.</string>
     <string name="pref_tmdb_enabled">إظهار بيانات TMDB في صفحة المسلسل</string>
+    <string name="pref_tmdb_clear_key_confirm_title">أمسح مفتاح TMDB؟</string>
+    <string name="pref_tmdb_clear_key_confirm_body">الصفوف اللي بتيجي من TMDB هتفضل فاضية لحد ما تكتب مفتاح تاني.</string>
+    <string name="pref_clear_cookies_confirm_title">أمسح كل الكوكيز؟</string>
+    <string name="pref_clear_cookies_confirm_body">كوكيز كل المواقع بتتشال، وتصاريح كلاودفلير اللي التجاوز كسبها بتتشال معاها: المواقع اللي كانت بتطلب فحص هتطلبه تاني.</string>
+    <string name="pref_clear_webview_confirm_title">أمسح بيانات WebView؟</string>
+    <string name="pref_clear_webview_confirm_body">الكاش وبيانات الفورمز والتاريخ وفولدر WebView بيتشالوا، والصفحات اللي مسجّلة دخول جوه التطبيق بتخرج.</string>
     <string name="pref_tmdb_clear_key">مسح المفتاح</string>
     <string name="tmdb_seasons_count">%1$s مواسم</string>
     <string name="tmdb_episodes_count">%1$s حلقة</string>

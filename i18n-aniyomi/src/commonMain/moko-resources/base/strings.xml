@@ -693,6 +693,12 @@
     <string name="pref_tmdb_api_key">TMDB API key</string>
     <string name="pref_tmdb_api_key_summary">Your own key from your TMDB account; it stays on this device.</string>
     <string name="pref_tmdb_enabled">Show TMDB data on title pages</string>
+    <string name="pref_tmdb_clear_key_confirm_title">Delete the TMDB key?</string>
+    <string name="pref_tmdb_clear_key_confirm_body">The rows that come from TMDB stay empty until a key is entered again.</string>
+    <string name="pref_clear_cookies_confirm_title">Clear all cookies?</string>
+    <string name="pref_clear_cookies_confirm_body">Every site's cookies go, and the Cloudflare clearances the bypass earned go with them: the sites that asked for a check will ask again.</string>
+    <string name="pref_clear_webview_confirm_title">Clear the WebView data?</string>
+    <string name="pref_clear_webview_confirm_body">Cache, form data, history and the WebView folder are deleted, and pages signed in inside the app are signed out.</string>
     <string name="pref_tmdb_clear_key">Remove the key</string>
     <string name="tmdb_seasons_count">%1$s seasons</string>
     <string name="tmdb_episodes_count">%1$s episodes</string>

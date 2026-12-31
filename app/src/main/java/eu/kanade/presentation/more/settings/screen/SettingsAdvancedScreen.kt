@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.core.net.toUri
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.extension.anime.interactor.TrustAnimeExtension
 import eu.kanade.domain.extension.manga.interactor.TrustMangaExtension
@@ -101,6 +102,10 @@ object SettingsAdvancedScreen : SearchableSettings {
         val networkPreferences = remember { Injekt.get<NetworkPreferences>() }
         val tmdbPreferences = remember { Injekt.get<TmdbPreferences>() }
 
+        // One confirmation, shared by the rows that act on a single tap and cannot be undone.
+        var pending by remember { mutableStateOf<Confirmation?>(null) }
+        ConfirmDialog(pending) { pending = null }
+
         return listOf(
             Preference.PreferenceItem.TextPreference(
                 title = stringResource(MR.strings.pref_dump_crash_logs),
@@ -139,8 +144,8 @@ object SettingsAdvancedScreen : SearchableSettings {
             ),
             getBackgroundActivityGroup(),
             getDataGroup(),
-            getNetworkGroup(networkPreferences = networkPreferences),
-            getTmdbGroup(tmdbPreferences = tmdbPreferences),
+            getNetworkGroup(networkPreferences = networkPreferences, onConfirm = { pending = it }),
+            getTmdbGroup(tmdbPreferences = tmdbPreferences, onConfirm = { pending = it }),
             getLibraryGroup(),
             getReaderGroup(basePreferences = basePreferences),
             getExtensionsGroup(basePreferences = basePreferences),
@@ -148,6 +153,62 @@ object SettingsAdvancedScreen : SearchableSettings {
             getDataSaverGroup(),
             // SY <--
         )
+    }
+
+    /**
+     * A destructive row that asks first.
+     *
+     * Deleting the TMDB key, clearing every cookie and clearing the WebView data each acted on one
+     * tap. The screens next door that clear a database ask; these did not.
+     */
+    private class Confirmation(
+        val titleRes: StringResource,
+        val bodyRes: StringResource,
+        val action: () -> Unit,
+    )
+
+    @Composable
+    private fun ConfirmDialog(pending: Confirmation?, onDismiss: () -> Unit) {
+        if (pending == null) return
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(stringResource(pending.titleRes)) },
+            text = { Text(stringResource(pending.bodyRes)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDismiss()
+                        pending.action()
+                    },
+                ) {
+                    Text(stringResource(MR.strings.action_ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(MR.strings.action_cancel))
+                }
+            },
+        )
+    }
+
+    /** Clears what the app's own browser keeps, and says what happened either way. */
+    private fun clearWebViewData(context: android.content.Context) {
+        try {
+            WebView(context).run {
+                setDefaultSettings()
+                clearCache(true)
+                clearFormData()
+                clearHistory()
+                clearSslPreferences()
+            }
+            WebStorage.getInstance().deleteAllData()
+            context.applicationInfo?.dataDir?.let { File("$it/app_webview/").deleteRecursively() }
+            context.toast(MR.strings.webview_data_deleted)
+        } catch (e: Throwable) {
+            logcat(LogPriority.ERROR, e)
+            context.toast(MR.strings.cache_delete_error)
+        }
     }
 
     @Composable
@@ -223,6 +284,7 @@ object SettingsAdvancedScreen : SearchableSettings {
     @Composable
     private fun getTmdbGroup(
         tmdbPreferences: TmdbPreferences,
+        onConfirm: (Confirmation) -> Unit,
     ): Preference.PreferenceGroup {
         val context = LocalContext.current
         val apiKey by tmdbPreferences.apiKey().collectAsState()
@@ -247,7 +309,14 @@ object SettingsAdvancedScreen : SearchableSettings {
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(AYMR.strings.pref_tmdb_clear_key),
                     enabled = apiKey.isNotBlank(),
-                    onClick = { tmdbPreferences.apiKey().delete() },
+                    onClick = {
+                        onConfirm(
+                            Confirmation(
+                                titleRes = AYMR.strings.pref_tmdb_clear_key_confirm_title,
+                                bodyRes = AYMR.strings.pref_tmdb_clear_key_confirm_body,
+                            ) { tmdbPreferences.apiKey().delete() },
+                        )
+                    },
                 ),
             ),
         )
@@ -256,6 +325,7 @@ object SettingsAdvancedScreen : SearchableSettings {
     @Composable
     private fun getNetworkGroup(
         networkPreferences: NetworkPreferences,
+        onConfirm: (Confirmation) -> Unit,
     ): Preference.PreferenceGroup {
         val context = LocalContext.current
         val networkHelper = remember { Injekt.get<NetworkHelper>() }
@@ -269,28 +339,26 @@ object SettingsAdvancedScreen : SearchableSettings {
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.pref_clear_cookies),
                     onClick = {
-                        networkHelper.cookieJar.removeAll()
-                        context.toast(MR.strings.cookies_cleared)
+                        onConfirm(
+                            Confirmation(
+                                titleRes = AYMR.strings.pref_clear_cookies_confirm_title,
+                                bodyRes = AYMR.strings.pref_clear_cookies_confirm_body,
+                            ) {
+                                networkHelper.cookieJar.removeAll()
+                                context.toast(MR.strings.cookies_cleared)
+                            },
+                        )
                     },
                 ),
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.pref_clear_webview_data),
                     onClick = {
-                        try {
-                            WebView(context).run {
-                                setDefaultSettings()
-                                clearCache(true)
-                                clearFormData()
-                                clearHistory()
-                                clearSslPreferences()
-                            }
-                            WebStorage.getInstance().deleteAllData()
-                            context.applicationInfo?.dataDir?.let { File("$it/app_webview/").deleteRecursively() }
-                            context.toast(MR.strings.webview_data_deleted)
-                        } catch (e: Throwable) {
-                            logcat(LogPriority.ERROR, e)
-                            context.toast(MR.strings.cache_delete_error)
-                        }
+                        onConfirm(
+                            Confirmation(
+                                titleRes = AYMR.strings.pref_clear_webview_confirm_title,
+                                bodyRes = AYMR.strings.pref_clear_webview_confirm_body,
+                            ) { clearWebViewData(context) },
+                        )
                     },
                 ),
                 Preference.PreferenceItem.ListPreference(
