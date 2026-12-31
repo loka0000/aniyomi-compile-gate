@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.drawable.Drawable
 import eu.kanade.domain.extension.anime.interactor.TrustAnimeExtension
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.extension.ExtensionLoadError
 import eu.kanade.tachiyomi.extension.ExtensionUpdateNotifier
 import eu.kanade.tachiyomi.extension.InstallStep
 import eu.kanade.tachiyomi.extension.anime.api.AnimeExtensionApi
@@ -84,6 +85,15 @@ class AnimeExtensionManager(
     private val failedExtensionsMapFlow = MutableStateFlow(emptyMap<String, AnimeLoadResult.Error>())
     val failedExtensionsFlow: StateFlow<Map<String, AnimeLoadResult.Error>> = failedExtensionsMapFlow.asStateFlow()
 
+    /**
+     * The extensions the app is set not to load - content for adults, with that switch off.
+     *
+     * They are not broken and must not be drawn as broken: turning a setting off does not make his
+     * working extensions fail. They have a state of their own, with the reason and nothing to press.
+     */
+    private val disabledExtensionsMapFlow = MutableStateFlow(emptyMap<String, AnimeLoadResult.Error>())
+    val disabledExtensionsFlow: StateFlow<Map<String, AnimeLoadResult.Error>> = disabledExtensionsMapFlow.asStateFlow()
+
     init {
         initAnimeExtensions()
         AnimeExtensionInstallReceiver(AnimeInstallationListener()).register(context)
@@ -155,9 +165,15 @@ class AnimeExtensionManager(
             .associate { it.extension.pkgName to it.extension }
 
         // An event with no package name in it is not a row: there is nothing there to remove.
-        failedExtensionsMapFlow.value = animeextensions
+        val loadErrors = animeextensions
             .filterIsInstance<AnimeLoadResult.Error>()
             .filter { it.pkgName.isNotBlank() }
+        // What the switch turns off is not a failure, and it is not drawn as one.
+        failedExtensionsMapFlow.value = loadErrors
+            .filterNot { it.reason == ExtensionLoadError.NSFW }
+            .associateBy { it.pkgName }
+        disabledExtensionsMapFlow.value = loadErrors
+            .filter { it.reason == ExtensionLoadError.NSFW }
             .associateBy { it.pkgName }
 
         _isInitialized.value = true
@@ -367,6 +383,10 @@ class AnimeExtensionManager(
     /** Records that a package is installed and cannot be loaded, as the list will draw it. */
     private fun recordLoadFailure(error: AnimeLoadResult.Error) {
         if (error.pkgName.isBlank()) return
+        if (error.reason == ExtensionLoadError.NSFW) {
+            disabledExtensionsMapFlow.value = disabledExtensionsMapFlow.value + (error.pkgName to error)
+            return
+        }
         failedExtensionsMapFlow.value = failedExtensionsMapFlow.value + (error.pkgName to error)
     }
 
@@ -374,6 +394,7 @@ class AnimeExtensionManager(
     private fun clearLoadFailure(pkgName: String) {
         if (pkgName.isBlank()) return
         failedExtensionsMapFlow.value = failedExtensionsMapFlow.value - pkgName
+        disabledExtensionsMapFlow.value = disabledExtensionsMapFlow.value - pkgName
     }
 
     /**

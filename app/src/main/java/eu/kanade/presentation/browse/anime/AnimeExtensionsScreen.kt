@@ -191,6 +191,34 @@ private fun AnimeExtensionContent(
             }
         }
 
+        val disabled = remember(state.disabled, state.searchQuery) {
+            val query = state.searchQuery.orEmpty()
+            if (query.isEmpty()) {
+                state.disabled
+            } else {
+                state.disabled.filter {
+                    it.name.contains(query, ignoreCase = true) ||
+                        it.pkgName.contains(query, ignoreCase = true)
+                }
+            }
+        }
+        if (disabled.isNotEmpty()) {
+            item(contentType = "header", key = "extensionHeader-disabled") {
+                ExtensionHeader(text = stringResource(AYMR.strings.extension_disabled_header))
+            }
+            items(
+                items = disabled,
+                contentType = { "disabled" },
+                key = { "extension-disabled-${it.pkgName}" },
+            ) { error ->
+                BrokenExtensionRow(
+                    error = error,
+                    onUninstall = null,
+                    modifier = Modifier.animateItemFastScroll(),
+                )
+            }
+        }
+
         if (broken.isNotEmpty()) {
             item(contentType = "header", key = "extensionHeader-broken") {
                 ExtensionHeader(text = stringResource(AYMR.strings.extension_broken_header))
@@ -331,7 +359,7 @@ private fun installProblemRes(problem: InstallProblem): StringResource = when (p
 @Composable
 private fun BrokenExtensionRow(
     error: AnimeLoadResult.Error,
-    onUninstall: () -> Unit,
+    onUninstall: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -360,11 +388,15 @@ private fun BrokenExtensionRow(
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        IconButton(onClick = onUninstall) {
-            Icon(
-                imageVector = Icons.Outlined.Close,
-                contentDescription = stringResource(AYMR.strings.extension_broken_remove),
-            )
+        // Nothing to press on a row the switch turned off: it is not broken, and removing it is
+        // not what he asked for by turning a setting off.
+        if (onUninstall != null) {
+            IconButton(onClick = onUninstall) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = stringResource(AYMR.strings.extension_broken_remove),
+                )
+            }
         }
     }
 }

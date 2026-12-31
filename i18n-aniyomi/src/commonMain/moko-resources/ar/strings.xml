@@ -985,6 +985,7 @@
     <string name="extension_install_failed_install">الباكدج ما اتعرفش يتثبت.</string>
     <string name="extension_install_failed_storage">الملف ما اتعرفش يتكتب على الموبايل.</string>
     <string name="extension_install_failed_unknown">التثبيت ما كملش.</string>
+    <string name="extension_disabled_header">مقفولة بمفتاح في الإعدادات</string>
     <string name="extension_broken_header">مش شغالة</string>
     <string name="extension_broken_remove">شيل</string>
     <string name="extension_broken_nsfw">محتوى للكبار، والمفتاح بتاعه مقفول</string>

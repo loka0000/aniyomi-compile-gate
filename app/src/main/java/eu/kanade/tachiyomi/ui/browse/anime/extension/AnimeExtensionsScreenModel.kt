@@ -148,9 +148,15 @@ class AnimeExtensionsScreenModel(
         // The extensions that are installed and cannot be loaded: the list below is the only place
         // that offers remove, so they have to reach it.
         screenModelScope.launchIO {
-            extensionManager.failedExtensionsFlow.collect { failed ->
-                mutableState.update { state -> state.copy(broken = failed.values.toList()) }
-            }
+            combine(
+                extensionManager.failedExtensionsFlow,
+                extensionManager.disabledExtensionsFlow,
+            ) { failed, disabled -> failed.values.toList() to disabled.values.toList() }
+                .collect { (failed, disabled) ->
+                    mutableState.update { state ->
+                        state.copy(broken = failed, disabled = disabled)
+                    }
+                }
         }
 
         screenModelScope.launchIO { findAvailableExtensions() }
@@ -269,8 +275,9 @@ class AnimeExtensionsScreenModel(
         val installer: BasePreferences.ExtensionInstaller? = null,
         val searchQuery: String? = null,
         val broken: List<AnimeLoadResult.Error> = emptyList(),
+        val disabled: List<AnimeLoadResult.Error> = emptyList(),
     ) {
-        val isEmpty = items.isEmpty() && broken.isEmpty()
+        val isEmpty = items.isEmpty() && broken.isEmpty() && disabled.isEmpty()
     }
 }
 
