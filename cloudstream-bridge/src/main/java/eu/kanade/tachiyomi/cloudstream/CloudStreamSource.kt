@@ -66,6 +66,15 @@ class CloudStreamSource(
 
     override val lang: String = plugin.language.ifBlank { "ar" }
 
+    /**
+     * The site this provider reads, which is what a Cloudflare check has to be asked of.
+     *
+     * A bridge provider does not override the source's base URL - its pages come from the plugin -
+     * so the only place the site is named is the provider itself. Null when it names none, and then
+     * the site is simply not checked rather than guessed at.
+     */
+    val siteUrl: String? get() = runCatching { provider.mainUrl }.getOrNull()?.takeIf { it.isNotBlank() }
+
     /** The icon the repository states for this plugin, drawn where a source's icon is drawn. */
     val iconUrl: String? get() = plugin.iconUrl
 

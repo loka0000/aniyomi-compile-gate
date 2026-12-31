@@ -115,12 +115,6 @@ object CloudflareBypass {
      */
     private val managedHosts = ConcurrentHashMap.newKeySet<String>()
 
-    /**
-     * Sites that asked for a check while there was no screen to solve it on - a library update in the
-     * background, say. They are solved on the next app open even if they answered normally before.
-     */
-    private val needsSolve = ConcurrentHashMap.newKeySet<String>()
-
     private val solving = ConcurrentHashMap<String, CompletableFuture<Boolean>>()
 
     private val features by lazy { Injekt.get<FeaturePreferences>() }
@@ -243,7 +237,6 @@ object CloudflareBypass {
         // the app is open and its requests have to be able to open the window too. A job with no
         // screen at all is remembered, so the next time there is one the site is solved.
         if (resumed?.get() == null) {
-            needsSolve.add(url.host)
             logcat { "cloudflare: ${url.host} is left for the next time there is a screen" }
             return false
         }
@@ -371,7 +364,6 @@ object CloudflareBypass {
                     solve(target)
                 }
             }
-            needsSolve.remove(target.host)
             delay(250)
         }
         _lastRunAt.update { now() }
@@ -468,6 +460,16 @@ object CloudflareBypass {
                 add(source.name, source.baseUrl, runCatching { source.headers["User-Agent"] }.getOrNull())
             }
         }
+        // The bridge providers are what he watches through, and none of them is an AnimeHttpSource:
+        // asking only the extension sources meant the sites this whole pass exists for were never
+        // checked, never managed and never given the browser user agent.
+        runCatching {
+            Injekt.get<AnimeSourceManager>().getAll()
+                .filterIsInstance<CloudStreamSource>()
+                .forEach { source ->
+                    source.siteUrl?.let { add(source.name, it, null) }
+                }
+        }
         return targets.distinctBy { it.host }
     }
 
@@ -489,7 +491,6 @@ object CloudflareBypass {
     private suspend fun solve(target: Target): Boolean = solverLock.withLock {
         if (resumed?.get() == null) {
             logcat { "cloudflare: ${target.host} waits, there is no screen to open a window on" }
-            needsSolve.add(target.host)
             return@withLock false
         }
         val activity = awaitActivity(8_000)

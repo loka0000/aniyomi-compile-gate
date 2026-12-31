@@ -107,8 +107,8 @@ class FeaturePreferences(
         preferenceStore.getStringSet("pref_feature_cloudflare_excluded_hosts", emptySet())
 
     /**
-     * Sites that answered normally, so an app open does not ask them again. No expiry of ours: a
-     * site comes off the list when it actually answers with a challenge.
+     * The sites that answered normally at some point. Nothing reads this list to decide what to ask:
+     * every site is asked on every pass, because he asked for that. Kept for the record only.
      */
     fun cloudflareKnownSites() =
         preferenceStore.getStringSet("pref_feature_cloudflare_known", emptySet())
@@ -131,8 +131,9 @@ class FeaturePreferences(
     fun cloudflareAutoTap() = preferenceStore.getBoolean("pref_feature_cloudflare_auto_tap", true)
 
     /**
-     * Open the site's main page first, then the page the app asked for. Off by default: a reload
-     * while a challenge is running is what makes Turnstile fail.
+     * Open the site's main page first, then the page the app asked for. On by default: a site can
+     * want its main page before it lets the page the app asked for through. A reload while a
+     * challenge is running is what makes Turnstile fail, so it only runs when no challenge was seen.
      */
     fun cloudflareMainPageFirst() =
         preferenceStore.getBoolean("pref_feature_cloudflare_main_page_first", true)
