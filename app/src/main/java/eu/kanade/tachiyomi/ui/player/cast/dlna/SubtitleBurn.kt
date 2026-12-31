@@ -240,8 +240,13 @@ object SubtitleBurn {
             // not a plain local: @Volatile is not a target a local variable has.
             val doneMs = AtomicLong(0L)
             val totalMs = durationMsOf(context, subtitle, headers)
-            val session = FFmpegKit.executeAsync(
-                command.joinToString(" "),
+            // The arguments as an array, not one joined string: ffmpeg-kit splits a string itself
+            // and throws the quotes away, so the single quotes around force_style never reached
+            // ffmpeg - the first comma in it ended the subtitles filter, "FontSize=22" was read as a
+            // filter name and every burn failed with "Error parsing filterchain". Handed the
+            // arguments as they are, the quotes survive and libass reads the style.
+            val session = FFmpegKit.executeWithArgumentsAsync(
+                command.toTypedArray(),
                 { session ->
                     val failed = session.returnCode?.isValueSuccess != true
                     if (!failed) {
