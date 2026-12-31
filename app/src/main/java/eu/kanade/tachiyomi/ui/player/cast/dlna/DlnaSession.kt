@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.player.cast.dlna
 import android.content.Context
 import android.net.Uri
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.ui.player.declaredMimeType
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -229,7 +230,9 @@ class DlnaSession(
         }
         // Read before the link is chosen: a copy is served as video/mp4 and the original keeps
         // whatever this source served.
-        val mimeType = file?.mimeType ?: CastStreams.mimeOf(video.videoUrl)
+        // What the source said the link is comes before what its address says: an extension-less
+        // HLS or DASH link is a manifest, and the set was told video/mp4 for it.
+        val mimeType = file?.mimeType ?: video.declaredMimeType() ?: CastStreams.mimeOf(video.videoUrl)
         val playUrl = burnedLink ?: url
         val playMime = if (burnedLink != null) "video/mp4" else mimeType
         val playLength = if (burnedLink != null) burned?.length() else file?.sizeBytes
@@ -436,10 +439,13 @@ class DlnaSession(
         val server = relay ?: DlnaRelay(context.applicationContext, client).also { relay = it }
         // A link this phone serves to itself - the episode being watched as it downloads - is
         // published by the relay too: handing the set 127.0.0.1 makes it ask its own loopback.
+        // The source's own type is published with the link: it decides the extension the set sees
+        // and the Content-Type it is served with.
+        val declared = video.declaredMimeType()
         val published = if (CastStreams.isLoopback(url)) {
-            server.publishOwn(url, video.headers)
+            server.publishOwn(url, video.headers, declared)
         } else {
-            server.publish(url, video.headers)
+            server.publish(url, video.headers, declared)
         } ?: return url
         // Only a playlist comes as segments the phone can rebuild. One file is asked for in ranges,
         // and a range goes through untouched, so the level is not looked for there. An address whose
@@ -447,7 +453,13 @@ class DlnaSession(
         // phone's own partial download - is settled by asking the answer itself once: leaving it
         // open meant setPercent picked "ready", setQuiet answered "the phone is doing it", and the
         // bar showed a level nothing applied while the set played at full volume.
-        val fromAddress = if (CastStreams.mimeOf(url) == HLS_MIME) true else null
+        val fromAddress = if (declared?.contains("mpegurl", ignoreCase = true) == true ||
+            CastStreams.mimeOf(url) == HLS_MIME
+        ) {
+            true
+        } else {
+            null
+        }
         val probed = if (fromAddress == null) server.probeType(published) else null
         val segmented = fromAddress ?: when (val type = probed) {
             null -> null
@@ -461,7 +473,7 @@ class DlnaSession(
         server.noteStream(segmented)
         // What the answer itself said the stream is, so a link whose address has no extension is
         // served as what it really is instead of the video/mp4 the address falls back to.
-        server.noteType(url, probed)
+        server.noteType(url, declared ?: probed)
         return published
     }
 

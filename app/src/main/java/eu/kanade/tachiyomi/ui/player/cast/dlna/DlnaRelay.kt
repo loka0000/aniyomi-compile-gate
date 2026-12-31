@@ -125,7 +125,8 @@ class DlnaRelay(
     fun gainMode(): DlnaAudioGain.Mode = DlnaAudioGain.mode
 
     /** A path the TV can open for [url], fetched with [headers]. Null when the relay cannot serve it. */
-    fun publish(url: String, headers: Headers?): String? = publish(url, headers, own = false)
+    fun publish(url: String, headers: Headers?, declaredType: String? = null): String? =
+        publish(url, headers, own = false, declaredType = declaredType)
 
     /**
      * The same for a link this phone serves to itself - the download being watched as it grows, and
@@ -136,13 +137,18 @@ class DlnaRelay(
      * own links, and the receiver was handed 127.0.0.1 and played nothing. This one is called only
      * with an address the player itself produced, and it is still this relay that fetches it.
      */
-    fun publishOwn(url: String, headers: Headers?): String? = publish(url, headers, own = true)
+    fun publishOwn(url: String, headers: Headers?, declaredType: String? = null): String? =
+        publish(url, headers, own = true, declaredType = declaredType)
 
     private fun publish(
         url: String,
         headers: Headers?,
         own: Boolean = false,
         pinned: MutableSet<String>? = null,
+        // What the source said the link is, when it said. The address is not evidence: an
+        // extension-less HLS link was published as .../s/<token>.mp4 and a set that picks its
+        // pipeline from the extension was told to read a manifest as a file.
+        declaredType: String? = null,
     ): String? {
         if (!own && !isRelayable(url)) return null
         val host = lanAddress() ?: return null
@@ -152,9 +158,11 @@ class DlnaRelay(
         // the fact travels with the link so the playlist's rewrite knows its 127.0.0.1 lines are ours.
         val wasOwn = targets[token]?.own == true
         targets[token] = Target(url, headers, own = own || wasOwn)
+        val declared = declaredType?.substringBefore(';')?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        if (declared != null) types[token] = declared
         pinned?.add(token)
         trimPublished(token, pinned ?: emptySet())
-        return "http://$host:$listeningPort/s/$token.${CastStreams.extensionOf(CastStreams.mimeOf(url))}"
+        return "http://$host:$listeningPort/s/$token.${CastStreams.extensionOf(declared ?: CastStreams.mimeOf(url))}"
     }
 
     /**
