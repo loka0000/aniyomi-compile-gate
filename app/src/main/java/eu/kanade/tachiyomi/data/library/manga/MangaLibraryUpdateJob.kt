@@ -297,7 +297,7 @@ class MangaLibraryUpdateJob(private val context: Context, workerParams: WorkerPa
                                         // chapters, so «nothing new» is the ordinary answer to an
                                         // update, and naming it a failure told him every run that
                                         // every such manga was broken.
-                                        val nothingNew = e is NoChaptersException && libraryManga.totalCount > 0
+                                        val nothingNew = e is NoChaptersException && libraryManga.totalChapters > 0
                                         if (!nothingNew) {
                                             val errorMessage = when (e) {
                                                 is NoChaptersException -> context.stringResource(
