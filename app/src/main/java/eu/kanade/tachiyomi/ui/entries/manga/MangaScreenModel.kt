@@ -709,9 +709,21 @@ class MangaScreenModel(
                 // page did nothing at all. It takes the queue page's own retry instead, and the rest
                 // of the selection is queued as before.
                 val failed = items.filter { it.downloadState == MangaDownload.State.ERROR }
-                val fresh = items.filter { it.downloadState != MangaDownload.State.ERROR }
+                // A chapter he paused himself is in the queue with pausedByUser set: queueing drops
+                // it because it is already there, and start() skips it on purpose, so pressing
+                // download on a selection that included one did nothing at all for it and said
+                // nothing. The row's indicator and the swipe both send «start now» for a paused
+                // chapter, and this path does the same.
+                val paused = items.filter { it.downloadState == MangaDownload.State.PAUSED }
+                val fresh = items.filter {
+                    it.downloadState != MangaDownload.State.ERROR &&
+                        it.downloadState != MangaDownload.State.PAUSED
+                }
                 if (fresh.isNotEmpty()) {
                     startDownload(fresh.map { it.chapter }, false)
+                }
+                if (paused.isNotEmpty()) {
+                    startDownload(paused.map { it.chapter }, true)
                 }
                 if (failed.isNotEmpty()) {
                     val downloads = failed.mapNotNull { downloadManager.getQueuedDownloadOrNull(it.chapter.id) }
