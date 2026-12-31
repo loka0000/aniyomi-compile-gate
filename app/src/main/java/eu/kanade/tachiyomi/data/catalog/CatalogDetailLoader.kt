@@ -345,7 +345,7 @@ object CatalogDetailLoader {
         // A token the server no longer accepts must not empty the page: the catalogue answers
         // without one, so the call is made again anonymously, the same way the rows do it.
         if (body == null && withSimklToken) fetch(url, withToken = false, bearer = bearer) else body
-    } ?: throw RejectedKey(item.sourceId)
+    } ?: throw RejectedKey(if (withSimklToken) "simkl" else "tmdb")
 
     private fun fetch(url: String, withToken: Boolean, bearer: String? = null): String? {
         val builder = Request.Builder()
