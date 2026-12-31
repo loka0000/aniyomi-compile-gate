@@ -37,8 +37,11 @@ class MangaExtensionReposScreenModel(
             getExtensionRepo.subscribeAll()
                 .collectLatest { repos ->
                     mutableState.update {
+                        // The open dialog is kept: every emission rebuilt the state without one, so a
+                        // refresh, or the insert he had just confirmed, closed a dialog under him.
                         RepoScreenState.Success(
                             repos = repos.toImmutableSet(),
+                            dialog = (it as? RepoScreenState.Success)?.dialog,
                         )
                     }
                 }
