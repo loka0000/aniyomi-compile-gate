@@ -786,15 +786,15 @@ object AnimeParts {
             val node = current ?: break
             if (!behind.add(node.id)) break
             ordered.addFirst(node)
-            current = node.prequelIds.firstNotNullOfOrNull { nodes[it]?.takeIf { n -> n.kind == "series" } }
+            current = seriesBeyond(nodes, node, behind) { it.prequelIds }
         }
         val ahead = behind.toMutableSet()
-        var next: Node? = root.sequelIds.firstNotNullOfOrNull { nodes[it]?.takeIf { n -> n.kind == "series" } }
+        var next: Node? = seriesBeyond(nodes, root, ahead) { it.sequelIds }
         while (true) {
             val node = next ?: break
             if (!ahead.add(node.id)) break
             ordered.addLast(node)
-            next = node.sequelIds.firstNotNullOfOrNull { nodes[it]?.takeIf { n -> n.kind == "series" } }
+            next = seriesBeyond(nodes, node, ahead) { it.sequelIds }
         }
         return ordered.toList()
     }
