@@ -613,6 +613,7 @@
     <string name="continue_watching_episode">الحلقة %1$s</string>
     <string name="continue_watching_time">%1$s من %2$s · %3$s٪</string>
     <string name="episode_servers_title">السيرفرات</string>
+    <string name="video_size_unknown">غير معروف</string>
     <string name="episode_quality_title">الجودة</string>
     <string name="episode_servers_failed">معرفتش أجيب سيرفرات الحلقة دي.</string>
     <string name="episode_quality_failed">معرفتش أجيب جودات السيرفر ده.</string>

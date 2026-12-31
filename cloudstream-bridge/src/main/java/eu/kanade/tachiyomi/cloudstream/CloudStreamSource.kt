@@ -221,6 +221,7 @@ class CloudStreamSource(
         // a video, and handing it to the player is what "no videos" looked like.
         val playable = links
             .filter { it.url.isNotBlank() }
+            .distinctBy { "${it.quality}|${it.url}" }
             .map { it.toVideo(subtitles.toList()) }
 
         lastFailureReason = if (playable.isNotEmpty()) {
@@ -367,6 +368,15 @@ class CloudStreamSource(
         episode.preview_url = posterUrl
     }
 
+    /**
+     * The row's name: the quality first, then what the link calls itself.
+     *
+     * Every row in the server sheet used to read «المزوّد - stmruby», so four qualities of the same
+     * episode were four identical rows. The quality is what tells them apart, and it is what he picks
+     * by.
+     */
+    private fun ExtractorLink.qualityLabel(): String? = quality.takeIf { it > 0 }?.let { "${it}p" }
+
     private fun ExtractorLink.toVideo(subtitles: List<Track>): Video {
         val headerBuilder = Headers.Builder()
         headers.forEach { (headerName, value) -> headerBuilder.add(headerName, value) }
@@ -376,7 +386,7 @@ class CloudStreamSource(
 
         return Video(
             videoUrl = url,
-            videoTitle = name,
+            videoTitle = listOfNotNull(qualityLabel(), name.takeIf { it.isNotBlank() }).joinToString(" · "),
             resolution = quality.takeIf { it > 0 },
             headers = headerBuilder.build(),
             subtitleTracks = subtitles,

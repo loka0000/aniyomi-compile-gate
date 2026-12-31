@@ -380,9 +380,17 @@ fun EpisodeServersSheet(
                             },
                             label = {
                                 val size = videoSizes[video.videoUrl]
+                                val sizeText = when {
+                                    // Not asked yet: the row is drawn now and its size arrives later.
+                                    !videoSizes.containsKey(video.videoUrl) -> null
+                                    size != null -> Formatter.formatFileSize(context, size)
+                                    // A playlist or a manifest: it has no size of its own, and a small
+                                    // number there was the length of the list, not of the episode.
+                                    else -> stringResource(AYMR.strings.video_size_unknown)
+                                }
                                 Text(
-                                    text = if (size != null) {
-                                        "${video.videoTitle} · ${Formatter.formatFileSize(context, size)}"
+                                    text = if (sizeText != null) {
+                                        "${video.videoTitle} · $sizeText"
                                     } else {
                                         video.videoTitle
                                     },

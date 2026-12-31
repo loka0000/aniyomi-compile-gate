@@ -756,6 +756,7 @@
     <string name="continue_watching_episode">Episode %1$s</string>
     <string name="continue_watching_time">%1$s of %2$s · %3$s%%</string>
     <string name="episode_servers_title">Servers</string>
+    <string name="video_size_unknown">size unknown</string>
     <string name="episode_quality_title">Quality</string>
     <string name="episode_servers_failed">Could not load the servers of this episode.</string>
     <string name="episode_quality_failed">Could not load the qualities of this server.</string>

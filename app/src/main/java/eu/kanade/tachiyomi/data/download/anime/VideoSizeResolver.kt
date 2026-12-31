@@ -29,9 +29,15 @@ object VideoSizeResolver {
 
     fun cached(video: Video): Long? = cache[video.videoUrl]
 
+    /** A playlist or a manifest: it lists the pieces, so its own length is not the episode's. */
+    private val MANIFEST = Regex("\\.(m3u8|mpd)(\\?|#|$)", RegexOption.IGNORE_CASE)
+
     suspend fun resolve(source: AnimeSource?, video: Video): Long? = withContext(Dispatchers.IO) {
         val url = video.videoUrl
         if (!url.startsWith("http")) return@withContext null
+        // «٢٧ كيلوبايت» for an episode is the length of its playlist, and a size that cannot be
+        // trusted is worse than none: a manifest answers unknown, and the row says so.
+        if (MANIFEST.containsMatchIn(url)) return@withContext null
         cache[url]?.let { return@withContext it }
 
         val client = (source as? AnimeHttpSource)?.client ?: Injekt.get<NetworkHelper>().client
@@ -49,6 +55,8 @@ object VideoSizeResolver {
             .build()
         return client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null
+            val type = response.header("Content-Type").orEmpty()
+            if (type.contains("mpegurl", true) || type.contains("dash+xml", true)) return null
             response.header("Content-Length")?.toLongOrNull()
         }
     }
