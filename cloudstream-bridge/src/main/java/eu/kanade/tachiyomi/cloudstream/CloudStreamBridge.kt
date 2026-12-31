@@ -143,6 +143,11 @@ object CloudStreamBridge {
         fromThisRepository.forEach { runCatching { File(it.path).delete() } }
         if (fromThisRepository.isNotEmpty()) {
             savePlugins(plugins.filterNot { it.repoUrl == url })
+            // The reload only forgets the plugins that are still installed, so a removed
+            // repository's providers stayed registered in CloudStream's holder and kept answering
+            // under a repository that was gone. Their own files are named here, the way remove()
+            // does it for a single plugin.
+            forgetLoaded(fromThisRepository.map { it.path }.toSet())
         }
         reload()
     }
@@ -243,6 +248,9 @@ object CloudStreamBridge {
         val plugins = InstalledCloudStreamPlugin.parseList(preferences.plugins().get())
         _installed.value = plugins
         if (!isEnabled) {
+            // Turned off means its providers stop answering: left in CloudStream's holder they kept
+            // being asked under a bridge that was off.
+            forgetLoaded(plugins.map { it.path }.toSet())
             _sources.value = emptyList()
             _providerCounts.value = emptyMap()
             _loadProblems.value = emptyMap()
