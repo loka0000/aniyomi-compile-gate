@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,8 +70,12 @@ fun ContinueWatchingBar(
     // number and disagreed with the library card, which reloads.
     val playerPreferences = remember { Injekt.get<PlayerPreferences>() }
     val appWideMark by playerPreferences.progressPreference().collectAsState()
-    val seriesMark by remember(animeId) { playerPreferences.seriesProgressChanges(animeId) }
-        .collectAsState(initial = -1f)
+    val seriesMark by produceState(
+        initialValue = playerPreferences.seriesProgress(animeId) ?: -1f,
+        animeId,
+    ) {
+        playerPreferences.seriesProgressChanges(animeId).collect { value = it }
+    }
     val progressThreshold = seriesMark.takeIf { it in 0.01f..0.99f } ?: appWideMark
     var resumeEpisode by remember(animeId) { mutableStateOf<Episode?>(null) }
 
