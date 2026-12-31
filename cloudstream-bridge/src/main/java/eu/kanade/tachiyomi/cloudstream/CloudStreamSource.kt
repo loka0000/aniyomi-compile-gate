@@ -24,8 +24,10 @@ import eu.kanade.tachiyomi.animesource.model.SAnimeSeasonUpdate
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
+import logcat.LogPriority
 import okhttp3.Headers
 import rx.Observable
+import tachiyomi.core.common.util.system.logcat
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -49,6 +51,13 @@ class CloudStreamSource(
     override val id: Long = stableId(plugin.internalName, provider.name)
 
     override val name: String = provider.name
+
+    /**
+     * The provider's own name wherever the app prints a source: the page's source line was showing
+     * `eu.kanade.tachiyomi.cloudstream.CloudStreamSource@3e41fc8`, which is this object and not a
+     * source.
+     */
+    override fun toString(): String = provider.name
 
     override val lang: String = plugin.language.ifBlank { "ar" }
 
@@ -109,16 +118,31 @@ class CloudStreamSource(
         val links = mutableListOf<ExtractorLink>()
         val subtitles = mutableListOf<Track>()
 
-        runCatching {
+        // A provider that answers nothing and a provider that throws used to look the same on the
+        // screen - «مافيش فيديوهات متاحة» for both - so the reason is logged with the provider's own
+        // name and the exception it threw, before anything is mapped.
+        val answered = runCatching {
             provider.loadLinks(
                 hoster.hosterUrl,
                 false,
                 { subtitle -> subtitles += Track(url = subtitle.url, lang = subtitle.lang) },
                 { link -> links += link },
             )
+        }.onFailure { throwable ->
+            logcat(LogPriority.ERROR, throwable) { "${provider.name}: loadLinks failed" }
+        }.getOrDefault(false)
+
+        if (links.isEmpty()) {
+            logcat(LogPriority.WARN) {
+                "${provider.name}: no link for ${hoster.hosterUrl} (answered=$answered)"
+            }
         }
 
-        return links.map { it.toVideo(subtitles.toList()) }
+        // A playlist link carries its items and no url of its own; a link with nothing to play is
+        // not a video, and handing it to the player is what "no videos" looked like.
+        return links
+            .filter { it.url.isNotBlank() }
+            .map { it.toVideo(subtitles.toList()) }
     }
 
     // The app speaks the suspend API; these exist because the interface still declares them.
@@ -153,6 +177,8 @@ class CloudStreamSource(
     private fun SearchResponse.toSAnime(): SAnime = SAnime.create().also { anime ->
         anime.url = url
         anime.title = name
+        // The provider is where this entry comes from, so the page says its name and not «مجھول».
+        anime.author = provider.name
         anime.thumbnail_url = posterUrl
         anime.initialized = false
     }
@@ -160,6 +186,7 @@ class CloudStreamSource(
     private fun LoadResponse.toSAnime(base: SAnime): SAnime = base.copy().also { anime ->
         anime.url = url
         anime.title = name.ifBlank { base.title }
+        anime.author = provider.name
         anime.thumbnail_url = posterUrl ?: base.thumbnail_url
         anime.background_url = backgroundPosterUrl ?: base.background_url
         anime.description = plot?.takeIf { it.isNotBlank() } ?: base.description
