@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.CircularProgressIndicator
@@ -131,8 +132,13 @@ private fun DownloadingIndicator(
         val arrowColor: Color
         val strokeColor = MaterialTheme.colorScheme.onSurfaceVariant
         val downloadProgress = downloadProgressProvider()
-        val indeterminate = downloadState == MangaDownload.State.QUEUE ||
-            (downloadState == MangaDownload.State.DOWNLOADING && downloadProgress == 0)
+        // A paused download is not a running one: it drew the same frozen ring, or an empty one at
+        // 0%, so a queue he had paused still looked like it was working.
+        val paused = downloadState == MangaDownload.State.PAUSED
+        val indeterminate = !paused && (
+            downloadState == MangaDownload.State.QUEUE ||
+                (downloadState == MangaDownload.State.DOWNLOADING && downloadProgress == 0)
+            )
         if (indeterminate) {
             arrowColor = strokeColor
             CircularProgressIndicator(
@@ -165,7 +171,17 @@ private fun DownloadingIndicator(
         }
         DropdownMenu(expanded = isMenuExpanded, onDismissRequest = { isMenuExpanded = false }) {
             DropdownMenuItem(
-                text = { Text(text = stringResource(MR.strings.action_start_downloading_now)) },
+                // A paused chapter offers the word for what he is about to do; the same action
+                // starts it either way.
+                text = {
+                    Text(
+                        text = if (paused) {
+                            stringResource(AYMR.strings.download_resume)
+                        } else {
+                            stringResource(MR.strings.action_start_downloading_now)
+                        },
+                    )
+                },
                 onClick = {
                     onClick(ChapterDownloadAction.START_NOW)
                     isMenuExpanded = false
@@ -180,8 +196,8 @@ private fun DownloadingIndicator(
             )
         }
         Icon(
-            imageVector = Icons.Outlined.ArrowDownward,
-            contentDescription = null,
+            imageVector = if (paused) Icons.Filled.Pause else Icons.Outlined.ArrowDownward,
+            contentDescription = if (paused) stringResource(AYMR.strings.download_paused) else null,
             modifier = ArrowModifier,
             tint = arrowColor,
         )

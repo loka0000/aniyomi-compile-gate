@@ -7,6 +7,8 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.manga.model.MangaDownload
 import eu.kanade.tachiyomi.databinding.DownloadItemBinding
 import eu.kanade.tachiyomi.util.view.popupMenu
+import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.i18n.aniyomi.AYMR
 
 /**
  * Class used to hold the data of a download.
@@ -45,7 +47,7 @@ class MangaDownloadHolder(private val view: View, val adapter: MangaDownloadAdap
         if (pages == null) {
             binding.downloadProgress.progress = 0
             binding.downloadProgress.max = 1
-            binding.downloadProgressText.text = ""
+            binding.downloadProgressText.text = stateLabel().orEmpty()
         } else {
             binding.downloadProgress.max = pages.size * 100
             notifyProgress()
@@ -69,7 +71,16 @@ class MangaDownloadHolder(private val view: View, val adapter: MangaDownloadAdap
      */
     fun notifyDownloadedPages() {
         val pages = download.pages ?: return
-        binding.downloadProgressText.text = "${download.downloadedImages}/${pages.size}"
+        // The row says what the download is doing, as the anime queue's does: a paused or waiting
+        // one printed its page count as if it were running, so nothing said he had paused it.
+        binding.downloadProgressText.text = stateLabel() ?: "${download.downloadedImages}/${pages.size}"
+    }
+
+    /** What the download is doing when it is not downloading, or null when it is. */
+    private fun stateLabel(): String? = when (download.status) {
+        MangaDownload.State.PAUSED -> view.context.stringResource(AYMR.strings.download_paused)
+        MangaDownload.State.QUEUE -> view.context.stringResource(AYMR.strings.download_waiting)
+        else -> null
     }
 
     override fun onItemReleased(position: Int) {
