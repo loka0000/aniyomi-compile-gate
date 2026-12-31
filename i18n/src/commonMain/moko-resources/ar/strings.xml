@@ -671,7 +671,7 @@
     <string name="label_read_duration">مدة القرائة</string>
     <string name="label_titles_section">إدخالات</string>
     <string name="label_titles_in_global_update">في التحديث العام</string>
-    <string name="label_total_chapters">الكل</string>
+    <string name="label_total_chapters">الإجمالي</string>
     <string name="label_read_chapters">إقرا</string>
     <string name="label_tracker_section">متتبعين</string>
     <string name="label_tracked_titles">إدخالات متتبعة</string>
