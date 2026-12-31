@@ -295,6 +295,7 @@ private fun PreviewSeekBar() {
         {},
         {},
         0.85f,
+        {},
         Pair(false, true),
         {},
         {},
