@@ -15,6 +15,7 @@
     <!-- For background jobs -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- For managing extensions -->
@@ -285,6 +286,17 @@
         <receiver
             android:name=".data.library.LibraryUpdateAlarmReceiver"
             android:exported="false" />
+
+        <!-- The schedule is set up again after a restart: an alarm and a suspended job both go. -->
+        <receiver
+            android:name=".data.library.BootCompletedReceiver"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".extension.manga.util.MangaExtensionInstallService"
