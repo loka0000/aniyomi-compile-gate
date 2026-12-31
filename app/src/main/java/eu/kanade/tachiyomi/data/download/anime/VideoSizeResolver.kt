@@ -64,7 +64,14 @@ object VideoSizeResolver {
         size?.takeIf { it > 0L }?.also { cache[url] = it }
     }
 
-    /** The height a playlist names for what it lists, from its RESOLUTION attribute. */
+    /**
+     * The height a playlist names for what it lists, from its RESOLUTION attribute.
+     *
+     * A master playlist names one per variant, and the downloader takes the highest BANDWIDTH, so
+     * the height reported is that variant's: the first RESOLUTION in the file belonged to whichever
+     * variant happened to be listed first, and the row then said nothing about the file he would
+     * really get.
+     */
     private fun manifestHeight(client: OkHttpClient, url: String, extraHeaders: Headers?): Int? {
         val request = Request.Builder()
             .url(url)
@@ -78,11 +85,26 @@ object VideoSizeResolver {
                 source.request(MANIFEST_READ_BYTES)
                 source.buffer.snapshot().utf8()
             }
-            HEIGHT.find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            if (!text.contains("#EXT-X-STREAM-INF")) {
+                return HEIGHT.find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            }
+            var bestBandwidth = 0
+            var bestHeight: Int? = null
+            text.lineSequence().forEach { line ->
+                if (line.startsWith("#EXT-X-STREAM-INF:")) {
+                    val bandwidth = BANDWIDTH.find(line)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                    if (bandwidth > bestBandwidth) {
+                        bestBandwidth = bandwidth
+                        bestHeight = HEIGHT.find(line)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    }
+                }
+            }
+            bestHeight
         }
     }
 
     private val HEIGHT = Regex("""RESOLUTION=\d+x(\d+)""")
+    private val BANDWIDTH = Regex("""BANDWIDTH=(\d+)""")
 
     private fun head(client: OkHttpClient, url: String, extraHeaders: Headers?): Long? {
         val request = Request.Builder()
