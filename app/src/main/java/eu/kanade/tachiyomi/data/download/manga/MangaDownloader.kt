@@ -993,9 +993,18 @@ class MangaDownloader(
         // deleted a row that arrived since - the restore, queueChapters, another screen - from the file
         // for good.
         val removed = snapshot.filter { old -> downloads.none { it.chapter.id == old.chapter.id } }
+        // The other direction, which nothing guarded: a chapter that was queued between the caller
+        // building its list and the drop is in neither the snapshot nor the new list, so clearing the
+        // queue reset it and it was never put back - it vanished from the queue, never downloaded, and
+        // was cancelled if it was the one transferring. It is carried over to the end of the new queue.
+        val arrivedSince = queueState.value.filter { live ->
+            snapshot.none { it.chapter.id == live.chapter.id } &&
+                downloads.none { it.chapter.id == live.chapter.id }
+        }
         pause()
         internalClearQueue(removed)
         addAllToQueue(downloads)
+        if (arrivedSince.isNotEmpty()) addAllToQueue(arrivedSince)
 
         if (wasRunning) {
             // The worker, not this class: it is the only thing that starts the downloader, so the gate
