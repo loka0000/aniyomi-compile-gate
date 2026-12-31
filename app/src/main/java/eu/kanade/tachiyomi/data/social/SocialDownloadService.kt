@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.content.ContextCompat
 import eu.kanade.domain.entries.anime.interactor.EnsureAnimeVideosLibrary
+import eu.kanade.tachiyomi.data.download.DownloadFailure
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.source.anime.AnimeVideosSource
 import kotlinx.coroutines.CancellationException
@@ -156,7 +157,8 @@ class SocialDownloadService : Service() {
             throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Social download failed" }
-            notifier.failed()
+            // The card says which kind of failure it was, instead of only that one happened.
+            notifier.failed(DownloadFailure.message(this, e))
         } finally {
             // Whether it was cancelled, failed or finished, this link is done: left in the set, the
             // next share of the same link would download the file and then return before the card

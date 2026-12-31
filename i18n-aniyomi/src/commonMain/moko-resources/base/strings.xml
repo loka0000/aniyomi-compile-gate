@@ -284,6 +284,10 @@
     <string name="cast_no_episode_list">The episode list for this series could not be loaded</string>
     <string name="no_available_videos">No available videos</string>
     <string name="crash_logs_failed">Failed to get logs</string>
+    <string name="download_failed_network">No connection to the server. Check the network and try again.</string>
+    <string name="download_failed_http">The server answered with code %1$s.</string>
+    <string name="download_failed_storage">There is no room on the device for this download.</string>
+    <string name="download_failed_unknown">The download stopped for a reason the app could not name.</string>
     <string name="download_file_missing">The download for this episode is not on the device any more. Download it again.</string>
     <string name="no_hosters">Hoster list is empty</string>
     <string name="no_episode_loaded">No episode loaded</string>

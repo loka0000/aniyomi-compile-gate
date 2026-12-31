@@ -108,14 +108,14 @@ internal class SocialDownloadNotifier(private val context: Context) {
     }
 
     /** The card that says the download did not happen. */
-    fun failed() {
+    fun failed(reason: String? = null) {
         context.notificationManager.cancel(Notifications.ID_SOCIAL_DOWNLOAD_PROGRESS)
         val notification = context.notificationBuilder(Notifications.CHANNEL_DOWNLOADER_ERROR) {
             setAutoCancel(true)
             setSmallIcon(R.drawable.ic_warning_white_24dp)
             setContentIntent(NotificationHandler.openAppPendingActivity(context))
             setContentTitle(context.stringResource(AYMR.strings.social_download_title))
-            setContentText(context.stringResource(AYMR.strings.social_download_failed))
+            setContentText(reason ?: context.stringResource(AYMR.strings.social_download_failed))
         }.build()
         context.notify(Notifications.ID_SOCIAL_DOWNLOAD_ERROR, notification)
     }

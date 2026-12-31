@@ -21,6 +21,7 @@ import eu.kanade.tachiyomi.animesource.model.HttpServer
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import eu.kanade.tachiyomi.data.download.DownloadFailure
 import eu.kanade.tachiyomi.data.download.DownloadSchedule
 import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
 import eu.kanade.tachiyomi.data.library.anime.AnimeLibraryUpdateNotifier
@@ -926,8 +927,10 @@ class AnimeDownloader(
                 // Where the row says it failed, so a restart does not offer it as waiting again.
                 download.status = AnimeDownload.State.ERROR
                 store.update(listOf(download))
+                // The reason in the app's own words: the exception's message reached the card as
+                // «HTTP 503» or a class name, in an Arabic app.
                 notifier.onError(
-                    error.message,
+                    DownloadFailure.message(context, error),
                     download.episode.name,
                     download.anime.title,
                     download.anime.id,
