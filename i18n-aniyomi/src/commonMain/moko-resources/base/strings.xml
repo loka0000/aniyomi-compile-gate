@@ -827,6 +827,7 @@
     <string name="cast_bar_seek_back_minute">−1m</string>
     <string name="cast_bar_seek_forward_minute">+1m</string>
     <string name="cast_lost_tv">Lost touch with %1$s, still trying</string>
+    <string name="cast_lost_ended">%1$s stopped answering, so the cast ended</string>
     <string name="cast_volume_fixed">This TV keeps its own volume. Change it from the TV remote.</string>
     <string name="cast_volume_below_floor">Below the minimum</string>
     <string name="cast_volume_gain_unsupported">This stream cannot be turned down on the phone. Use the TV&#39;s own volume.</string>

@@ -56,6 +56,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import okhttp3.Headers
+import eu.kanade.tachiyomi.util.system.toast
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.entries.anime.interactor.GetAnime
@@ -309,6 +310,9 @@ object CastController : SessionManagerListener<CastSession> {
 
     /** How many polls in a row came back with nothing usable from a set that is still answering. */
     private var missedDlnaReports = 0
+
+    /** When the set last answered with something usable, so «lost touch» is real time and not ticks. */
+    private var lastDlnaAnswerAt = System.currentTimeMillis()
     private var lastProgressSavedAt = 0L
 
     private val playerPreferences: PlayerPreferences by lazy { Injekt.get<PlayerPreferences>() }
@@ -1054,6 +1058,7 @@ object CastController : SessionManagerListener<CastSession> {
         lastDlnaDuration = 0L
         lastDlnaPlaying = false
         missedDlnaReports = 0
+        lastDlnaAnswerAt = System.currentTimeMillis()
         lastProgressSavedAt = 0L
         resetCastLevel()
         // A mute belongs to the cast that set it, not to the next one.
@@ -1988,6 +1993,7 @@ object CastController : SessionManagerListener<CastSession> {
             lastDlnaDuration = before.durationMs
             lastDlnaPlaying = before.playing
             missedDlnaReports = 0
+        lastDlnaAnswerAt = System.currentTimeMillis()
             // The marker that says this episode's end was already acted on goes back as well.
             // rememberCast cleared it when the refused episode was handed over, so the next poll saw
             // the position at the end again and advanced once more: a refusal toast every second,
@@ -2246,7 +2252,12 @@ object CastController : SessionManagerListener<CastSession> {
                 // counts as having lost touch with the set.
                 val answered = !switching && (reportedPosition != null || reportedDuration != null)
                 missedDlnaReports = if (answered) 0 else missedDlnaReports + 1
-                val lost = missedDlnaReports * DLNA_POLL_MS >= DLNA_LOST_AFTER_MS
+                val nowAnsweredAt = System.currentTimeMillis()
+                if (answered) lastDlnaAnswerAt = nowAnsweredAt
+                // Measured in real time, not in polls: a set that has stopped answering costs each
+                // poll its whole timeout, so counting ten polls before saying «lost» took about two
+                // minutes and the bar never showed it at all.
+                val lost = !switching && nowAnsweredAt - lastDlnaAnswerAt >= DLNA_LOST_AFTER_MS
 
                 val volume = if (tick % DLNA_VOLUME_EVERY == 0) {
                     runCatching { session.volume() }.getOrNull()
@@ -2381,6 +2392,14 @@ object CastController : SessionManagerListener<CastSession> {
     /** Ends a DLNA cast whose set stopped answering, and puts the phone back where the TV was. */
     private fun endDlnaBecauseGone(session: DlnaSession) {
         if (dlnaSession !== session) return
+        // Said out loud: the cast ending by itself with nothing on screen read as a hang, and the
+        // two minutes of unanswered polls before it did not help.
+        val name = runCatching { session.deviceName }.getOrNull()
+        if (name != null) {
+            appContext?.let { context ->
+                runCatching { context.toast(context.stringResource(AYMR.strings.cast_lost_ended, name)) }
+            }
+        }
         // The set went away on its own: the cast ended from the other side, so there is nothing left
         // to offer to carry on with.
         runCatching { Injekt.get<CastRecord>().clear() }
@@ -2609,8 +2628,13 @@ object CastController : SessionManagerListener<CastSession> {
      */
     private const val LIVE_GONE_LIMIT = 2
 
-    /** How many polls in a row may go unanswered before the cast counts as over. */
-    private const val DLNA_UNANSWERED_LIMIT = 10
+    /**
+     * How many polls in a row may go unanswered before the cast counts as over.
+     *
+     * Each of those polls can cost its full timeout on a set that has gone, so ten of them was about
+     * two minutes of the bar sitting there while he read it as a hang.
+     */
+    private const val DLNA_UNANSWERED_LIMIT = 4
 
     /** The id the subtitle track is given, so it can be made the active one after the load. */
     private const val SUBTITLE_TRACK_ID = 1L
