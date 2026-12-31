@@ -61,9 +61,10 @@ object DlnaDiscovery {
 
     suspend fun discover(client: OkHttpClient, timeoutMs: Long = 3_500L): List<DlnaDevice> =
         withContext(Dispatchers.IO) {
-            var locations = search(RENDERER_TARGETS, timeoutMs)
-            // Some sets only answer a general search, so a quiet network is asked once more.
-            if (locations.isEmpty()) locations = search(listOf("ssdp:all"), timeoutMs)
+            // One window, both searches. The general one was asked only when the first came back
+            // empty, so a network with one set that answers MediaRenderer:1 and one that does not
+            // listed only the first. Asking for everything at once costs no extra time.
+            val locations = search(RENDERER_TARGETS + "ssdp:all", timeoutMs)
             val deadline = System.currentTimeMillis() + DESCRIBE_BUDGET_MS
             // The descriptions are fetched side by side, not one after another: a device that
             // answers the search and then serves no description cost its full four second call
