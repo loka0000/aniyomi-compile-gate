@@ -290,8 +290,18 @@ object CatalogFeeds {
         // A «قريبًا» row holds only what is still ahead: a date that has passed is not soon, however
         // the tracker sorted it, and the film window TMDB answers includes what is already out.
         val today = LocalDate.now().toString()
+        val thisYear = LocalDate.now().year
         val dated = if (section in SOON_SECTIONS) {
-            items.filter { it.airDate == null || it.airDate >= today }
+            items.filter { item ->
+                if (item.airDate != null) {
+                    // A date that has gone is not soon, whatever the tracker's list says.
+                    item.airDate >= today
+                } else {
+                    // Nothing but a year: a year that has gone is not soon either, and an entry with
+                    // neither a date nor a year would sit in «قريبًا» for ever.
+                    (item.year?.toIntOrNull() ?: 0) >= thisYear
+                }
+            }
         } else {
             items
         }
