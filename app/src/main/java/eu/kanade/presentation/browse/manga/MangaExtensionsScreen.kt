@@ -478,6 +478,16 @@ private fun ExtensionItemContent(
                     )
                 }
 
+                // A failed install used to be an arrow and nothing else. It says that it failed
+                // here, on the row he pressed, where the warnings are.
+                if (installStep == InstallStep.Error) {
+                    if (warning != null) DotSeparatorNoSpaceText()
+                    Text(
+                        text = stringResource(AYMR.strings.extension_install_failed_hint),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+
                 if (!installStep.isCompleted()) {
                     DotSeparatorNoSpaceText()
                     Text(

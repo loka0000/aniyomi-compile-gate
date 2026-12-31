@@ -975,6 +975,7 @@
     <string name="updates_row_cap">القايمة بتقف عند %1$d تحديث، واللي أقدم مش ظاهر</string>
     <string name="extension_update_unavailable">مفيش نسخة أحدث من الإضافة دي في المستودع لسه</string>
     <string name="extension_uninstall_failed">مش قادر أشيل الإضافة دي</string>
+    <string name="extension_install_failed_hint">التثبيت ما كملش. زرار المحاولة بيجرّب تاني.</string>
     <string name="extension_broken_header">مش شغالة</string>
     <string name="extension_broken_remove">شيل</string>
     <string name="extension_broken_nsfw">محتوى للكبار، والمفتاح بتاعه مقفول</string>
