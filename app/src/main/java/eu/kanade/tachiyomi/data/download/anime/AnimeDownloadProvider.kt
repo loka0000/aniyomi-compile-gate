@@ -99,21 +99,6 @@ class AnimeDownloadProvider(
      * @param source the source of the episode.
      */
 
-    /**
-     * The series folder under [source] that holds [episode], whatever the series is called now.
-     *
-     * A source can rename a series, and its files stay in the folder under the old name. Looking
-     * for the folder by the current title then finds nothing, and an episode whose folder is not
-     * found is not an episode that is gone - it is one this lookup cannot see.
-     */
-    fun findAnimeDirByEpisode(episode: Episode, source: AnimeSource): UniFile? {
-        val sourceDir = findSourceDir(source) ?: return null
-        val names = getValidEpisodeDirNames(episode.name, episode.scanlator)
-        return sourceDir.listFiles()?.firstOrNull { dir ->
-            names.any { dir.findFile(it) != null }
-        }
-    }
-
     fun findEpisodeDirs(episodes: List<Episode>, anime: Anime, source: AnimeSource): Pair<UniFile?, List<UniFile>> {
         val animeDir = findAnimeDir(anime.title, source) ?: return null to emptyList()
         return animeDir to episodes.mapNotNull { episode ->

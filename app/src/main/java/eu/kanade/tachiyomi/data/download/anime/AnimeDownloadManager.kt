@@ -525,8 +525,13 @@ class AnimeDownloadManager(
                         .mapNotNull { folder.findFile(it) }
                         .firstOrNull()
                 }
+                // Only this series' own folder. A folder found by scanning the source for a
+                // subfolder named like the episode is not this series' folder: Arabic and bridge
+                // sources name every episode of every series «الحلقة 1», so the first match was
+                // usually another series, and watching an episode that was never downloaded could
+                // delete that series' file. A folder that cannot be shown to belong to this series
+                // leaves the episode not downloaded, which loses a cache entry, not a file.
                 val dir = episodeDirIn(animeDir)
-                    ?: episodeDirIn(provider.findAnimeDirByEpisode(episode, source))
                 // No folder at all is nothing left on the phone: the cache entry is stale and goes.
                 if (dir == null || !dir.exists() || dir.delete()) {
                     removed += episode
