@@ -1768,6 +1768,10 @@ class PlayerActivity : BaseActivity() {
                             .ifBlank { PlayerBufferCache.serverOf(video.videoUrl) },
                         quality = video.videoTitle.ifBlank { video.resolution?.toString() ?: "?" },
                     )
+                    // A link the source itself called a playlist is one whatever its address ends
+                    // in: that type is the only evidence for an extension-less manifest, and it also
+                    // tells the engine which manifest it is.
+                    video.declaredMimeType()?.let { media3Engine.markPlaylist(media3Uri, it) }
                     val looksLikePlaylist = !media3Uri.endsWith(".m3u8", ignoreCase = true) &&
                         !media3Uri.endsWith(".mpd", ignoreCase = true) &&
                         // Already in the buffer means it was a file when it was written: no need to

@@ -14,6 +14,10 @@ import com.lagradost.cloudstream3.ShowStatus
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.newEpisode
 import com.lagradost.cloudstream3.utils.ExtractorLink
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimeRelation
@@ -417,6 +421,16 @@ class CloudStreamSource(
             resolution = quality.takeIf { it > 0 },
             headers = headerBuilder.build(),
             subtitleTracks = subtitles,
+            // The library's own type is the hint the player and the cast read, and it was thrown
+            // away here: an HLS or DASH link whose address does not end in .m3u8/.mpd was handed on
+            // as a plain file and failed to open. Carried in the memo, which is the field the model
+            // already has for data like this - adding a property to Video would change the
+            // constructor every installed extension is built against. Only the two manifests are
+            // carried: the plain type says "video/mp4" whatever the file really is.
+            memo = type
+                .takeIf { it == ExtractorLinkType.M3U8 || it == ExtractorLinkType.DASH }
+                ?.let { buildJsonObject { put(MIME_TYPE_KEY, it.mimeType) } }
+                ?: JsonObject.EMPTY,
         )
     }
 
@@ -459,6 +473,12 @@ class CloudStreamSource(
         const val VARIANT_DUB = "DUB"
         const val VARIANT_SUB = "SUB"
         const val MARK = "#cs"
+
+        /**
+         * Where a link's own type is written in the video's memo. The app reads it back through
+         * `declaredMimeType()`; the two names are one contract.
+         */
+        const val MIME_TYPE_KEY = "aniyomi:mimeType"
     }
 }
 

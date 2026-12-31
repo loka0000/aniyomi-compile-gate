@@ -37,7 +37,7 @@ interface PlayerEngine {
      * kept: a kept playlist is handed back unchanged on every refresh. An engine that keeps nothing
      * has nothing to do here.
      */
-    fun markPlaylist(uri: String) = Unit
+    fun markPlaylist(uri: String, mimeType: String? = null) = Unit
 
     fun play()
 

@@ -539,9 +539,25 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
     /** Links this player has been told answer with a playlist, so they are never kept. */
     private val playlists = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+    /**
+     * What each of those playlists is, when the source said.
+     *
+     * The address is not evidence: an extension-less HLS link ends in nothing, and the factory that
+     * reads the manifest has to be chosen from something. The source's own answer is that something.
+     */
+    private val manifestTypes = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     /** Records that [uri] answers with a playlist, so it is played from the network from now on. */
-    override fun markPlaylist(uri: String) {
-        playlists.add(PlayerBufferCache.keyOf(uri))
+    override fun markPlaylist(uri: String, mimeType: String?) {
+        val key = PlayerBufferCache.keyOf(uri)
+        playlists.add(key)
+        mimeType?.takeIf { it.isNotBlank() }?.let { manifestTypes[key] = it }
+    }
+
+    /** The item for [uri], carrying the type the source gave when it gave one. */
+    private fun mediaItemFor(uri: String): MediaItem {
+        val type = manifestTypes[PlayerBufferCache.keyOf(uri)] ?: return MediaItem.fromUri(uri)
+        return MediaItem.Builder().setUri(uri).setMimeType(type).build()
     }
 
     private fun mediaSourceFactoryFor(uri: String): MediaSource.Factory {
@@ -553,11 +569,19 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
         }
         val path = uri.substringBefore('?').substringBefore('#').lowercase()
         val hls = ready?.hls
-        val known = PlayerBufferCache.keyOf(uri) in playlists
+        val key = PlayerBufferCache.keyOf(uri)
+        val known = key in playlists
         val manifest = known || path.endsWith(".m3u8") || path.endsWith(".mpd")
         if (manifest) {
             logcat(LogPriority.INFO) { "player buffer: network, a manifest is never kept: $path" }
-            return if (hls != null && path.endsWith(".m3u8")) hls else plainMediaSourceFactory
+            // The type the source gave decides, then the address: an extension-less HLS link is
+            // still HLS, and the plain factory read its "#EXTM3U" body as a progressive file and
+            // failed to open it. Anything else (DASH) is left to the plain factory, which picks the
+            // source from the item's mime type.
+            val typed = manifestTypes[key]
+            val isHls = typed?.contains("mpegurl", ignoreCase = true) == true ||
+                (typed == null && path.endsWith(".m3u8"))
+            return if (hls != null && isHls) hls else plainMediaSourceFactory
         }
         // Everything else is a file, and a file is kept - including one whose link names no file at
         // all. Requiring an extension here is what kept whole sources out of the buffer: a link
@@ -577,8 +601,8 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
      * the same data source factory, which is what hands the extension's headers to the sound too.
      */
     private fun mergedSource(videoUri: String, audioUri: String): MediaSource {
-        val video = mediaSourceFactoryFor(videoUri).createMediaSource(MediaItem.fromUri(videoUri))
-        val audio = mediaSourceFactoryFor(audioUri).createMediaSource(MediaItem.fromUri(audioUri))
+        val video = mediaSourceFactoryFor(videoUri).createMediaSource(mediaItemFor(videoUri))
+        val audio = mediaSourceFactoryFor(audioUri).createMediaSource(mediaItemFor(audioUri))
         return MergingMediaSource(video, audio)
     }
 
@@ -862,7 +886,7 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
         val base = if (audio != null && canOpen(audio)) {
             mergedSource(videoUri, audio)
         } else {
-            mediaSourceFactoryFor(videoUri).createMediaSource(MediaItem.fromUri(videoUri))
+            mediaSourceFactoryFor(videoUri).createMediaSource(mediaItemFor(videoUri))
         }
         if (externalSubtitles.isEmpty()) return base
         val subtitles = externalSubtitles.map { config ->

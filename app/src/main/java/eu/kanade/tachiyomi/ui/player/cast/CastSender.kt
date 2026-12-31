@@ -23,7 +23,14 @@ object CastSender {
      * download is called ".mkv" whatever the source served; when it names nothing the address is
      * used, which is all there is for a link on the internet.
      */
-    fun contentTypeOf(url: String, kind: VideoContainer.Kind? = null): String? {
+    fun contentTypeOf(
+        url: String,
+        kind: VideoContainer.Kind? = null,
+        declared: String? = null,
+    ): String? {
+        // What the source itself said comes first: an extension-less manifest is not a file, and a
+        // receiver handed video/mp4 for a playlist never plays it.
+        declared?.takeIf { it.isNotBlank() }?.let { return it }
         when (kind) {
             VideoContainer.Kind.MP4 -> return MimeTypes.VIDEO_MP4
             VideoContainer.Kind.WEBM -> return MimeTypes.VIDEO_WEBM

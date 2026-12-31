@@ -35,6 +35,7 @@ import eu.kanade.tachiyomi.ui.player.cast.dlna.DlnaSession
 import eu.kanade.tachiyomi.ui.player.cast.dlna.DlnaTransport
 import eu.kanade.tachiyomi.ui.player.cast.dlna.DlnaVolumeSupport
 import eu.kanade.tachiyomi.ui.player.cast.dlna.lanAddressOf
+import eu.kanade.tachiyomi.ui.player.declaredMimeType
 import eu.kanade.tachiyomi.ui.player.controls.CastStatus
 import eu.kanade.tachiyomi.ui.player.controls.CastStatusHolder
 import eu.kanade.tachiyomi.ui.player.loader.EpisodeLoader
@@ -734,7 +735,11 @@ object CastController : SessionManagerListener<CastSession> {
         // names the one it cannot is more use than the same message for every cause.
         val kind = VideoContainer.of(context, newItem.video.videoUrl)
         googleCastRefusalFor(newItem.video.videoUrl, kind)?.let { return refuse(it) }
-        val contentType = CastSender.contentTypeOf(newItem.video.videoUrl, kind) ?: return false
+        val contentType = CastSender.contentTypeOf(
+            newItem.video.videoUrl,
+            kind,
+            newItem.video.declaredMimeType(),
+        ) ?: return false
         // A downloaded episode plays from the download on the TV too: the file is served to the
         // receiver from the phone instead of being fetched from the source again. A link this phone
         // serves to itself - an episode being watched as it downloads - is served the same way: the
