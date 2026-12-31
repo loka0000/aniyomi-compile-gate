@@ -1,11 +1,14 @@
 package eu.kanade.presentation.library.components
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.PreviewLightDark
+import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.theme.InstinctAccents
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import tachiyomi.presentation.core.components.Badge
@@ -60,6 +63,9 @@ internal fun SourceNameBadge(name: String) {
             text = name,
             color = MaterialTheme.colorScheme.secondaryContainer,
             textColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            // A long source name grew past the cover it is pinned to; it is cut with an ellipsis
+            // inside this width instead.
+            modifier = Modifier.widthIn(max = SOURCE_BADGE_MAX_WIDTH),
         )
     }
 }
@@ -76,3 +82,6 @@ private fun BadgePreview() {
         }
     }
 }
+
+/** How wide the source name badge may get before it is cut. */
+private val SOURCE_BADGE_MAX_WIDTH = 120.dp
