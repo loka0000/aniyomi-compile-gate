@@ -4122,10 +4122,9 @@ class PlayerViewModel @JvmOverloads constructor(
     private fun afterTheSecond(seconds: Long, totalSeconds: Long, completed: Boolean) {
         val currentEp = currentEpisode.value ?: return
         // Once per episode: the TV reports its end on every status until something else is sent.
-        if (completed && completedEpisodeId.get() != currentEp.id) {
+        if (completed && completedEpisodeId.getAndSet(currentEp.id) != currentEp.id) {
             val shouldTrack = !incognitoMode || hasTrackers
             if (shouldTrack) {
-                completedEpisodeId.set(currentEp.id)
                 leavingScope.launch {
                     updateEpisodeProgressOnComplete(currentEp)
                 }
