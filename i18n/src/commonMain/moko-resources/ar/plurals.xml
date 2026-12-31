@@ -18,7 +18,10 @@
     </plurals>
     <plurals name="notification_episodes_generic">
         <item quantity="zero">لا توجد حلقات جديدة</item>
-        <item quantity="one">حلقة جديدة</item>
+        <!-- The digit stays in every form that can be spoken: the badge is read out by TalkBack,
+             and a form without one announced «حلقة جديدة» with no number. Arabic wants the
+             singular after 11 and above, which is why `other` and `many` read the same. -->
+        <item quantity="one">%1$d حلقة جديدة</item>
         <item quantity="two">حلقتان جديدتان</item>
         <item quantity="few">%1$d حلقات جديدة</item>
         <item quantity="many">%1$d حلقة جديدة</item>
@@ -26,11 +29,12 @@
     </plurals>
     <plurals name="notification_chapters_generic">
         <item quantity="zero">لا توجد فصول جديدة</item>
-        <item quantity="one">فصل جديد</item>
+        <item quantity="one">%1$d فصل جديد</item>
         <item quantity="two">فصلان جديدان</item>
         <item quantity="few">%1$d فصول جديدة</item>
         <item quantity="many">%1$d فصلًا جديدًا</item>
-        <item quantity="other">%1$d فصول جديدة</item>
+        <!-- Arabic takes the singular after 11 and above: «فصول» after a hundred is the wrong form. -->
+        <item quantity="other">%1$d فصل جديد</item>
     </plurals>
     <plurals name="notification_new_chapters_summary">
         <item quantity="zero">لا شيء</item>
