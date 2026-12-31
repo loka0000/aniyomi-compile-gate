@@ -71,6 +71,7 @@ import eu.kanade.tachiyomi.ui.category.CategoriesTab
 import eu.kanade.tachiyomi.ui.entries.anime.track.AnimeTrackInfoDialogHomeScreen
 import eu.kanade.tachiyomi.ui.entries.anime.track.trackerSearchTitle
 import eu.kanade.tachiyomi.ui.home.HomeScreen
+import eu.kanade.tachiyomi.ui.latest.LatestItemScreen
 import eu.kanade.tachiyomi.ui.library.anime.AnimeLibraryTab
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.player.cast.CastController
@@ -130,6 +131,31 @@ class AnimeScreen(
         }
 
         val successState = state as AnimeScreenModel.State.Success
+
+        // An entry stored against the catalogue source cannot be played: that source has no servers of
+        // its own, so every episode press ends in «مفيش سيرفرات» or a black player. This page is
+        // reached from his library, which is where he goes to watch, so it hands him over to the page
+        // that can find the episode - the item page, or the extension search when the row carries no
+        // id to look it up by.
+        if (CatalogSource.isCatalog(successState.anime.source)) {
+            val anime = successState.anime
+            LaunchedEffect(anime.id) {
+                val item = CatalogSource.storedItem(
+                    url = anime.url,
+                    title = anime.title,
+                    posterUrl = anime.thumbnailUrl,
+                    description = anime.description,
+                )
+                if (item != null) {
+                    navigator.replace(LatestItemScreen(item))
+                } else {
+                    navigator.replace(GlobalAnimeSearchScreen(searchQuery = anime.title))
+                }
+            }
+            LoadingScreen()
+            return
+        }
+
         val isAnimeHttpSource = remember { successState.source is AnimeHttpSource }
         var serversEpisode by remember { mutableStateOf<Episode?>(null) }
         var castPickerOpen by remember { mutableStateOf(false) }

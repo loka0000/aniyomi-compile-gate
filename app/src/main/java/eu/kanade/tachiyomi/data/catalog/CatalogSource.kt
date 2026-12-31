@@ -237,5 +237,33 @@ class CatalogSource : AnimeCatalogueSource {
 
         /** Whether an entry belongs to this source: the one thing every screen asks before hiding it. */
         fun isCatalog(sourceId: Long): Boolean = sourceId == ID
+
+        /**
+         * The catalogue entry a stored anime row stands for, or null when it cannot be named.
+         *
+         * A series he saved from «آخر التحديثات» before the cards opened the item page is stored
+         * against this source, which has no servers of its own: its page can never play it. This is
+         * how that page finds the item page it should have opened, when the row carries an id.
+         */
+        fun storedItem(
+            url: String,
+            title: String,
+            posterUrl: String?,
+            description: String?,
+        ): CatalogItem? {
+            val ref = Ref.parse(url) ?: return null
+            val id = ref.tmdbId ?: return null
+            return CatalogItem(
+                sourceId = "tmdb",
+                remoteId = id,
+                kind = if (ref.kind == KIND_MOVIE) CatalogKind.FILM else CatalogKind.SERIES,
+                title = title,
+                posterUrl = posterUrl,
+                year = null,
+                description = description,
+                airDate = null,
+                score = null,
+            )
+        }
     }
 }
