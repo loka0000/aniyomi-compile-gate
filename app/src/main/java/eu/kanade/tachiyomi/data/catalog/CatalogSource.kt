@@ -203,7 +203,10 @@ class CatalogSource : AnimeCatalogueSource {
                 val parts = url.removePrefix(PREFIX).split('/')
                 if (parts.size < 2) return null
                 val kind = parts[0].takeIf { it == KIND_TV || it == KIND_MOVIE } ?: return null
-                return Ref(kind, parts[1].toLongOrNull())
+                // An entry written without a TMDB id carries 0, and 0 is not an id: it has to read as
+                // "none", or the title search that stands in for it never runs and TMDB is asked for
+                // tv/0. Every AniList and Simkl entry was opened that way, with no episodes at all.
+                return Ref(kind, parts[1].toLongOrNull()?.takeIf { it > 0L })
             }
         }
     }
