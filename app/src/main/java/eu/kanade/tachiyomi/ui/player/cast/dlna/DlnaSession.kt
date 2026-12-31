@@ -208,6 +208,11 @@ class DlnaSession(
         // re-encoded under him. The wait is named while it happens; a burn that fails starts the
         // cast without the subtitle and says so, rather than starting it and switching later.
         val subtitleWanted = castSubtitleFor(video) != null
+        // The episode this cast is for, set before the burn and not after it: the burn keys its cache
+        // on the episode id, so the first cast of a session burned under 0 and every later one under
+        // the previous episode - going back and forth handed the set the other episode's burned copy,
+        // and re-casting the same episode never found its cache.
+        currentEpisodeId = episodeId
         val burned = burnForStart(video)
         val burnedLink = burned?.let { copy ->
             relay?.publishFile(Uri.fromFile(copy), "video/mp4")
@@ -226,7 +231,6 @@ class DlnaSession(
         val playLength = if (burnedLink != null) burned?.length() else file?.sizeBytes
         currentTitle = title
         currentVideo = video
-        currentEpisodeId = episodeId
         // A new episode is a new file: whatever copy the last one was playing is not this one.
         servedCopy = null
         pendingSeekMs = null
