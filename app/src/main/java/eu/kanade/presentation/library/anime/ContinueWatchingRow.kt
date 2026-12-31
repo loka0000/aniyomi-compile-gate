@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -385,10 +386,13 @@ private fun ContinueWatchingCard(
                         LanguageBadge(isLocal = item.isLocal, sourceLanguage = item.sourceLanguage)
                     }
                     Icon(
-                        imageVector = if (selecting && picked) {
-                            Icons.Default.CheckCircle
-                        } else {
-                            Icons.Default.PlayArrow
+                        imageVector = when {
+                            selecting && picked -> Icons.Default.CheckCircle
+                            // Choosing, and not chosen: an empty circle says the card can be picked.
+                            // A play triangle on every unpicked card read as "press to play" in a
+                            // mode where a press only picks.
+                            selecting -> Icons.Outlined.RadioButtonUnchecked
+                            else -> Icons.Default.PlayArrow
                         },
                         contentDescription = null,
                         tint = if (selecting && picked) {

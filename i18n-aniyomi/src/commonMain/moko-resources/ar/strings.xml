@@ -931,7 +931,7 @@
     <string name="player_engine_switch">تبديل المشغل</string>
     <string name="parts_partial">بعض الأجزاء ماقدرتش تتقرأ — اللي رجع معروض</string>
     <string name="parts_approximate">~ تقريبي</string>
-    <string name="continue_watching_remove">امسح الحلقة دي من الصف</string>
+    <string name="continue_watching_remove">خبّي المسلسل ده من الصف</string>
     <string name="parts_aired">نزل %1$d من %2$d</string>
     <string name="parts_expand">إظهار المواسم</string>
     <string name="parts_pinned">مثبّت</string>
