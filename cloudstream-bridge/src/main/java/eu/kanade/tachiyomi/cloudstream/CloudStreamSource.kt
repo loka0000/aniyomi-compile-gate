@@ -86,8 +86,15 @@ class CloudStreamSource(
     override suspend fun getLatestUpdates(page: Int): AnimesPage = homePage(page)
 
     override suspend fun getSearchAnime(page: Int, query: String, filters: AnimeFilterList): AnimesPage {
-        val result = runCatching { provider.search(query, page) }.getOrNull()
-            ?: return AnimesPage(emptyList(), false)
+        // A provider that throws is said out loud. Swallowed into an empty page it looked exactly
+        // like a provider with nothing to show - the same silence the play path was fixed for - and
+        // the screen has a way to say why when it is told.
+        val result = try {
+            provider.search(query, page)
+        } catch (e: Throwable) {
+            logcat(LogPriority.ERROR, e) { "${provider.name}: search failed" }
+            throw e
+        }
         return AnimesPage(result.items.map { it.toSAnime() }, result.hasNext)
     }
 
@@ -265,16 +272,26 @@ class CloudStreamSource(
     private suspend fun homePage(page: Int): AnimesPage {
         if (!provider.hasMainPage) return AnimesPage(emptyList(), false)
         val data = provider.mainPage.firstOrNull() ?: return AnimesPage(emptyList(), false)
-        val response = runCatching {
+        val response = try {
             provider.getMainPage(page, MainPageRequest(data.name, data.data, data.horizontalImages))
-        }.getOrNull() ?: return AnimesPage(emptyList(), false)
+        } catch (e: Throwable) {
+            logcat(LogPriority.ERROR, e) { "${provider.name}: main page failed" }
+            throw e
+        } ?: return AnimesPage(emptyList(), false)
         val rows = response.items.flatMap { it.list }.distinctBy { it.url }
         return AnimesPage(rows.map { it.toSAnime() }, response.hasNext)
     }
 
     private suspend fun load(url: String): LoadResponse? {
         loaded[url]?.let { return it }
-        val response = runCatching { provider.load(url) }.getOrNull() ?: return null
+        // The same rule as the search: a provider that throws is not a provider with no episodes,
+        // and an empty page said the wrong one of the two.
+        val response = try {
+            provider.load(url)
+        } catch (e: Throwable) {
+            logcat(LogPriority.ERROR, e) { "${provider.name}: load failed" }
+            throw e
+        } ?: return null
         if (loaded.size > MAX_LOADED) loaded.clear()
         loaded[url] = response
         return response
