@@ -133,6 +133,21 @@ class RestoreBackupScreen(
                                         prefix = "- ",
                                     )
                                 }
+                                // Signed out is not missing: the tracker is here, and signing in
+                                // before restoring is what carries its progress across.
+                                if (error.signedOutTrackers.isNotEmpty()) {
+                                    appendLine()
+                                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                                        appendLine(stringResource(MR.strings.backup_restore_signed_out_trackers))
+                                    }
+                                    error.signedOutTrackers.joinTo(
+                                        this,
+                                        separator = "\n- ",
+                                        prefix = "- ",
+                                    )
+                                    appendLine()
+                                    append(stringResource(MR.strings.backup_restore_signed_out_trackers_what))
+                                }
                             }
 
                             is InvalidRestore -> {
@@ -200,9 +215,18 @@ private class RestoreBackupScreenModel(
             return
         }
 
-        if (results.missingSources.isNotEmpty() || results.missingTrackers.isNotEmpty()) {
+        if (
+            results.missingSources.isNotEmpty() ||
+            results.missingTrackers.isNotEmpty() ||
+            results.signedOutTrackers.isNotEmpty()
+        ) {
             setError(
-                error = MissingRestoreComponents(uri, results.missingSources, results.missingTrackers),
+                error = MissingRestoreComponents(
+                    uri = uri,
+                    sources = results.missingSources,
+                    trackers = results.missingTrackers,
+                    signedOutTrackers = results.signedOutTrackers,
+                ),
                 canRestore = true,
             )
             return
@@ -232,6 +256,7 @@ private data class MissingRestoreComponents(
     val uri: Uri,
     val sources: List<String>,
     val trackers: List<String>,
+    val signedOutTrackers: List<String>,
 )
 
 private data class InvalidRestore(

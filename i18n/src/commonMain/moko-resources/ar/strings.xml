@@ -394,7 +394,9 @@
     <string name="whats_new">ما الجديد</string>
     <string name="requires_app_restart">يتطلب إعادة تشغيل التطبيق ليتم تفعيله</string>
     <string name="label_network">التشبيك</string>
-    <string name="backup_restore_missing_trackers">أجهزة التتبع التي لم يتم تسجيل الدخول إليها:</string>
+    <string name="backup_restore_missing_trackers">متابعين التطبيق مش عنده:</string>
+    <string name="backup_restore_signed_out_trackers">متابعين مش مسجّل دخول فيهم:</string>
+    <string name="backup_restore_signed_out_trackers_what">سجّل الدخول فيهم قبل الاستعادة، عشان التقدّم اللي في النسخة يتكتب عليهم. لو كملت من غيرهم باقي الحاجات بتترجع عادي.</string>
     <string name="pref_remove_bookmarked_chapters">حذف الفصول ذات العلامة المرجعية</string>
     <string name="pref_category_delete_chapters">حذف الفصول</string>
     <string name="pref_category_reading_mode">وضع القراءة</string>

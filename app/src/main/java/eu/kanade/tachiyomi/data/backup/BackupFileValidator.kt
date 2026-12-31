@@ -61,17 +61,32 @@ class BackupFileValidator(
             .flatMap { it.tracking }
             .map { it.syncId }
         val trackers = (animeTrackers + mangaTrackers).distinct()
-        val missingTrackers = trackers
-            .mapNotNull { trackerManager.get(it.toLong()) }
-            .filter { !it.isLoggedIn }
-            .map { it.name }
-            .sorted()
+        // Two different things were one list: a tracker this app does not have at all, and one it has
+        // that he has not signed into. The second is not missing, and it has an answer - sign in
+        // before restoring - so it is said separately.
+        val missingTrackers = mutableListOf<String>()
+        val signedOutTrackers = mutableListOf<String>()
+        trackers.forEach { id ->
+            val tracker = trackerManager.get(id.toLong())
+            when {
+                // The id is all a tracker this app does not have can be named by.
+                tracker == null -> missingTrackers += id.toString()
+                !tracker.isLoggedIn -> signedOutTrackers += tracker.name
+            }
+        }
 
-        return Results(missingSources, missingTrackers)
+        return Results(
+            missingSources = missingSources,
+            missingTrackers = missingTrackers.sorted(),
+            signedOutTrackers = signedOutTrackers.sorted(),
+        )
     }
 
     data class Results(
         val missingSources: List<String>,
+        /** Trackers the backup carries that this app has no tracker for at all. */
         val missingTrackers: List<String>,
+        /** Trackers this app has, that he has not signed into: their progress is skipped. */
+        val signedOutTrackers: List<String>,
     )
 }
