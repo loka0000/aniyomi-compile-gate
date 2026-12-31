@@ -162,7 +162,9 @@ object CloudStreamBridge {
                 when (val text = fetch(listUrl)) {
                     is Fetch.Ok -> {
                         val plugins = CloudStreamPluginInfo.parseList(repo.url, text.text)
-                        if (plugins.isEmpty() && listUrl == repo.pluginLists.last()) {
+                        // An answer that is not a JSON array is not a plugin list. An empty array is
+                        // a repository with nothing in it, which is not a failure.
+                        if (plugins.isEmpty() && !text.text.trimStart().startsWith("[")) {
                             failures[repo.url] = PluginProblem(PluginProblem.NOT_A_LIST)
                         }
                         plugins

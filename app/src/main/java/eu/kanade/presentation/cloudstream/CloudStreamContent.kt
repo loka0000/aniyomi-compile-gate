@@ -63,7 +63,7 @@ fun CloudStreamContent(
 ) {
     // What he asked to take away, held until he confirms it: an uninstall is not a press he can take
     // back, and the row's own button was one press away from it.
-    var removingPlugin by remember { mutableStateOf<CloudStreamPluginInfo?>(null) }
+    var removingPlugin by remember { mutableStateOf<Pair<String, String>?>(null) }
     var removingRepository by remember { mutableStateOf<CloudStreamRepo?>(null) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
     var seenRepositories by remember { mutableStateOf(state.repositories.map { it.url }.toSet()) }
@@ -213,7 +213,7 @@ fun CloudStreamContent(
                             hiddenLanguage = plugin.language
                                 .takeIf { it.isNotBlank() && it !in state.enabledLanguages },
                             onInstall = { onInstall(plugin) },
-                            onRemove = { removingPlugin = plugin },
+                            onRemove = { removingPlugin = plugin.internalName to plugin.name },
                             modifier = Modifier.padding(start = 16.dp),
                         )
                     }
@@ -237,21 +237,7 @@ fun CloudStreamContent(
         orphaned.forEach { installed ->
             InstalledPluginRow(
                 installed = installed,
-                onRemove = {
-                    removingPlugin = state.plugins.firstOrNull {
-                        it.internalName == installed.internalName
-                    } ?: CloudStreamPluginInfo(
-                        repoUrl = installed.repoUrl,
-                        internalName = installed.internalName,
-                        name = installed.name,
-                        url = "",
-                        version = installed.version,
-                        apiVersion = 1,
-                        language = installed.language,
-                        status = 1,
-                        iconUrl = installed.iconUrl,
-                    )
-                },
+                onRemove = { removingPlugin = installed.internalName to installed.name },
             )
         }
     }
@@ -291,15 +277,15 @@ fun CloudStreamContent(
         )
     }
 
-    removingPlugin?.let { plugin ->
+    removingPlugin?.let { (internalName, name) ->
         AlertDialog(
             onDismissRequest = { removingPlugin = null },
-            title = { Text(stringResource(AYMR.strings.cloudstream_remove_confirm_title, plugin.name)) },
+            title = { Text(stringResource(AYMR.strings.cloudstream_remove_confirm_title, name)) },
             text = { Text(stringResource(AYMR.strings.cloudstream_remove_confirm_body)) },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        onRemovePlugin(plugin.internalName)
+                        onRemovePlugin(internalName)
                         removingPlugin = null
                     },
                 ) {
