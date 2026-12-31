@@ -175,14 +175,7 @@ fun PlayerControls(
     // What every option does, in one place: the strip and the list both come here, so a press means
     // the same thing wherever it is made. An option that opens something leaves the list to it; the
     // rest close it.
-    val opensSomething = setOf(
-        PlayerAction.Quality,
-        PlayerAction.Subtitles,
-        PlayerAction.Audio,
-        PlayerAction.SubtitleDelay,
-        PlayerAction.Screenshot,
-        PlayerAction.More,
-    )
+    val opensSomething = PlayerAction.OPEN_SOMETHING
     val runPlayerAction: (PlayerAction) -> Unit = { action ->
         when (action) {
             PlayerAction.Lock -> viewModel.lockControls()

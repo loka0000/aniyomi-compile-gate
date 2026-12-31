@@ -128,7 +128,10 @@ fun PlayerActionsSheet(
                         ),
                         onClick = {
                             onRunAction(action)
-                            onDismissRequest()
+                            // The list closes for an option that does something here. One that
+                            // opens its own sheet leaves the list to it - closing as well overwrote
+                            // the sheet that had just been opened, so the list simply shut.
+                            if (action !in PlayerAction.OPEN_SOMETHING) onDismissRequest()
                         },
                         onLongClick = { onTogglePin(action) },
                     )

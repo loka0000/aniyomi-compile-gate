@@ -276,5 +276,14 @@ enum class PlayerAction {
 
         /** The actions he keeps on the screen, in this enum's order, from the names he stored. */
         fun pinned(names: Set<String>): List<PlayerAction> = entries.filter { it.name in names }
+
+        /**
+         * The actions that open a sheet or a panel of their own.
+         *
+         * A row in the ⋮ list that opens something must not also close the list: the sheet it just
+         * opened was written and then overwritten by the close, so quality, subtitles, audio,
+         * screenshot and More all closed the list and showed nothing.
+         */
+        val OPEN_SOMETHING = setOf(Quality, Subtitles, Audio, SubtitleDelay, Screenshot, More)
     }
 }
