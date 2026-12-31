@@ -68,6 +68,9 @@ object CatalogPlayback {
         val anime: SAnime,
         val episodes: List<SEpisode>,
         val number: Int,
+        /** The row the season picked, by its own address: the local row is matched on it, not the
+         *  number alone, which is the same in every season. */
+        val episodeUrl: String,
         val hosters: List<Hoster>,
         val video: Video,
         val hosterIndex: Int,
@@ -286,6 +289,7 @@ object CatalogPlayback {
                     anime = detailed,
                     episodes = episodes,
                     number = target.episode_number.toInt().takeIf { it > 0 } ?: number,
+                    episodeUrl = target.url,
                     hosters = hosters,
                     video = playable.value,
                     hosterIndex = hosterIndex,
@@ -320,18 +324,16 @@ object CatalogPlayback {
 
         val existing = episodeRepository.getEpisodeByAnimeId(anime.id)
         val target = if (existing.isEmpty()) {
-            insertEpisodes(episodeRepository, anime.id, resolved.episodes)
-                .firstOrNull { matches(it.episodeNumber, resolved.number) }
+            insertEpisodes(episodeRepository, anime.id, resolved.episodes).rowFor(resolved)
         } else {
-            existing.firstOrNull { matches(it.episodeNumber, resolved.number) }
+            existing.rowFor(resolved)
                 ?: run {
                     val knownUrls = existing.map { it.url }.toSet()
                     val missing = resolved.episodes.filterNot { it.url in knownUrls }
                     if (missing.isEmpty()) {
                         null
                     } else {
-                        (existing + insertEpisodes(episodeRepository, anime.id, missing))
-                            .firstOrNull { matches(it.episodeNumber, resolved.number) }
+                        (existing + insertEpisodes(episodeRepository, anime.id, missing)).rowFor(resolved)
                     }
                 }
         } ?: return false
@@ -374,6 +376,18 @@ object CatalogPlayback {
 
     private fun matches(episodeNumber: Double, wanted: Int): Boolean =
         abs(episodeNumber - wanted) < 0.01
+
+    /**
+     * The local row for the episode this cast resolved.
+     *
+     * Its own address first: the season picked the stream, and matching the row on the number alone
+     * put a two-season series' stream under season one's row - the progress was saved on S1E5, «next»
+     * went to S1E6, and S1E5 could be marked watched. The number is the fallback for an extension
+     * whose episode addresses change between calls.
+     */
+    private fun List<Episode>.rowFor(resolved: Resolved): Episode? =
+        firstOrNull { resolved.episodeUrl.isNotBlank() && it.url == resolved.episodeUrl }
+            ?: firstOrNull { matches(it.episodeNumber, resolved.number) }
 
     /** Names are compared without case, punctuation or spacing, so a title matches itself. */
     private fun normalize(value: String): String = value
