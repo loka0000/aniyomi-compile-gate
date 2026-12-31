@@ -1672,9 +1672,10 @@ object AnimeParts {
                 .mapNotNull { box.optJSONObject(it) }
                 .firstOrNull { it.optString("key") == "播放结束" }
                 ?.optString("value")
-                ?.filter { it.isDigit() || it == '-' }
-                ?.takeIf { it.length >= 10 }
-                ?.take(10)
+                // Bangumi writes that day as 2022年9月28日. Keeping only the digits and the dashes
+                // left «2022928», which is not ten characters long, so the end was always null and
+                // a season that was over was never struck through.
+                ?.let { dayOf(it) }
         }
         val today = java.time.LocalDate.now().toString()
         val state = when {
