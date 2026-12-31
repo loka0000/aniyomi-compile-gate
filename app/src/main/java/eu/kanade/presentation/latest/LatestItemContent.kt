@@ -190,6 +190,10 @@ fun LatestItemContent(
                                 sourceLabel(failure.source),
                                 failure.code.toString(),
                             )
+                            is CatalogFailure.RejectedKey -> stringResource(
+                                AYMR.strings.latest_section_key_rejected,
+                                sourceLabel(failure.source),
+                            )
                             null -> stringResource(AYMR.strings.latest_item_no_episodes)
                         }
                         Text(

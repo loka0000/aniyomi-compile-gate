@@ -192,6 +192,9 @@ private fun reasonText(failure: CatalogFailure): String = when (failure) {
     CatalogFailure.MissingTmdbKey -> stringResource(AYMR.strings.latest_section_no_tmdb_key)
     is CatalogFailure.Http ->
         stringResource(AYMR.strings.latest_section_http, sourceLabel(failure.source), failure.code.toString())
+    // A key the source refused is not a network problem: the sentence says which it is.
+    is CatalogFailure.RejectedKey ->
+        stringResource(AYMR.strings.latest_section_key_rejected, sourceLabel(failure.source))
     // The exception's own class name is not a sentence for him: the source is named, and that is
     // what he can act on.
     is CatalogFailure.Unreachable ->

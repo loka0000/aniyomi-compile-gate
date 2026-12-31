@@ -1168,6 +1168,7 @@
     <string name="latest_section_soon_anime">Coming soon: anime</string>
     <string name="latest_section_failed">Could not read this section right now</string>
     <string name="latest_section_no_tmdb_key">This section needs your TMDB key, from Settings</string>
+    <string name="latest_section_key_rejected">%1$s refused the key in the settings: it is wrong, expired, or was revoked</string>
     <string name="latest_section_http">%1$s answered %2$s</string>
     <string name="latest_section_unreachable">%1$s could not be reached</string>
     <string name="latest_section_empty">Nothing here yet</string>

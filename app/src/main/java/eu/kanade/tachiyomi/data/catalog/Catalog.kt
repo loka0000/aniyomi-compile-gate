@@ -100,6 +100,9 @@ sealed interface CatalogFailure {
     /** A source answered with an error instead of a list. */
     data class Http(val source: String, val code: Int) : CatalogFailure
 
+    /** A key was sent and the source refused it: wrong, expired or revoked. Not a network problem. */
+    data class RejectedKey(val source: String) : CatalogFailure
+
     /** A source could not be reached at all: the exception class is the reason. */
     data class Unreachable(val source: String, val exception: String) : CatalogFailure
 }

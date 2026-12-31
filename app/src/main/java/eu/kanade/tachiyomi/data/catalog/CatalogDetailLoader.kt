@@ -54,6 +54,9 @@ object CatalogDetailLoader {
         fallback(item).copy(
             failure = when {
                 throwable is MissingTmdbKey -> CatalogFailure.MissingTmdbKey
+                // A key the source refused is not the source being out of reach: saying so sent him
+                // to check his network for a key that was wrong or revoked.
+                throwable is RejectedKey -> CatalogFailure.RejectedKey(throwable.source)
                 // A 500 or a 429 is the tracker answering, not the tracker being out of reach: it
                 // used to become a plain IOException, so the page said «مش قادر أوصل» for both.
                 throwable is HttpStatus -> CatalogFailure.Http(throwable.source, throwable.code)
@@ -64,6 +67,9 @@ object CatalogDetailLoader {
 
     /** The TMDB key is not set, which is a different thing from TMDB being unreachable. */
     private class MissingTmdbKey : IOException("no TMDB key")
+
+    /** A key was sent and the source refused it, which is not the same as being out of reach. */
+    private class RejectedKey(val source: String) : IOException("$source refused the key")
 
     /** A source answered with an error status, which is not the same as being out of reach. */
     private class HttpStatus(val source: String, val code: Int) : IOException("$source answered $code")
@@ -339,7 +345,7 @@ object CatalogDetailLoader {
         // A token the server no longer accepts must not empty the page: the catalogue answers
         // without one, so the call is made again anonymously, the same way the rows do it.
         if (body == null && withSimklToken) fetch(url, withToken = false, bearer = bearer) else body
-    } ?: throw IOException("the request was refused")
+    } ?: throw RejectedKey(item.sourceId)
 
     private fun fetch(url: String, withToken: Boolean, bearer: String? = null): String? {
         val builder = Request.Builder()
