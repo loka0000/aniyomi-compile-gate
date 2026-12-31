@@ -30,7 +30,16 @@ object DlnaDiscovery {
     private const val SSDP_PORT = 1900
     private const val MX_SECONDS = 2
     private const val SOCKET_TIMEOUT_MS = 400
-    private const val MAX_RECEIVE_FAILURES = 8
+    /**
+     * How many receives may fail before the window is given up.
+     *
+     * Each failure is one socket timeout, so eight of them ended the listen after about 3.2s of a
+     * 3.5s window - a set that answered late was never heard. The window is the bound that matters.
+     */
+    private const val MAX_RECEIVE_FAILURES = 16
+
+    /** When the search is sent a second time: a lost packet must not cost the whole picker. */
+    private const val RESEND_AFTER_MS = 700L
 
     /** What a device is called when its description names neither a name nor a model. */
     private const val UNNAMED_DEVICE = "TV"
@@ -88,21 +97,31 @@ object DlnaDiscovery {
         DatagramSocket().use { socket ->
             socket.soTimeout = SOCKET_TIMEOUT_MS
             val address = InetAddress.getByName(SSDP_HOST)
-            targets.forEach { target ->
-                val message = buildString {
-                    append("M-SEARCH * HTTP/1.1\r\n")
-                    append("HOST: ").append(SSDP_HOST).append(':').append(SSDP_PORT).append("\r\n")
-                    append("MAN: \"ssdp:discover\"\r\n")
-                    append("MX: ").append(MX_SECONDS).append("\r\n")
-                    append("ST: ").append(target).append("\r\n")
-                    append("\r\n")
-                }.toByteArray()
-                runCatching { socket.send(DatagramPacket(message, message.size, address, SSDP_PORT)) }
+            fun sendAll() {
+                targets.forEach { target ->
+                    val message = buildString {
+                        append("M-SEARCH * HTTP/1.1\r\n")
+                        append("HOST: ").append(SSDP_HOST).append(':').append(SSDP_PORT).append("\r\n")
+                        append("MAN: \"ssdp:discover\"\r\n")
+                        append("MX: ").append(MX_SECONDS).append("\r\n")
+                        append("ST: ").append(target).append("\r\n")
+                        append("\r\n")
+                    }.toByteArray()
+                    runCatching { socket.send(DatagramPacket(message, message.size, address, SSDP_PORT)) }
+                }
             }
+            sendAll()
+            var resendAt = System.currentTimeMillis() + RESEND_AFTER_MS
             val deadline = System.currentTimeMillis() + timeoutMs
             val buffer = ByteArray(4_096)
             var failures = 0
             while (System.currentTimeMillis() < deadline) {
+                // Sent once more inside the same window: one lost packet, or a set that was busy when
+                // the first search went out, used to mean an empty picker and a rescan.
+                if (System.currentTimeMillis() >= resendAt) {
+                    resendAt = Long.MAX_VALUE
+                    sendAll()
+                }
                 val packet = DatagramPacket(buffer, buffer.size)
                 val received = runCatching {
                     socket.receive(packet)
