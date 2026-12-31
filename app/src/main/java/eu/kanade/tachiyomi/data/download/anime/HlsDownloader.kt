@@ -12,10 +12,12 @@ import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import logcat.LogPriority
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import tachiyomi.core.common.util.system.logcat
 
 /**
  * One media playlist, split into the pieces that have to be fetched.
@@ -49,10 +51,17 @@ class HlsDownloader(client: OkHttpClient) {
         .retryOnConnectionFailure(true)
         .build()
 
-    /** Reads the playlist and works out the segments, or returns null when ffmpeg should do it. */
-    suspend fun plan(url: String, headers: Headers): HlsPlan? = withContext(Dispatchers.IO) {
+    /**
+     * Reads the playlist and works out the segments, or returns null when ffmpeg should do it.
+     *
+     * [wantedHeight] is the quality he picked. A master playlist offers several renditions, and the
+     * tallest was always the one taken whatever the row said: the biggest file, and the one most
+     * likely to be too much for the phone.
+     */
+    suspend fun plan(url: String, headers: Headers, wantedHeight: Int? = null): HlsPlan? =
+        withContext(Dispatchers.IO) {
         try {
-            val (mediaUrl, text) = fetchPlaylist(url, headers) ?: return@withContext null
+            val (mediaUrl, text) = fetchPlaylist(url, headers, wantedHeight) ?: return@withContext null
             parseMedia(text, mediaUrl)
         } catch (e: LinkExpiredException) {
             throw e
@@ -206,35 +215,62 @@ class HlsDownloader(client: OkHttpClient) {
     /** The size of one segment as measured from the first one that finished, or 0 before that. */
     @Volatile private var segmentEstimate = 0L
 
+
+    /** One rendition a master playlist offers. */
+    private data class Variant(val bandwidth: Int, val height: Int?, val url: String)
+
     /**
-     * Returns the media playlist and its URL, following a master playlist to its best variant when
-     * that is what the link points at.
+     * Returns the media playlist and its URL, following a master playlist to the variant he picked
+     * when that is what the link points at, and to the tallest one otherwise.
      */
-    private suspend fun fetchPlaylist(url: String, headers: Headers): Pair<String, String>? {
+    private suspend fun fetchPlaylist(
+        url: String,
+        headers: Headers,
+        wantedHeight: Int?,
+    ): Pair<String, String>? {
         val text = fetchText(url, headers)
         if (!text.contains("#EXT-X-STREAM-INF")) return url to text
 
         // A separate audio rendition would be lost by joining the video segments alone.
         if (text.lineSequence().any { it.startsWith("#EXT-X-MEDIA:") && it.contains("URI=") }) return null
 
-        val variants = mutableListOf<Pair<Int, String>>()
-        var pendingBandwidth: Int? = null
+        val variants = mutableListOf<Variant>()
+        var pending: Variant? = null
         text.lineSequence().forEach { raw ->
             val line = raw.trim()
             when {
                 line.startsWith("#EXT-X-STREAM-INF:") -> {
-                    pendingBandwidth = BANDWIDTH.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    pending = Variant(
+                        bandwidth = BANDWIDTH.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: 0,
+                        height = HEIGHT.find(line)?.groupValues?.get(1)?.toIntOrNull(),
+                        url = "",
+                    )
                 }
                 line.isEmpty() || line.startsWith("#") -> Unit
-                pendingBandwidth != null -> {
-                    variants += (pendingBandwidth ?: 0) to line
-                    pendingBandwidth = null
+                pending != null -> {
+                    variants += pending!!.copy(url = line)
+                    pending = null
                 }
             }
         }
+        if (variants.isEmpty()) return null
 
-        val best = variants.maxByOrNull { it.first }?.second ?: return null
-        val mediaUrl = resolve(url, best) ?: return null
+        // The quality he picked, honoured: the tallest rendition at or below it, or the smallest one
+        // when every rendition is above it. Without a pick, the tallest, as before.
+        val chosen = if (wantedHeight != null) {
+            variants.filter { it.height != null && it.height <= wantedHeight }.maxByOrNull { it.height!! }
+                ?: variants.minByOrNull { it.height ?: Int.MAX_VALUE }
+                ?: variants.maxByOrNull { it.bandwidth }
+        } else {
+            variants.maxByOrNull { it.bandwidth }
+        } ?: return null
+        // Said plainly which one was taken: the row could only say «غير معروف» for a master link.
+        logcat(LogPriority.INFO) {
+            "master playlist: taking ${chosen.height?.let { "${it}p" } ?: "an unnamed rendition"} " +
+                "(${chosen.bandwidth} bps) of ${variants.size} offered" +
+                if (wantedHeight != null) ", for the ${wantedHeight}p he picked" else ""
+        }
+        val mediaUrl = resolve(url, chosen.url) ?: return null
         return mediaUrl to fetchText(mediaUrl, headers)
     }
 
@@ -397,6 +433,7 @@ class HlsDownloader(client: OkHttpClient) {
         const val READ_TIMEOUT_SECONDS = 60L
         const val INIT_FILE = "init"
         val BANDWIDTH = Regex("BANDWIDTH=(\\d+)")
+        val HEIGHT = Regex("RESOLUTION=\\d+x(\\d+)")
         val MAP_URI = Regex("URI=\"([^\"]+)\"")
 
         fun segmentName(index: Int): String = "seg-$index"

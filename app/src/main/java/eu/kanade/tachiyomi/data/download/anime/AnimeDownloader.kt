@@ -1238,7 +1238,11 @@ class AnimeDownloader(
         val video = download.video!!
         val headers = video.headers ?: headersOf(download.source)
         val engine = HlsDownloader(clientOf(download.source))
-        val plan = engine.plan(video.videoUrl, headers) ?: return null
+        // The height he picked, so a master playlist hands over the rendition he chose instead of the
+        // tallest one on offer: the row said «غير معروف» and the phone downloaded the biggest file.
+        val wantedHeight = video.resolution
+            ?: VideoRowLabel.quality(video)?.removeSuffix("p")?.toIntOrNull()
+        val plan = engine.plan(video.videoUrl, headers, wantedHeight) ?: return null
 
         engine.download(
             plan = plan,
