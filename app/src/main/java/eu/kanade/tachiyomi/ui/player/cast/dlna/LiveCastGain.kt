@@ -864,7 +864,13 @@ object LiveCastGain {
         /** Feeds the decoder from the file and hands its output to the encoder. */
         private fun pumpDecoder(extractor: MediaExtractor) {
             val decode = decoder ?: return
-            val encode = encoder ?: return
+            // Not gated on the encoder: this call is what builds one. The decoder's first answer -
+            // its output format - is what creates the encoder, and it only ever arrives from here, so
+            // waiting for an encoder before pumping waited for ever. That is why the level never
+            // worked on a single file or on a downloaded episode: the bar said PREPARING with a core
+            // spinning for the whole deadline, then «مش قادر أقللها», and the sound never moved.
+            // feed() is quiet while there is no encoder, and no decoded frame arrives before the
+            // format answer that builds it.
             if (!inputDone) {
                 val input = decode.dequeueInputBuffer(CODEC_TIMEOUT_US)
                 if (input >= 0) {
