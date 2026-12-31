@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.extension.anime.installer
 import android.app.Service
 import android.content.pm.PackageManager
 import android.os.Process
+import eu.kanade.tachiyomi.extension.InstallProblem
 import eu.kanade.tachiyomi.extension.InstallStep
 import eu.kanade.tachiyomi.util.system.getUriSize
 import eu.kanade.tachiyomi.util.system.toast
@@ -73,7 +74,7 @@ class ShizukuInstallerAnime(private val service: Service) : InstallerAnime(servi
                 if (sessionId != null) {
                     exec("pm install-abandon $sessionId")
                 }
-                continueQueue(InstallStep.Error)
+                continueQueue(InstallStep.Error(InstallProblem.INSTALL))
             }
         }
     }

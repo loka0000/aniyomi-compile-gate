@@ -45,6 +45,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.browse.BaseBrowseItem
 import eu.kanade.presentation.browse.anime.components.AnimeExtensionIcon
 import eu.kanade.presentation.browse.manga.ExtensionHeader
@@ -55,6 +56,7 @@ import eu.kanade.presentation.more.settings.screen.browse.AnimeExtensionStoresSc
 import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.presentation.util.rememberRequestPackageInstallsPermissionState
 import eu.kanade.tachiyomi.extension.ExtensionLoadError
+import eu.kanade.tachiyomi.extension.InstallProblem
 import eu.kanade.tachiyomi.extension.InstallStep
 import eu.kanade.tachiyomi.extension.anime.model.AnimeExtension
 import eu.kanade.tachiyomi.extension.anime.model.AnimeLoadResult
@@ -315,6 +317,14 @@ private fun AnimeExtensionContent(
     }
 }
 
+/** Why an install did not finish, as the row says it. */
+private fun installProblemRes(problem: InstallProblem): StringResource = when (problem) {
+    InstallProblem.DOWNLOAD -> AYMR.strings.extension_install_failed_download
+    InstallProblem.INSTALL -> AYMR.strings.extension_install_failed_install
+    InstallProblem.STORAGE -> AYMR.strings.extension_install_failed_storage
+    InstallProblem.UNKNOWN -> AYMR.strings.extension_install_failed_unknown
+}
+
 /**
  * An installed extension that could not be loaded: what it is, why, and the way to remove it.
  */
@@ -510,10 +520,10 @@ private fun AnimeExtensionItemContent(
 
                 // A failed install used to be an arrow and nothing else. It says that it failed
                 // here, on the row he pressed, where the warnings are.
-                if (installStep == InstallStep.Error) {
+                if (installStep is InstallStep.Error) {
                     if (warning != null) DotSeparatorNoSpaceText()
                     Text(
-                        text = stringResource(AYMR.strings.extension_install_failed_hint),
+                        text = stringResource(installProblemRes(installStep.problem)),
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
@@ -558,7 +568,7 @@ private fun AnimeExtensionItemActions(
                     )
                 }
             }
-            installStep == InstallStep.Error -> {
+            installStep is InstallStep.Error -> {
                 IconButton(onClick = { onClickItemAction(extension) }) {
                     Icon(
                         imageVector = Icons.Outlined.Refresh,

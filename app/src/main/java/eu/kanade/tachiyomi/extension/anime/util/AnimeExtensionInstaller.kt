@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
 import eu.kanade.domain.base.BasePreferences
+import eu.kanade.tachiyomi.extension.InstallProblem
 import eu.kanade.tachiyomi.extension.InstallStep
 import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
 import eu.kanade.tachiyomi.extension.anime.installer.InstallerAnime
@@ -173,7 +174,10 @@ internal class AnimeExtensionInstaller(private val context: Context) {
 
                 if (tempFile.exists() && !tempFile.delete()) {
                     // Unlikely but just in case
-                    extensionManager.updateInstallStep(downloadId, InstallStep.Error)
+                    extensionManager.updateInstallStep(
+                        downloadId,
+                        InstallStep.Error(InstallProblem.STORAGE),
+                    )
                     return
                 }
 
@@ -187,11 +191,17 @@ internal class AnimeExtensionInstaller(private val context: Context) {
                     if (AnimeExtensionLoader.installPrivateExtensionFile(context, tempFile)) {
                         extensionManager.updateInstallStep(downloadId, InstallStep.Installed)
                     } else {
-                        extensionManager.updateInstallStep(downloadId, InstallStep.Error)
+                        extensionManager.updateInstallStep(
+                            downloadId,
+                            InstallStep.Error(InstallProblem.INSTALL),
+                        )
                     }
                 } catch (e: Exception) {
                     logcat(LogPriority.ERROR, e) { "Failed to read downloaded extension file." }
-                    extensionManager.updateInstallStep(downloadId, InstallStep.Error)
+                    extensionManager.updateInstallStep(
+                        downloadId,
+                        InstallStep.Error(InstallProblem.STORAGE),
+                    )
                 }
 
                 tempFile.delete()
@@ -311,7 +321,7 @@ internal class AnimeExtensionInstaller(private val context: Context) {
             // Set next installation step
             if (uri == null) {
                 logcat(LogPriority.ERROR) { "Couldn't locate downloaded APK" }
-                updateInstallStep(id, InstallStep.Error)
+                updateInstallStep(id, InstallStep.Error(InstallProblem.DOWNLOAD))
                 return
             }
 
