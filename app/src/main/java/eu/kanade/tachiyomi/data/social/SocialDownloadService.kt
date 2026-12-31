@@ -62,6 +62,14 @@ class SocialDownloadService : Service() {
      */
     private val progressByUrl = ConcurrentHashMap<String, Float>()
 
+    /**
+     * What each link is called, so a card always names its own download.
+     *
+     * When one link finished and another was put in front, the promoted card was drawn with the
+     * finishing download's title: it named the wrong video until the next progress tick rewrote it.
+     */
+    private val titlesByUrl = ConcurrentHashMap<String, String>()
+
     /** The card each link is drawn on, and the one the service holds in front. */
     private val cardIds = ConcurrentHashMap<String, Int>()
     private val nextCardId = AtomicInteger(0)
@@ -176,7 +184,8 @@ class SocialDownloadService : Service() {
             // This link's card goes, and a download still running takes the front of the service
             // over from it: one card for all of them meant the one that finished took the other's
             // card, and its Cancel, with it.
-            closeCard(url, title)
+            closeCard(url)
+            titlesByUrl.remove(url)
             // The foreground card goes only when the last download this service carries is done.
             if (running.decrementAndGet() <= 0) {
                 stopForegroundNow()
@@ -198,6 +207,7 @@ class SocialDownloadService : Service() {
      */
     private fun showCard(url: String, title: String?, value: Float) {
         val id = cardIdFor(url)
+        titlesByUrl[url] = title.orEmpty()
         val notification = notifier.progress(title, value, cancelIntent(url))
         if (foregroundCard == null || foregroundCard == id) {
             foregroundCard = id
@@ -208,7 +218,7 @@ class SocialDownloadService : Service() {
     }
 
     /** Takes a finished link's card down, and puts a download that is still running in front. */
-    private fun closeCard(url: String, title: String?) {
+    private fun closeCard(url: String) {
         val id = cardIds.remove(url) ?: return
         if (foregroundCard != id) {
             notifier.dismissProgress(id)
@@ -220,6 +230,8 @@ class SocialDownloadService : Service() {
             stopForegroundNow()
         } else {
             foregroundCard = next.value
+            // The promoted card carries its own name, not the finished download's.
+            val title = titlesByUrl[next.key]?.takeIf { it.isNotEmpty() }
             startForeground(
                 next.value,
                 notifier.progress(title, progressByUrl[next.key] ?: 0f, cancelIntent(next.key)),
