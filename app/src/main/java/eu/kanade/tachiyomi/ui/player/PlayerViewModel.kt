@@ -3041,7 +3041,7 @@ class PlayerViewModel @JvmOverloads constructor(
         val bridge = source as? CloudStreamSource ?: return
         val reason = bridge.lastFailureReason ?: return
         val context = Injekt.get<Application>()
-        withUIContext {
+        activity.runOnUiThread {
             context.toast(context.stringResource(AYMR.strings.cloudstream_no_video_reason, bridge.name, reason))
         }
     }
