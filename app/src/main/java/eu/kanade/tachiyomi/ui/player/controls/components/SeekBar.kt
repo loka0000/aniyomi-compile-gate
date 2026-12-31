@@ -18,15 +18,12 @@
 package eu.kanade.tachiyomi.ui.player.controls.components
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -45,7 +42,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.getDistance
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -55,6 +56,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import dev.vivvvek.seeker.Seeker
 import dev.vivvvek.seeker.SeekerDefaults
@@ -143,7 +147,55 @@ fun SeekbarWithTimers(
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = MaterialTheme.padding.small),
+                .padding(horizontal = MaterialTheme.padding.small)
+                // The mark's gesture is taken here, on the Initial pass, so it can be taken before
+                // the bar's own: a touch near the mark that is held still becomes a drag of the
+                // mark, and anything else is left to the seeker untouched. A target of its own over
+                // the bar swallowed the bar's taps inside its strip, and taking the drag after the
+                // seeker had it scrubbed the video instead.
+                .pointerInput(watchedFraction) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val at = (down.position.x / size.width).coerceIn(0f, 1f)
+                        // Not the mark: this gesture is not ours, and nothing is consumed.
+                        if (abs(at - watchedFraction) > MARK_GRAB) return@awaitEachGesture
+                        val heldStill = try {
+                            withTimeout(viewConfiguration.longPressTimeoutMillis) {
+                                var moved = false
+                                while (!moved) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (event.changes.any { it.changedToUpIgnoreConsumed() }) {
+                                        return@withTimeout false
+                                    }
+                                    moved = event.changes.any {
+                                        it.positionChange().getDistance() > viewConfiguration.touchSlop
+                                    }
+                                }
+                                false
+                            }
+                        } catch (e: TimeoutCancellationException) {
+                            true
+                        }
+                        if (!heldStill) return@awaitEachGesture
+                        // Held still on the mark: from here every move belongs to the mark, and is
+                        // consumed so the bar does not scrub underneath it.
+                        var raw = watchedFraction
+                        draggedMark = snapMark(raw)
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.changedToUpIgnoreConsumed()) {
+                                change.consume()
+                                break
+                            }
+                            raw = (raw + change.positionChange().x / size.width).coerceIn(0f, 1f)
+                            draggedMark = snapMark(raw)
+                            change.consume()
+                        }
+                        draggedMark?.let { onWatchedMarkChange(it) }
+                        draggedMark = null
+                    }
+                },
         ) {
             val barWidth = maxWidth
             Seeker(
@@ -228,31 +280,6 @@ fun SeekbarWithTimers(
                     thumbRadius = 12.dp,
                 ),
             )
-            // The mark has a target of its own, over the bar and beside the seeker's gestures: a
-            // long press that lands on the mark drags the mark, and one that lands anywhere else is
-            // still the bar's. Sharing the bar's own touch handling meant the seeker took the drag
-            // first and scrubbed the video instead.
-            Box(
-                modifier = Modifier
-                    .offset(x = barWidth * (draggedMark ?: watchedFraction) - MARK_HANDLE / 2)
-                    .width(MARK_HANDLE)
-                    .fillMaxHeight()
-                    .pointerInput(watchedFraction, barWidth) {
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = { draggedMark = snapMark(watchedFraction) },
-                            onDrag = { change, amount ->
-                                change.consume()
-                                val current = draggedMark ?: watchedFraction
-                                draggedMark = snapMark(current + amount.x / density / barWidth.value)
-                            },
-                            onDragEnd = {
-                                draggedMark?.let { onWatchedMarkChange(it) }
-                                draggedMark = null
-                            },
-                            onDragCancel = { draggedMark = null },
-                        )
-                    },
-            )
         }
         VideoTimer(
             value = if (timersInverted.second) position - duration else duration,
@@ -319,8 +346,8 @@ private fun PreviewSeekBar() {
     )
 }
 
-/** How wide the target around the watched mark is: wide enough for a thumb, narrow enough to miss. */
-private val MARK_HANDLE = 28.dp
+/** How close to the mark a long press has to land to be taken as grabbing it. */
+private const val MARK_GRAB = 0.04f
 
 /**
  * A fraction as the 5% step it is nearest to: what a drag of the mark moves in.

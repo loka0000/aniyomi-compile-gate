@@ -4062,7 +4062,7 @@ class PlayerViewModel @JvmOverloads constructor(
                 // A choice made for one episode ends with it.
                 clearEpisodeAspect()
                 episodeOrientation = null
-                completedEpisodeId = null
+                completedEpisodeId.set(null)
             } catch (e: Exception) {
                 // A load that was cancelled is not a load that failed: reporting it as one put an
                 // error in the log for every episode the player moved away from.
@@ -4122,10 +4122,10 @@ class PlayerViewModel @JvmOverloads constructor(
     private fun afterTheSecond(seconds: Long, totalSeconds: Long, completed: Boolean) {
         val currentEp = currentEpisode.value ?: return
         // Once per episode: the TV reports its end on every status until something else is sent.
-        if (completed && completedEpisodeId != currentEp.id) {
+        if (completed && completedEpisodeId.get() != currentEp.id) {
             val shouldTrack = !incognitoMode || hasTrackers
             if (shouldTrack) {
-                completedEpisodeId = currentEp.id
+                completedEpisodeId.set(currentEp.id)
                 leavingScope.launch {
                     updateEpisodeProgressOnComplete(currentEp)
                 }
@@ -4171,8 +4171,7 @@ class PlayerViewModel @JvmOverloads constructor(
         val total = episode.total_seconds
         if (total <= 0L) return
         if (episode.last_second_seen < total * watchedFraction()) return
-        if (completedEpisodeId == episode.id) return
-        completedEpisodeId = episode.id
+        if (completedEpisodeId.getAndSet(episode.id) == episode.id) return
         updateEpisodeProgressOnComplete(episode)
         // His rule: the file goes as soon as he leaves the player. The queue is emptied here, after
         // the completion that put it there, not at the next app start.
@@ -4235,7 +4234,14 @@ class PlayerViewModel @JvmOverloads constructor(
     }
 
     /** The episode whose watched mark is already written, so the work is done once. */
-    private var completedEpisodeId: Long? = null
+    /**
+     * The episode whose completion has already run.
+     *
+     * Atomic because the leaving work runs on IO coroutines: two quick presses of next could both
+     * read the old value, both decide nothing had completed, and push the tracker and enqueue the
+     * file twice.
+     */
+    private val completedEpisodeId = java.util.concurrent.atomic.AtomicReference<Long?>(null)
 
     /**
      * Removes what was queued while watching, once the player is gone. The queue lives in the

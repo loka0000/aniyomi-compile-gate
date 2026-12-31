@@ -548,7 +548,10 @@ private suspend fun loadContinueWatching(progressThreshold: Float): List<Continu
                             candidate = episodes
                                 .filter { it.episodeNumber > row.episodeNumber }
                                 .sortedBy { it.episodeNumber }
-                                .firstOrNull { !it.isFinished(progressThreshold) }
+                                // The same mark the finished test above used: with a series set to
+                                // 50%, asking the app-wide one here named an episode he had already
+                                // finished as the next thing to watch.
+                                .firstOrNull { !it.isFinished(threshold) }
                                 ?: return@async null
                             progress = 0f
                         }
