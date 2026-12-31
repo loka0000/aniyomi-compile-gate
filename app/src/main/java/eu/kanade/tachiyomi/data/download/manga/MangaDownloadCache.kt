@@ -425,9 +425,15 @@ class MangaDownloadCache(
         updateDiskCacheJob = scope.launchIO {
             delay(1000)
             ensureActive()
-            val bytes = ProtoBuf.encodeToByteArray(rootDownloadsDir)
-            ensureActive()
             try {
+                // Encoded under the same lock every mutation of it takes, and inside the try: it ran
+                // outside both, so a chapter finishing or a delete during the encode threw
+                // ConcurrentModificationException out of a launchIO with no handler and took the
+                // process down - the same fault the anime cache had.
+                val bytes = rootDownloadsDirMutex.withLock {
+                    ProtoBuf.encodeToByteArray(rootDownloadsDir)
+                }
+                ensureActive()
                 diskCacheFile.writeBytes(bytes)
             } catch (e: Throwable) {
                 logcat(
