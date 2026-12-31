@@ -180,7 +180,10 @@ class PlayerPreferences(
     fun aspectState(landscape: Boolean): VideoAspect {
         migrateAspectToOrientations()
         storedAspect(landscape)?.let { return it }
-        return storedAspect(!landscape) ?: VideoAspect.Fit
+        // Stretching the picture to the screen is the mode he wants without choosing it every time.
+        // A series with a mode of its own never reaches this: the series is read first, so the
+        // automatic mode cannot override a choice he made for one series.
+        return storedAspect(!landscape) ?: VideoAspect.Stretch
     }
 
     fun setAspectState(landscape: Boolean, aspect: VideoAspect) =

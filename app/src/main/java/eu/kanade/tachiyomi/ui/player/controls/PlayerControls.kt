@@ -181,7 +181,13 @@ fun PlayerControls(
             PlayerAction.Lock -> viewModel.lockControls()
             PlayerAction.Rotate -> viewModel.cycleScreenRotations()
             PlayerAction.RotateScope -> rotationScopeDialogShown = true
-            PlayerAction.Aspect -> viewModel.changeVideoAspect(nextAspect(viewModel.currentAspect()))
+            // A tap on the resize mode is a choice for this series, which is the split he asked
+            // for; the all-videos action stays in the scope dialog, because a long press on a
+            // button here is the pin, not a second meaning for the same press.
+            PlayerAction.Aspect -> viewModel.changeVideoAspect(
+                nextAspect(viewModel.currentAspect()),
+                PlayerChangeScope.Series,
+            )
             PlayerAction.AspectScope -> aspectScopeDialogShown = true
             PlayerAction.SpeedStep -> viewModel.setPlaybackSpeed(
                 if (shownSpeed >= 2) 0.25f else shownSpeed + 0.25f,
@@ -815,7 +821,8 @@ fun PlayerControls(
             speedAdjustable = !castSpeedLocked,
             onSpeedChange = { viewModel.setPlaybackSpeed(it.toFloat(), tellIfRefused = true) },
             aspectRatio = aspectRatio,
-            onAspectRatioChange = { viewModel.changeVideoAspect(it) },
+            // The same rule as the button: a mode picked from the list is this series' mode.
+            onAspectRatioChange = { viewModel.changeVideoAspect(it, PlayerChangeScope.Series) },
             sleepTimerTimeRemaining = sleepTimerTimeRemaining,
             onStartSleepTimer = viewModel::startTimer,
             buttons = if (viewModel.isMedia3Engine) {
