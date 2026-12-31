@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.data.catalog
 
 import dev.icerock.moko.resources.StringResource
-import java.io.Serializable
 import tachiyomi.i18n.aniyomi.AYMR
+import java.io.Serializable
 
 /** What a catalogue entry is, for the badge on its card and for the page it opens. */
 enum class CatalogKind { FILM, SERIES, ANIME }
