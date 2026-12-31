@@ -33,9 +33,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.cloudstream.CloudStreamPluginInfo
 import eu.kanade.tachiyomi.cloudstream.CloudStreamRepo
 import eu.kanade.tachiyomi.cloudstream.InstalledCloudStreamPlugin
@@ -391,6 +393,9 @@ private fun PluginRow(
             AsyncImage(
                 model = icon,
                 contentDescription = null,
+                // A dead icon url leaves the app's own picture rather than 40dp of nothing, the
+                // same fallback the browse list draws for a plugin.
+                error = painterResource(R.mipmap.ic_default_source),
                 modifier = Modifier
                     .size(40.dp)
                     .clip(MaterialTheme.shapes.small),
