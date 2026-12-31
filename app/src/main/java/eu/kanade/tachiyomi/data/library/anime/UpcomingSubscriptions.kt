@@ -1,14 +1,13 @@
 package eu.kanade.tachiyomi.data.library.anime
 
 import android.content.Context
-import androidx.core.app.NotificationCompat
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
-import eu.kanade.tachiyomi.data.notification.notify
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.entries.anime.model.Anime
 import tachiyomi.domain.library.service.LibraryPreferences
+import eu.kanade.tachiyomi.util.system.notify
 import tachiyomi.i18n.aniyomi.AYMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -98,7 +97,9 @@ object UpcomingSubscriptions {
 
     private fun notify(context: Context, entry: Entry, episodeNumber: Double?) {
         val number = episodeNumber?.let { formatNumber(it) }
-        context.notify(Notifications.ID_NEW_EPISODES, Notifications.CHANNEL_LIBRARY_PROGRESS) {
+        // Its own id, beside the updater's card rather than over it: a bell he rang is one series,
+        // and it must not replace the list of everything the update brought.
+        context.notify(Notifications.ID_UPCOMING_RELEASED, Notifications.CHANNEL_NEW_CHAPTERS_EPISODES) {
             setContentTitle(context.stringResource(AYMR.strings.upcoming_released_title, entry.title))
             setContentText(
                 if (number != null) {
@@ -107,7 +108,7 @@ object UpcomingSubscriptions {
                     context.stringResource(AYMR.strings.upcoming_released_no_number)
                 },
             )
-            setSmallIcon(R.drawable.ic_notification)
+            setSmallIcon(R.drawable.ic_ani)
             setContentIntent(NotificationReceiver.openAnimeEntryPendingActivity(context, entry.animeId))
             setAutoCancel(true)
         }

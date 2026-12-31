@@ -92,6 +92,9 @@ object Notifications {
     const val CHANNEL_NEW_CHAPTERS_EPISODES = "new_chapters_episodes_channel"
     const val ID_NEW_CHAPTERS = -301
     const val ID_NEW_EPISODES = -1301
+
+    /** The bell on آخر التحديثات: one card when a series he rung for has a new episode out. */
+    const val ID_UPCOMING_RELEASED = -1302
     const val GROUP_NEW_CHAPTERS = "eu.kanade.tachiyomi.NEW_CHAPTERS"
     const val GROUP_NEW_EPISODES = "eu.kanade.tachiyomi.NEW_EPISODES"
 
