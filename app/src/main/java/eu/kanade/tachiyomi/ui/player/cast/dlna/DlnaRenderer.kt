@@ -270,6 +270,10 @@ class DlnaRenderer(private val device: DlnaDevice, private val client: OkHttpCli
 
     private suspend fun query(url: String, service: String, action: String, arguments: String): String? =
         withContext(Dispatchers.IO) {
+            // Cleared before the call, not after a good answer: a call that never landed - the set
+            // went away, the connection was refused - left the refusal from minutes before standing,
+            // and the screen sent him after a fault the set had never just given.
+            lastError = null
             val request = Request.Builder()
                 .url(url)
                 .header("SOAPACTION", "\"$service#$action\"")
