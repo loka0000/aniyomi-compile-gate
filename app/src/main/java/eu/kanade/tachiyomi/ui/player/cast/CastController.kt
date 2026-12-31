@@ -1488,6 +1488,11 @@ object CastController : SessionManagerListener<CastSession> {
         // One target: a DLNA set that is playing is ended when a Chromecast session comes up, so the
         // bar, the auto-advance and the X all speak about the same television. Two connected at once
         // meant auto-advance fed the Chromecast while the bar drove the set.
+        // What the set is playing, kept across its ending: a Chromecast taking over carries the cast
+        // on, and ending the set clears the item, the queue and the flag it was cast with.
+        val itemOnSet = item
+        val queueOnSet = queue
+        val setCastFromPlayer = castFromPlayer
         dlnaSession?.let { set ->
             // A Chromecast is taking over: the set is being replaced, not the cast ended.
             endDlna(set, castOver = false)
@@ -1500,6 +1505,15 @@ object CastController : SessionManagerListener<CastSession> {
         // player's episode when the player is the one that asked for it.
         if (item != null) {
             publishStatus()
+            return
+        }
+        if (itemOnSet != null) {
+            // A Chromecast took over from a set that was playing: the same episode goes to the new
+            // screen. The player screen can be closed by then, so the player has nothing to hand
+            // over - and the cast used to end right here, the set stopped and nothing sent.
+            if (!cast(itemOnSet, queueOnSet, fromPlayer = setCastFromPlayer)) {
+                lastRefusal?.let { showRefusal(it) }
+            }
             return
         }
         val playerBridge = bridge
