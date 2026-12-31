@@ -24,10 +24,12 @@ import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.ui.entries.anime.AnimeScreen
 import eu.kanade.tachiyomi.ui.latest.LatestItemScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.domain.entries.anime.interactor.NetworkToLocalAnime
 import tachiyomi.domain.source.anime.service.AnimeSourceManager
 import tachiyomi.i18n.aniyomi.AYMR
@@ -90,7 +92,13 @@ data object LatestSeriesTab : Tab {
                     // A play lives in the extension itself: open the real entry, with its own
                     // episodes and servers, instead of a tracker page that knows nothing of them.
                     scope.launch {
-                        val source = Injekt.get<AnimeSourceManager>().get(ref.sourceId) ?: return@launch
+                        val source = Injekt.get<AnimeSourceManager>().get(ref.sourceId)
+                        if (source == null) {
+                            // The extension this play lived in is not installed any more. The card is
+                            // still on the row, so a press that did nothing looked like a broken app.
+                            withUIContext { context.toast(AYMR.strings.latest_play_source_missing) }
+                            return@launch
+                        }
                         val anime = networkToLocalAnime.await(
                             SAnime.create().apply {
                                 url = ref.url
