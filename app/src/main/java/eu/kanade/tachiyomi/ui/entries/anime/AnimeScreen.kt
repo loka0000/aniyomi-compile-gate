@@ -269,9 +269,15 @@ class AnimeScreen(
                 onEditFetchIntervalClicked = screenModel::showSetAnimeFetchIntervalDialog.takeIf {
                     successState.anime.favorite
                 },
+                // «حدد المسلسل دة يتحفظ من إضافة معينة» and «بحث في الإضافات من المسلسل» are the
+                // same flow the app already has: it searches every extension for this title and the
+                // one he picks becomes the entry's source. It used to be offered only to an entry in
+                // the library, and a card from «آخر المسلسلات» is not one yet.
                 onMigrateClicked = {
                     navigator.push(MigrateAnimeSearchScreen(successState.anime.id))
-                }.takeIf { successState.anime.favorite },
+                }.takeIf {
+                    successState.anime.favorite || CatalogSource.isCatalog(successState.anime.source)
+                },
                 changeAnimeSkipIntro = screenModel::showAnimeSkipIntroDialog
                     .takeIf { successState.anime.favorite && successState.anime.fetchType == FetchType.Episodes },
                 onMultiBookmarkClicked = screenModel::bookmarkEpisodes,
