@@ -180,6 +180,18 @@ private fun AnimeExtensionContent(
             }
         }
     }
+    val disabled = remember(state.disabled, state.searchQuery) {
+        val query = state.searchQuery.orEmpty()
+        if (query.isEmpty()) {
+            state.disabled
+        } else {
+            state.disabled.filter {
+                it.name.contains(query, ignoreCase = true) ||
+                    it.pkgName.contains(query, ignoreCase = true)
+            }
+        }
+    }
+
     val installGranted = rememberRequestPackageInstallsPermissionState(initialValue = true)
 
     FastScrollLazyColumn(
@@ -196,17 +208,6 @@ private fun AnimeExtensionContent(
             }
         }
 
-        val disabled = remember(state.disabled, state.searchQuery) {
-            val query = state.searchQuery.orEmpty()
-            if (query.isEmpty()) {
-                state.disabled
-            } else {
-                state.disabled.filter {
-                    it.name.contains(query, ignoreCase = true) ||
-                        it.pkgName.contains(query, ignoreCase = true)
-                }
-            }
-        }
         if (disabled.isNotEmpty()) {
             item(contentType = "header", key = "extensionHeader-disabled") {
                 ExtensionHeader(text = stringResource(AYMR.strings.extension_disabled_header))
