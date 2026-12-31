@@ -7,6 +7,7 @@ import eu.davidea.viewholders.FlexibleViewHolder
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadManager
 import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadProvider
+import eu.kanade.tachiyomi.data.download.anime.DOWNLOADED_QUALITY_FILE
 import eu.kanade.tachiyomi.data.download.anime.DownloadStatsFormatter
 import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
 import eu.kanade.tachiyomi.databinding.DownloadItemBinding
@@ -177,7 +178,20 @@ class AnimeDownloadHolder(private val view: View, val adapter: AnimeDownloadAdap
             download.anime.title,
             download.source,
         ) ?: return null
-        val bytes = dir.listFiles()?.sumOf { it.length() } ?: 0L
+        // Only the episode itself: the folder also holds the .nomedia, the .quality sidecar and the
+        // Arabic subtitle, and adding those up said the episode was bigger than it is.
+        val bytes = dir.listFiles()
+            ?.filterNot { file ->
+                val name = file.name.orEmpty().lowercase()
+                name == ".nomedia" ||
+                    name == DOWNLOADED_QUALITY_FILE ||
+                    name.endsWith(".srt") ||
+                    name.endsWith(".ass") ||
+                    name.endsWith(".ssa") ||
+                    name.endsWith(".vtt")
+            }
+            ?.sumOf { it.length() }
+            ?: 0L
         return if (bytes > 0L) Formatter.formatFileSize(view.context, bytes) else null
     }
 
