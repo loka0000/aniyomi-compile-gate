@@ -1,10 +1,12 @@
 package eu.kanade.tachiyomi.data.tmdb
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 /**
@@ -26,6 +28,79 @@ object TmdbClient {
      * because anything inside an APK can be read out of it.
      */
     fun key(fromSettings: String): String = fromSettings.trim()
+
+    /**
+     * True when the stored value is a v4 read token rather than a v3 API key.
+     *
+     * TMDB's site hands out both, one under the other, and a read token sent as `api_key=` answers
+     * 401 on every call while looking perfectly fine in settings. The two are told apart by their
+     * shape: a read token is a JWT and starts with `eyJ`.
+     */
+    fun isReadToken(key: String): Boolean = key.trim().startsWith("eyJ")
+
+    /**
+     * Why a value cannot be a key at all, or null when it is shaped like one.
+     *
+     * A key is printable ASCII with no spaces and no quotes; a quote or a zero-width mark pasted
+     * along with it survives trimming and makes every request fail while the value still reads as
+     * "set" in settings.
+     */
+    fun keyProblem(stored: String): KeyProblem? {
+        val key = stored.trim()
+        if (key.isEmpty()) return null
+        if (key.any { it == '"' || it == '\'' || it.code < 0x21 || it.code > 0x7E }) return KeyProblem.InvalidCharacter
+        if (key.length < 20) return KeyProblem.TooShort
+        return null
+    }
+
+    /** Why a typed value cannot be stored as a key. */
+    enum class KeyProblem { InvalidCharacter, TooShort }
+
+    /** What TMDB itself says about a stored key. */
+    sealed interface KeyState {
+        /** TMDB accepted the key. */
+        object Ok : KeyState
+
+        /** The value cannot be a key at all, so TMDB was never asked. */
+        data class Malformed(val problem: KeyProblem) : KeyState
+
+        /** TMDB answered an error code. */
+        data class Rejected(val code: Int) : KeyState
+
+        /** TMDB could not be reached: the exception class is the reason. */
+        data class Unreachable(val exception: String) : KeyState
+    }
+
+    /**
+     * Asks TMDB whether a stored key works.
+     *
+     * A label that only says "something is stored" is how a dead key looks healthy; this asks the
+     * one endpoint that answers for both kinds of key, and the settings row says its answer.
+     */
+    suspend fun checkKey(stored: String): KeyState = withContext(Dispatchers.IO) {
+        val key = stored.trim()
+        if (key.isEmpty()) return@withContext KeyState.Malformed(KeyProblem.TooShort)
+        keyProblem(key)?.let { return@withContext KeyState.Malformed(it) }
+
+        val builder = Request.Builder().url(signed("configuration", key))
+        if (isReadToken(key)) builder.header("Authorization", "Bearer $key")
+        try {
+            http.newCall(builder.build()).execute().use { response ->
+                if (response.isSuccessful) KeyState.Ok else KeyState.Rejected(response.code)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (throwable: Throwable) {
+            KeyState.Unreachable(throwable.javaClass.simpleName)
+        }
+    }
+
+    /** The URL for a path, with the key attached the way this key has to be attached. */
+    private fun signed(path: String, key: String): String {
+        if (isReadToken(key)) return "$BASE/$path"
+        val separator = if ('?' in path) "&" else "?"
+        return "$BASE/$path$separator" + "api_key=" + URLEncoder.encode(key, "UTF-8")
+    }
 
     /** One series or film as TMDB describes it. */
     data class Title(
@@ -70,7 +145,7 @@ object TmdbClient {
 
     /** Series or film details by TMDB id. */
     suspend fun details(apiKey: String, kind: String, id: Int): Title? = withContext(Dispatchers.IO) {
-        val json = get("$BASE/$kind/$id?api_key=$apiKey") ?: return@withContext null
+        val json = get(signed("$kind/$id", apiKey), apiKey) ?: return@withContext null
         val name = json.optString("name").ifBlank { json.optString("title") }
         val date = json.optString("first_air_date").ifBlank { json.optString("release_date") }
         Title(
@@ -125,7 +200,7 @@ object TmdbClient {
 
     /** The episodes of one season, in order. */
     suspend fun season(apiKey: String, id: Int, season: Int): List<Episode> = withContext(Dispatchers.IO) {
-        val json = get("$BASE/tv/$id/season/$season?api_key=$apiKey") ?: return@withContext emptyList()
+        val json = get(signed("tv/$id/season/$season", apiKey), apiKey) ?: return@withContext emptyList()
         val list = json.optJSONArray("episodes") ?: return@withContext emptyList()
         (0 until list.length()).mapNotNull { index ->
             val episode = list.optJSONObject(index) ?: return@mapNotNull null
@@ -141,7 +216,7 @@ object TmdbClient {
 
     /** The YouTube key of the trailer TMDB has for a series or film, or null when it has none. */
     suspend fun trailerKey(apiKey: String, kind: String, id: Int): String? = withContext(Dispatchers.IO) {
-        val json = get("$BASE/$kind/$id/videos?api_key=$apiKey") ?: return@withContext null
+        val json = get(signed("$kind/$id/videos", apiKey), apiKey) ?: return@withContext null
         val results = json.optJSONArray("results") ?: return@withContext null
         val videos = (0 until results.length())
             .mapNotNull { results.optJSONObject(it) }
@@ -196,7 +271,7 @@ object TmdbClient {
         if (apiKey.isBlank() || query.isBlank()) return@withContext emptyList()
         val found = mutableListOf<SearchResult>()
         for (kind in listOf("tv", "movie")) {
-            val json = get("$BASE/search/$kind?api_key=$apiKey&query=${query.encoded()}") ?: continue
+            val json = get(signed("search/$kind?query=${query.encoded()}", apiKey), apiKey) ?: continue
             val results = json.optJSONArray("results") ?: continue
             for (index in 0 until minOf(results.length(), 10)) {
                 val item = results.optJSONObject(index) ?: continue
@@ -215,7 +290,7 @@ object TmdbClient {
 
     /** The first result of a search, as a kind/id pair. */
     private fun search(kind: String, apiKey: String, query: String): Pair<String, Int>? {
-        val json = get("$BASE/search/$kind?api_key=$apiKey&query=${query.encoded()}") ?: return null
+        val json = get(signed("search/$kind?query=${query.encoded()}", apiKey), apiKey) ?: return null
         val results = json.optJSONArray("results") ?: return null
         val first = (0 until results.length())
             .mapNotNull { results.optJSONObject(it) }
@@ -223,8 +298,10 @@ object TmdbClient {
         return kind to first.optInt("id")
     }
 
-    private fun get(url: String): JSONObject? = try {
-        http.newCall(Request.Builder().url(url).build()).execute().use { response ->
+    private fun get(url: String, key: String = ""): JSONObject? = try {
+        val builder = Request.Builder().url(url)
+        if (isReadToken(key)) builder.header("Authorization", "Bearer $key")
+        http.newCall(builder.build()).execute().use { response ->
             if (!response.isSuccessful) return null
             JSONObject(response.body?.string().orEmpty())
         }

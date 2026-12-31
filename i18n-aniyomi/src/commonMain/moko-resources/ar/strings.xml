@@ -823,6 +823,10 @@
     <string name="pref_features_anime_folder_title">فولدر فيديوهات أنيومي</string>
     <string name="pref_features_anime_folder_summary">الفولدر اللي فيديوهات الروابط بتنزل فيه، بيظهر كمسلسل واحد في المكتبة. لو قفلته الملفات بتفضل ومفيش مسلسل بيتعمل.</string>
     <string name="pref_features_slots_summary">%1$s في نفس الوقت.</string>
+    <string name="pref_features_tmdb_key_checking">بنتأكد من المفتاح عند TMDB</string>
+    <string name="pref_features_tmdb_key_rejected">TMDB رفض المفتاح (%1$s)</string>
+    <string name="pref_features_tmdb_key_malformed">المفتاح فيه حرف مش صالح</string>
+    <string name="pref_features_tmdb_key_unreachable">مش قادرين نوصل TMDB (%1$s)</string>
     <string name="pref_features_tmdb_key_set">المفتاح مضبوط</string>
     <string name="pref_features_tmdb_key_unset">مفيش مفتاح لسه</string>
     <string name="download_stop_episode">إيقاف الحلقة دي</string>

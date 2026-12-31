@@ -39,6 +39,7 @@ import eu.kanade.tachiyomi.data.library.anime.AnimeLibraryUpdateJob
 import eu.kanade.tachiyomi.data.library.anime.AnimeMetadataUpdateJob
 import eu.kanade.tachiyomi.data.library.manga.MangaLibraryUpdateJob
 import eu.kanade.tachiyomi.data.library.manga.MangaMetadataUpdateJob
+import eu.kanade.tachiyomi.data.tmdb.TmdbClient
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.NetworkPreferences
 import eu.kanade.tachiyomi.network.PREF_DOH_360
@@ -234,7 +235,10 @@ object SettingsAdvancedScreen : SearchableSettings {
                     title = stringResource(AYMR.strings.pref_tmdb_api_key),
                     subtitle = stringResource(AYMR.strings.pref_tmdb_api_key_summary),
                     password = true,
-                    onValueChanged = { true },
+                    // A quote or a zero-width mark pasted along with a key survives trimming and
+                    // makes every request fail while the value still reads as set: it is refused
+                    // here instead of being stored.
+                    onValueChanged = { typed -> TmdbClient.keyProblem(typed) == null },
                 ),
                 Preference.PreferenceItem.SwitchPreference(
                     preference = tmdbPreferences.enabled(),

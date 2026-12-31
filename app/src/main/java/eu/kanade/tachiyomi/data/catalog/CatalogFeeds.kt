@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.catalog
 
+import eu.kanade.tachiyomi.data.tmdb.TmdbClient
 import eu.kanade.tachiyomi.network.NetworkHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -325,12 +326,16 @@ object CatalogFeeds {
         }
         val url = buildString {
             append(TMDB).append(path)
-            append("?api_key=").append(URLEncoder.encode(key, "UTF-8"))
-            append("&language=").append(appLanguage())
+            append("?")
+            // A v4 read token is a bearer token, not a parameter: sent as api_key it answers 401.
+            if (!TmdbClient.isReadToken(key)) {
+                append("api_key=").append(URLEncoder.encode(key, "UTF-8")).append("&")
+            }
+            append("language=").append(appLanguage())
             append("&page=1")
             if (query.isNotEmpty()) append("&").append(query)
         }
-        val json = getJson(url, "TMDB") ?: return emptyList()
+        val json = getJson(url, "TMDB", key) ?: return emptyList()
         val results = json.optJSONArray("results") ?: return emptyList()
         return (0 until results.length()).mapNotNull { index ->
             val item = results.optJSONObject(index) ?: return@mapNotNull null
@@ -439,18 +444,22 @@ object CatalogFeeds {
     private val TAG = Regex("<[^>]*>")
     private val BREAK = Regex("\\s+")
 
-    private suspend fun getJson(url: String, source: String): JSONObject? = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", "Aniyomi")
-            .build()
-        val call = Injekt.get<NetworkHelper>().client.newCall(request)
-        call.timeout().timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        call.execute().use { response ->
-            if (!response.isSuccessful) throw HttpStatus(source, response.code)
-            JSONObject(response.body.string())
+    private suspend fun getJson(url: String, source: String, key: String? = null): JSONObject? =
+        withContext(Dispatchers.IO) {
+            val builder = Request.Builder()
+                .url(url)
+                .header("User-Agent", "Aniyomi")
+            // A v4 read token travels as a bearer token; a v3 key travels in the URL.
+            if (key != null && TmdbClient.isReadToken(key)) {
+                builder.header("Authorization", "Bearer ${key.trim()}")
+            }
+            val call = Injekt.get<NetworkHelper>().client.newCall(builder.build())
+            call.timeout().timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw HttpStatus(source, response.code)
+                JSONObject(response.body.string())
+            }
         }
-    }
 
     private val ANILIST_AIRING = """
         query (${'$'}page: Int, ${'$'}perPage: Int) {

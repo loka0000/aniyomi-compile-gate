@@ -1,12 +1,16 @@
 package eu.kanade.presentation.more.settings.screen
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.more.settings.Preference
+import eu.kanade.tachiyomi.data.tmdb.TmdbClient
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableMap
@@ -45,6 +49,26 @@ object SettingsFeaturesScreen : SearchableSettings {
         val progress by playerPreferences.progressPreference().collectAsState()
         val threshold = (progress * 100).toInt()
         val tmdbKey by tmdbPreferences.apiKey().collectAsState()
+        // What TMDB says about the key, asked once per key rather than read off the preference: a
+        // stored key that TMDB refuses used to read as fine here, which is how a dead key looked
+        // healthy.
+        var keyState by remember(tmdbKey) { mutableStateOf<TmdbClient.KeyState?>(null) }
+        LaunchedEffect(tmdbKey) {
+            keyState = if (tmdbKey.isBlank()) null else TmdbClient.checkKey(tmdbKey)
+        }
+        val checkedKey = keyState
+        val keyLabel = when {
+            tmdbKey.isBlank() -> stringResource(AYMR.strings.pref_features_tmdb_key_unset)
+            checkedKey == null -> stringResource(AYMR.strings.pref_features_tmdb_key_checking)
+            checkedKey is TmdbClient.KeyState.Ok -> stringResource(AYMR.strings.pref_features_tmdb_key_set)
+            checkedKey is TmdbClient.KeyState.Malformed ->
+                stringResource(AYMR.strings.pref_features_tmdb_key_malformed)
+            checkedKey is TmdbClient.KeyState.Rejected ->
+                stringResource(AYMR.strings.pref_features_tmdb_key_rejected, checkedKey.code.toString())
+            checkedKey is TmdbClient.KeyState.Unreachable ->
+                stringResource(AYMR.strings.pref_features_tmdb_key_unreachable, checkedKey.exception)
+            else -> stringResource(AYMR.strings.pref_features_tmdb_key_checking)
+        }
 
         return listOf(
             Preference.PreferenceGroup(
@@ -279,11 +303,7 @@ object SettingsFeaturesScreen : SearchableSettings {
                     ),
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(AYMR.strings.pref_features_tmdb_key_title),
-                        subtitle = if (tmdbKey.isBlank()) {
-                            stringResource(AYMR.strings.pref_features_tmdb_key_unset)
-                        } else {
-                            stringResource(AYMR.strings.pref_features_tmdb_key_set)
-                        },
+                        subtitle = keyLabel,
                         onClick = { navigator.push(SettingsAdvancedScreen) },
                     ),
                 ),

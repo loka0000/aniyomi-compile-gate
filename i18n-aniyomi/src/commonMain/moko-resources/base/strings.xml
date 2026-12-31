@@ -964,6 +964,10 @@
     <string name="pref_features_anime_folder_title">The Aniyomi videos folder</string>
     <string name="pref_features_anime_folder_summary">The folder a link's videos land in, shown as one series in the library. Off keeps the files and makes no entry.</string>
     <string name="pref_features_slots_summary">%1$s at the same time.</string>
+    <string name="pref_features_tmdb_key_checking">Checking the key with TMDB</string>
+    <string name="pref_features_tmdb_key_rejected">TMDB refused this key (%1$s)</string>
+    <string name="pref_features_tmdb_key_malformed">This key holds a character that cannot be in it</string>
+    <string name="pref_features_tmdb_key_unreachable">TMDB could not be reached (%1$s)</string>
     <string name="pref_features_tmdb_key_set">A key is set</string>
     <string name="pref_features_tmdb_key_unset">No key yet</string>
     <string name="download_stop_episode">Stop this episode</string>
