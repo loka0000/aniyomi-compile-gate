@@ -417,8 +417,13 @@ class DlnaRelay(
         // and the timeline stay the source's own. Only whole segments are touched - a Range request
         // is a seek and goes through as it is - and a segment that cannot be rebuilt is served
         // exactly as it arrived.
+        // «bytes=0-» is the whole file, not a seek: a set that sends it on every GET was treated as
+        // seeking on every segment, so nothing was ever rebuilt, the mode stayed READY, the bar sat
+        // on PREPARING for the whole episode and the television played at full volume.
+        val rangeHeader = session.headers["range"]
+        val wholeFile = rangeHeader == null || rangeHeader.trim().equals("bytes=0-", ignoreCase = true)
         val segment = session.method == Method.GET &&
-            session.headers["range"] == null &&
+            wholeFile &&
             (
                 session.uri.substringBefore('?').endsWith(".ts", ignoreCase = true) ||
                     target.url.substringBefore('?').endsWith(".ts", ignoreCase = true)
@@ -438,7 +443,7 @@ class DlnaRelay(
             }
             return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", "empty")
         }
-        if (DlnaAudioGain.active() && session.headers["range"] != null) {
+        if (DlnaAudioGain.active() && rangeHeader != null && !wholeFile) {
             // A seek: this segment is handed over as it came, and the bar says so instead of claiming
             // the level is in the sound it is hearing.
             DlnaAudioGain.noteServedUntouched()
