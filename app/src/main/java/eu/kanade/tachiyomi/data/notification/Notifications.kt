@@ -61,12 +61,21 @@ object Notifications {
     const val ID_SOCIAL_DOWNLOAD_PROGRESS_FIRST = -208
 
     /**
+     * How many cards the social downloader hands out before it starts again at the first.
+     *
+     * The band is bounded so it cannot run into the next family's ids, whatever he shares: with no
+     * floor the ninety-third link landed on the new-episodes card.
+     */
+    const val ID_SOCIAL_DOWNLOAD_PROGRESS_SLOTS = 16
+
+    /**
      * The first of the per-episode error cards of the downloader.
      *
      * Every failure was drawn on one id, so five failures left a single card naming the last of
-     * them. Each failure gets a card of its own from here down.
+     * them. Each failure gets a card of its own from here down, in a band of its own: -209 was the
+     * social downloader's second card, so a failure took a running social download's card away.
      */
-    const val ID_DOWNLOAD_EPISODE_ERROR_FIRST = -209
+    const val ID_DOWNLOAD_EPISODE_ERROR_FIRST = -240
 
     /**
      * Notification channel and ids used by the library updater.

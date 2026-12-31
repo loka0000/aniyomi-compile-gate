@@ -196,7 +196,10 @@ class SocialDownloadService : Service() {
 
     /** The card id of a link, handed out once and kept for as long as it downloads. */
     private fun cardIdFor(url: String): Int = cardIds.getOrPut(url) {
-        Notifications.ID_SOCIAL_DOWNLOAD_PROGRESS_FIRST - nextCardId.getAndIncrement()
+        // Kept inside the social downloader's own band: counting down with no floor ran into the
+        // next family's ids after a few dozen links.
+        Notifications.ID_SOCIAL_DOWNLOAD_PROGRESS_FIRST -
+            (nextCardId.getAndIncrement() % Notifications.ID_SOCIAL_DOWNLOAD_PROGRESS_SLOTS)
     }
 
     /**
