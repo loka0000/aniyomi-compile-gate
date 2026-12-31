@@ -29,7 +29,9 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.hls.HlsDataSourceFactory
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -42,6 +44,7 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import eu.kanade.tachiyomi.data.download.anime.PartialStreamServer
+import eu.kanade.tachiyomi.ui.player.DecoderMode
 import eu.kanade.tachiyomi.ui.player.MAX_SUBTITLE_DELAY_MS
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import eu.kanade.tachiyomi.util.system.toast
@@ -191,70 +194,99 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
     private val plainMediaSourceFactory: MediaSource.Factory =
         DefaultMediaSourceFactory(upstreamDataSourceFactory)
 
-    private val player: ExoPlayer = ExoPlayer.Builder(appContext)
+    /**
+     * The renderers the engine builds its decoders with.
+     *
+     * The phone's hardware decoder is what the engine asks for by default, and the fallback stays on
+     * so a stream it refuses is decoded in software instead of failing. Asking for software only is
+     * the switch for a picture that comes out washed out or broken: it is slower, and it draws what
+     * the stream says.
+     */
+    private fun buildRenderersFactory(): DefaultRenderersFactory {
+        val mode = playerPreferences.decoderMode().get()
+        val factory = DefaultRenderersFactory(appContext).setEnableDecoderFallback(true)
+        if (mode == DecoderMode.Software) {
+            factory.setMediaCodecSelector { mimeType, secure, tunneling ->
+                MediaCodecUtil.getDecoderInfos(mimeType, secure, tunneling)
+                    .filter { !it.hardwareAccelerated }
+            }
+        }
+        return factory
+    }
+
+    private var player: ExoPlayer = ExoPlayer.Builder(appContext)
         .setMediaSourceFactory(plainMediaSourceFactory)
         .setLoadControl(buildLoadControl())
+        .setRenderersFactory(buildRenderersFactory())
         .build()
-        .also { exo ->
-            // Smoothness over precision: an exact seek throws the decoder's work away and decodes
-            // forward from the previous keyframe, which is the hitch a double tap or a drag leaves
-            // behind. The nearest keyframe lands within a second or two and starts instantly.
-            exo.setSeekParameters(SeekParameters.CLOSEST_SYNC)
-            playerView.player = exo
-            exo.addListener(
-                object : Player.Listener {
-                    override fun onEvents(p: Player, events: Player.Events) = refreshState()
+        .also { exo -> attachListeners(exo) }
 
-                    override fun onPlayerError(error: PlaybackException) {
-                        // A partial stream that fails is not the episode failing: the same item is
-                        // opened again from the stream it came from, at the second it stopped at,
-                        // and only a second failure is reported.
-                        val online = if (PartialStreamServer.isServing(currentUri)) {
-                            PartialStreamServer.onlineFor(currentUri)
-                        } else {
-                            null
-                        }
-                        if (online != null) {
-                            logcat(LogPriority.WARN) { "partial stream: fell back to the stream" }
-                            openFromTheStream(online)
-                            return
-                        }
-                        // Said out loud. The message was only ever put in the state, and nothing
-                        // on this screen reads it, so a stream that would not open looked like the
-                        // player simply sitting there.
-                        _state.update { it.copy(errorMessage = error.message ?: error.errorCodeName) }
-                        appContext.toast(AYMR.strings.stream_will_not_open)
+    /**
+     * Everything the engine listens for, put on a player as it is built.
+     *
+     * It lives in a function because the player is built twice: once at start, and again when the
+     * decoder choice changes, since renderers are fixed when a player is created.
+     */
+    private fun attachListeners(exo: ExoPlayer) {
+        // Smoothness over precision: an exact seek throws the decoder's work away and decodes
+        // forward from the previous keyframe, which is the hitch a double tap or a drag leaves
+        // behind. The nearest keyframe lands within a second or two and starts instantly.
+        exo.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        playerView.player = exo
+        exo.addListener(
+            object : Player.Listener {
+                override fun onEvents(p: Player, events: Player.Events) = refreshState()
+
+                override fun onPlayerError(error: PlaybackException) {
+                    // A partial stream that fails is not the episode failing: the same item is
+                    // opened again from the stream it came from, at the second it stopped at,
+                    // and only a second failure is reported.
+                    val online = if (PartialStreamServer.isServing(currentUri)) {
+                        PartialStreamServer.onlineFor(currentUri)
+                    } else {
+                        null
                     }
-
-                    override fun onTracksChanged(tracks: Tracks) = refreshState()
-
-                    /**
-                     * The picture's own size arrived, or changed with the quality: the frame goes back
-                     * to the video's ratio by itself, and a mode he picked was lost with it - which is
-                     * why the fit looked like it followed the resolution instead of his choice. The
-                     * mode he picked is put back after the view has done its own work.
-                     */
-                    override fun onVideoSizeChanged(videoSize: VideoSize) {
-                        aspectMode?.let { mode -> onPlayerThread { applyAspectToView(mode) } }
+                    if (online != null) {
+                        logcat(LogPriority.WARN) { "partial stream: fell back to the stream" }
+                        openFromTheStream(online)
+                        return
                     }
+                    // Said out loud. The message was only ever put in the state, and nothing
+                    // on this screen reads it, so a stream that would not open looked like the
+                    // player simply sitting there.
+                    _state.update { it.copy(errorMessage = error.message ?: error.errorCodeName) }
+                    appContext.toast(AYMR.strings.stream_will_not_open)
+                }
 
-                    /**
-                     * The surface was rebuilt - a rotation, or the view coming back after the
-                     * activity was recreated - and the frame went back to the video's ratio without
-                     * the video's size changing at all, so the size callback above would never fire.
-                     * Applying the same mode twice is a no-op, so this cannot feed itself.
-                     */
-                    override fun onSurfaceSizeChanged(width: Int, height: Int) {
-                        aspectMode?.let { mode -> onPlayerThread { applyAspectToView(mode) } }
-                    }
+                override fun onTracksChanged(tracks: Tracks) = refreshState()
 
-                    override fun onCues(cueGroup: CueGroup) {
-                        rememberCues(cueGroup)
-                        if (subtitleDelayMs > 0L) renderDelayedCues()
-                    }
-                },
-            )
-        }
+                /**
+                 * The picture's own size arrived, or changed with the quality: the frame goes back
+                 * to the video's ratio by itself, and a mode he picked was lost with it - which is
+                 * why the fit looked like it followed the resolution instead of his choice. The
+                 * mode he picked is put back after the view has done its own work.
+                 */
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    aspectMode?.let { mode -> onPlayerThread { applyAspectToView(mode) } }
+                }
+
+                /**
+                 * The surface was rebuilt - a rotation, or the view coming back after the
+                 * activity was recreated - and the frame went back to the video's ratio without
+                 * the video's size changing at all, so the size callback above would never fire.
+                 * Applying the same mode twice is a no-op, so this cannot feed itself.
+                 */
+                override fun onSurfaceSizeChanged(width: Int, height: Int) {
+                    aspectMode?.let { mode -> onPlayerThread { applyAspectToView(mode) } }
+                }
+
+                override fun onCues(cueGroup: CueGroup) {
+                    rememberCues(cueGroup)
+                    if (subtitleDelayMs > 0L) renderDelayedCues()
+                }
+            },
+        )
+    }
 
     private val _state = MutableStateFlow(PlayerEngineState())
     override val state: StateFlow<PlayerEngineState> = _state.asStateFlow()
@@ -268,6 +300,10 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
 
     /** The item the player was last given, so a sound stream can be merged into it afterwards. */
     private var currentUri: String? = null
+
+    /** What that item was opened with, so a rebuild opens it the same way. */
+    private var currentHeaders: Map<String, String> = emptyMap()
+    private var currentCacheKey: String? = null
 
     /** Counts the items this engine has been given, so a screen can tell one episode from the next. */
     private var itemGeneration = 0L
@@ -634,6 +670,8 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
         cacheKey: String?,
         subtitles: List<SubtitleSource>,
     ) {
+        currentHeaders = headers
+        currentCacheKey = cacheKey
         onPlayerThread {
             // A uri this engine has no reader for would sit in buffering for ever with nothing on
             // screen and no error to show. Refusing it here turns that into a failure the player can
@@ -1147,6 +1185,39 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
         canvas.translate(dx.toFloat(), dy.toFloat())
         view.draw(canvas)
         canvas.restore()
+    }
+
+    /**
+     * Puts a changed decoder choice in force without a restart.
+     *
+     * Renderers are fixed when a player is built, so the player is built again and the item it was
+     * playing is opened at the second it had reached. Nothing else about the playback changes: the
+     * same address, the same headers, the same added sound and the same subtitles.
+     */
+    fun rebuildForDecoder() {
+        val uri = currentUri ?: return
+        val position = runCatching { player.currentPosition }.getOrDefault(0L)
+        val playing = runCatching { player.isPlaying }.getOrDefault(false)
+        val subtitles = externalSubtitles.map { config ->
+            SubtitleSource(uri = config.uri.toString(), label = config.label ?: "")
+        }
+        val audio = currentAudioUri
+        runCatching { player.release() }
+        player = ExoPlayer.Builder(appContext)
+            .setMediaSourceFactory(plainMediaSourceFactory)
+            .setLoadControl(buildLoadControl())
+            .setRenderersFactory(buildRenderersFactory())
+            .build()
+            .also { attachListeners(it) }
+        setMedia(
+            uri = uri,
+            headers = currentHeaders,
+            startPositionMs = position,
+            autoPlay = playing,
+            audioUri = audio,
+            cacheKey = currentCacheKey,
+            subtitles = subtitles,
+        )
     }
 
     override fun release() {

@@ -67,6 +67,18 @@ enum class VideoAspect(val titleRes: StringResource) {
     Ratio1x1(AYMR.strings.video_ratio_1_1),
 }
 
+/** Which decoder the Media3 engine asks for. */
+enum class DecoderMode(val titleRes: StringResource) {
+    /** Whatever the phone offers, with the engine's own fallback when one refuses a stream. */
+    Automatic(AYMR.strings.player_decoder_automatic),
+
+    /** The phone's own hardware decoder: fastest, and the one a broken picture usually comes from. */
+    Hardware(AYMR.strings.player_decoder_hardware),
+
+    /** Software decoding: slower, and it draws exactly what the stream says. */
+    Software(AYMR.strings.player_decoder_software),
+}
+
 /**
  * What the long press on the resize or rotate button asks: keep this change for every episode of the
  * series being watched. A single tap is not this - it changes the app-wide setting.

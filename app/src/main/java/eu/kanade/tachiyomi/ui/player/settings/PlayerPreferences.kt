@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.player.settings
 
 import eu.kanade.tachiyomi.ui.player.PlayerAction
 import eu.kanade.tachiyomi.ui.player.PlayerOrientation
+import eu.kanade.tachiyomi.ui.player.DecoderMode
 import eu.kanade.tachiyomi.ui.player.VideoAspect
 import eu.kanade.tachiyomi.ui.player.engine.PlayerEngineType
 import tachiyomi.core.common.preference.PreferenceStore
@@ -59,6 +60,18 @@ class PlayerPreferences(
     )
 
     fun progressPreference() = preferenceStore.getFloat("pref_progress_preference", 0.85F)
+
+    /**
+     * Which decoder the Media3 engine asks for: whatever the phone offers, hardware only, or
+     * software only.
+     *
+     * A phone's hardware decoder is faster and lighter, and on some devices it is also where a
+     * washed-out or broken picture comes from - a profile it claims and does not really support.
+     * Software decoding is slower and always draws the frame the stream describes, so it is the
+     * switch that answers "the picture looks wrong on this episode". Automatic is the default: the
+     * engine picks, with the decoder fallback on, which is how it already behaved.
+     */
+    fun decoderMode() = preferenceStore.getEnum("pref_player_decoder_mode", DecoderMode.Automatic)
 
     /**
      * The watched mark kept for one series, or null when it follows the app-wide one.
