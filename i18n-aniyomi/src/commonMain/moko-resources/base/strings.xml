@@ -1257,4 +1257,7 @@
     <string name="cloudstream_repository_no_plugins">This repository lists no plugins</string>
     <string name="cloudstream_install_failed">This plugin could not be installed</string>
     <string name="latest_item_episodes_partial">Episodes are shown for the first %1$d seasons</string>
+    <string name="clear_queue_confirm_title">Drop the whole queue?</string>
+    <string name="clear_queue_confirm_body">The %1$d downloads waiting are dropped, and whatever was partly downloaded goes with them.</string>
+    <string name="clear_queue_confirm_action">Drop them</string>
 </resources>

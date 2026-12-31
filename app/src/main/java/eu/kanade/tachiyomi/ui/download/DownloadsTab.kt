@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -28,6 +29,7 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
@@ -321,6 +323,10 @@ data class DownloadsTab(val initialPage: Int = 0) : Tab {
         val storedRowCount by animeScreenModel.storedRowCount.collectAsState()
         if (animeDownloadList.isNotEmpty() || storedRowCount > 0) {
             var sortExpanded by remember { mutableStateOf(false) }
+            // «Cancel all» takes the whole queue and the part-downloaded files with it, so it asks
+            // first and says how many it will drop: the app asks before one file is deleted and
+            // before one season box is removed, and this was the one destructive tap that did not.
+            var confirmClear by remember { mutableStateOf(false) }
             val onDismissRequest = { sortExpanded = false }
             DropdownMenu(
                 expanded = sortExpanded,
@@ -391,10 +397,21 @@ data class DownloadsTab(val initialPage: Int = 0) : Tab {
                     ),
                     AppBar.OverflowAction(
                         title = stringResource(MR.strings.action_cancel_all),
-                        onClick = { animeScreenModel.clearQueue() },
+                        onClick = { confirmClear = true },
                     ),
                 ),
             )
+
+            if (confirmClear) {
+                ClearQueueDialog(
+                    count = storedRowCount,
+                    onDismiss = { confirmClear = false },
+                    onConfirm = {
+                        confirmClear = false
+                        animeScreenModel.clearQueue()
+                    },
+                )
+            }
         }
     }
 
@@ -410,6 +427,8 @@ data class DownloadsTab(val initialPage: Int = 0) : Tab {
         val storedRowCount by mangaScreenModel.storedRowCount.collectAsState()
         if (mangaDownloadList.isNotEmpty() || storedRowCount > 0) {
             var sortExpanded by remember { mutableStateOf(false) }
+            // The same question as the episodes tab: one tap must not drop a whole queue.
+            var confirmClear by remember { mutableStateOf(false) }
             val onDismissRequest = { sortExpanded = false }
             DropdownMenu(
                 expanded = sortExpanded,
@@ -480,10 +499,45 @@ data class DownloadsTab(val initialPage: Int = 0) : Tab {
                     ),
                     AppBar.OverflowAction(
                         title = stringResource(MR.strings.action_cancel_all),
-                        onClick = { mangaScreenModel.clearQueue() },
+                        onClick = { confirmClear = true },
                     ),
                 ),
             )
+
+            if (confirmClear) {
+                ClearQueueDialog(
+                    count = storedRowCount,
+                    onDismiss = { confirmClear = false },
+                    onConfirm = {
+                        confirmClear = false
+                        mangaScreenModel.clearQueue()
+                    },
+                )
+            }
         }
+    }
+
+    /** The question «cancel all» asks, with the number it will drop. */
+    @Composable
+    private fun ClearQueueDialog(
+        count: Int,
+        onDismiss: () -> Unit,
+        onConfirm: () -> Unit,
+    ) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(text = stringResource(AYMR.strings.clear_queue_confirm_title)) },
+            text = { Text(text = stringResource(AYMR.strings.clear_queue_confirm_body, count)) },
+            confirmButton = {
+                TextButton(onClick = onConfirm) {
+                    Text(text = stringResource(AYMR.strings.clear_queue_confirm_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) {
+                    Text(text = stringResource(MR.strings.action_cancel))
+                }
+            },
+        )
     }
 }

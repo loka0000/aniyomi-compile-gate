@@ -1218,4 +1218,7 @@
     <string name="cloudstream_repository_no_plugins">المستودع ده ما فيهوش إضافات</string>
     <string name="cloudstream_install_failed">الإضافة دي ما اتنصّبتش</string>
     <string name="latest_item_episodes_partial">الحلقات معروضة لأول %1$d مواسم</string>
+    <string name="clear_queue_confirm_title">تلغي الطابور كله؟</string>
+    <string name="clear_queue_confirm_body">هيتشال %1$d تحميل من الطابور، وأي حاجة اتحمّل جزء منها تروح معاهم.</string>
+    <string name="clear_queue_confirm_action">شيلهم</string>
 </resources>
