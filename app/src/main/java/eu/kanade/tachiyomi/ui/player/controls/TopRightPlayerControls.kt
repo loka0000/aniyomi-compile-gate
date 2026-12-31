@@ -326,7 +326,11 @@ private fun DownwardButtonRow(
         // Two rows against the right edge, not one row across the whole screen: the title block on
         // the left keeps its width, and the block never grows wider than half the buttons need.
         val total = placeables.sumOf { it.width }
-        val cap = minOf((maxWidth * 0.62f).toInt(), (total + 1) / 2).coerceAtLeast(1)
+        // Never narrower than the widest button. With a single child - «المزيد» alone, after every
+        // pinned action was hidden - the half-of-the-total rule made a 24dp block for a 48dp button,
+        // so half of it sat outside the block and could not be pressed.
+        val widest = placeables.maxOfOrNull { it.width } ?: 0
+        val cap = minOf((maxWidth * 0.62f).toInt(), maxOf((total + 1) / 2, widest)).coerceAtLeast(1)
 
         val rows = mutableListOf<MutableList<Placeable>>()
         var row = mutableListOf<Placeable>()
