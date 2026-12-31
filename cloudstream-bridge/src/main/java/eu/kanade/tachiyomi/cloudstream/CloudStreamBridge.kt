@@ -158,6 +158,7 @@ object CloudStreamBridge {
                 language = info.language,
                 repoUrl = info.repoUrl,
                 path = file.absolutePath,
+                iconUrl = info.iconUrl,
             )
             val plugins = InstalledCloudStreamPlugin.parseList(preferences.plugins().get())
                 .filterNot { it.internalName == plugin.internalName } +

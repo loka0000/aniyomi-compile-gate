@@ -53,6 +53,8 @@ data class CloudStreamPluginInfo(
     val apiVersion: Int,
     val language: String,
     val status: Int,
+    /** The repository states an icon per plugin; it is what CloudStream itself draws. */
+    val iconUrl: String? = null,
 ) {
     /** CloudStream marks a plugin 3 when only beta builds of the app should load it. */
     val isBetaOnly: Boolean get() = status == 3
@@ -75,6 +77,7 @@ data class CloudStreamPluginInfo(
                     apiVersion = item.optInt("apiVersion", 1),
                     language = item.optString("language"),
                     status = item.optInt("status", 1),
+                    iconUrl = item.optString("iconUrl").takeIf { it.isNotBlank() },
                 )
             }
         }.getOrDefault(emptyList())
@@ -89,6 +92,8 @@ data class InstalledCloudStreamPlugin(
     val language: String,
     val repoUrl: String,
     val path: String,
+    /** The icon the repository states for this plugin, so the source can draw its own. */
+    val iconUrl: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("internalName", internalName)
@@ -97,6 +102,7 @@ data class InstalledCloudStreamPlugin(
         .put("language", language)
         .put("repoUrl", repoUrl)
         .put("path", path)
+        .put("iconUrl", iconUrl ?: JSONObject.NULL)
 
     companion object {
         fun fromJson(json: JSONObject): InstalledCloudStreamPlugin? {
@@ -109,6 +115,7 @@ data class InstalledCloudStreamPlugin(
                 language = json.optString("language"),
                 repoUrl = json.optString("repoUrl"),
                 path = path,
+                iconUrl = json.optString("iconUrl").takeIf { it.isNotBlank() },
             )
         }
 

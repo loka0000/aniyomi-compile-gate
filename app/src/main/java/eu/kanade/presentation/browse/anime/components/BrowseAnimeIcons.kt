@@ -29,6 +29,7 @@ import coil3.compose.AsyncImage
 import eu.kanade.domain.source.anime.model.icon
 import eu.kanade.presentation.util.rememberResourceBitmapPainter
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.cloudstream.CloudStreamSource
 import eu.kanade.tachiyomi.extension.anime.model.AnimeExtension
 import eu.kanade.tachiyomi.extension.anime.util.AnimeExtensionLoader
 import tachiyomi.core.common.util.lang.withIOContext
@@ -45,6 +46,10 @@ fun AnimeSourceIcon(
     modifier: Modifier = Modifier,
 ) {
     val icon = source.icon
+    // A CloudStream plugin is not an installed package, so it has no icon to read off the system: the
+    // repository states one per plugin, and that is what CloudStream itself draws. It is loaded from
+    // its own url, and a plugin whose repository states none keeps the default icon.
+    val pluginIcon = (source as? CloudStreamSource)?.iconUrl
 
     when {
         source.isStub && icon == null -> {
@@ -52,6 +57,13 @@ fun AnimeSourceIcon(
                 imageVector = Icons.Filled.Warning,
                 contentDescription = null,
                 colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.error),
+                modifier = modifier.then(defaultModifier),
+            )
+        }
+        pluginIcon != null -> {
+            AsyncImage(
+                model = pluginIcon,
+                contentDescription = null,
                 modifier = modifier.then(defaultModifier),
             )
         }

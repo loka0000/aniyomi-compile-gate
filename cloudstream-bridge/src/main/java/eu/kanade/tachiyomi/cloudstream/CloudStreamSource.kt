@@ -62,6 +62,9 @@ class CloudStreamSource(
 
     override val lang: String = plugin.language.ifBlank { "ar" }
 
+    /** The icon the repository states for this plugin, drawn where a source's icon is drawn. */
+    val iconUrl: String? get() = plugin.iconUrl
+
     override val supportsLatest: Boolean = provider.hasMainPage
 
     /**
