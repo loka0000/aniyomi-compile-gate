@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.player.settings
 
+import eu.kanade.tachiyomi.ui.player.PlayerAction
 import eu.kanade.tachiyomi.ui.player.PlayerOrientation
 import eu.kanade.tachiyomi.ui.player.VideoAspect
 import eu.kanade.tachiyomi.ui.player.engine.PlayerEngineType
@@ -44,6 +45,18 @@ class PlayerPreferences(
      * watching one series stays with it and never becomes the speed every other series starts at.
      */
     fun seriesSpeed(animeId: Long) = preferenceStore.getFloat("pref_player_speed_series_$animeId", 0f)
+
+    /**
+     * The actions he keeps on the player's screen, by name.
+     *
+     * The default is the strip as it was before he could arrange it, so the update moves nothing
+     * until he pins or hides something himself. Pinning and hiding write the same set: one press adds
+     * a name, the next takes it out.
+     */
+    fun pinnedPlayerActions() = preferenceStore.getStringSet(
+        "pref_player_pinned_actions",
+        PlayerAction.DEFAULT_PINNED.map { it.name }.toSet(),
+    )
 
     fun progressPreference() = preferenceStore.getFloat("pref_progress_preference", 0.85F)
     fun defaultPlayerOrientationType() = preferenceStore.getEnum(

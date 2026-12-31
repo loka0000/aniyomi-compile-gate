@@ -2764,9 +2764,9 @@ class PlayerViewModel @JvmOverloads constructor(
         // index; the two flags are updated from outside and can lag it. Checking only the flags let
         // a stale one hand -1 to the activity as the episode to open, so both are checked now.
         val episodeId = getAdjacentEpisodeId(previous = previous)
-        val atEnd = previous && !hasPreviousEpisode.value
-        val atStart = !previous && !hasNextEpisode.value
-        if (episodeId <= 0L || atEnd || atStart) {
+        // The id is the whole answer now. The two flags are worked out from the list's index, which is
+        // not the episode order any more, so a list running newest first refused a step that exists.
+        if (episodeId <= 0L) {
             activity.showToast(
                 activity.stringResource(
                     if (previous) AYMR.strings.no_prev_episode else AYMR.strings.no_next_episode,
@@ -2969,15 +2969,38 @@ class PlayerViewModel @JvmOverloads constructor(
         return currentPlaylist.value.indexOfFirst { currentEpisode.value?.id == it.id }
     }
 
+    /**
+     * The episode the right-hand arrow opens, or the left-hand one.
+     *
+     * «الحلقة التالية» is the next episode number, not the next row of the playlist: the playlist keeps
+     * the order the episode list is sorted in, and a list that runs newest first handed the older
+     * episode to the arrow that says next. So the numbers decide, and the list's own order answers
+     * only when an episode has no number to compare.
+     */
     private fun getAdjacentEpisodeId(previous: Boolean): Long {
-        val newIndex = if (previous) getCurrentEpisodeIndex() - 1 else getCurrentEpisodeIndex() + 1
+        val list = currentPlaylist.value
+        val index = getCurrentEpisodeIndex()
+        if (index !in list.indices) return -1L
 
-        return when {
-            previous && getCurrentEpisodeIndex() == 0 -> -1L
-            !previous && currentPlaylist.value.lastIndex == getCurrentEpisodeIndex() -> -1L
-            else -> currentPlaylist.value.getOrNull(newIndex)?.id ?: -1L
+        val current = list[index].episodeNumber
+        if (current >= 0) {
+            val candidate = list.withIndex()
+                .filter { (i, episode) ->
+                    i != index &&
+                        if (previous) episode.episodeNumber < current else episode.episodeNumber > current
+                }
+                .minByOrNull { (_, episode) ->
+                    if (previous) current - episode.episodeNumber else episode.episodeNumber - current
+                }
+            return candidate?.value?.id ?: -1L
         }
+
+        val newIndex = if (previous) index - 1 else index + 1
+        return list.getOrNull(newIndex)?.id ?: -1L
     }
+
+    /** Whether an arrow has somewhere to go, asked the same way the arrow itself is answered. */
+    fun hasAdjacentEpisode(previous: Boolean): Boolean = getAdjacentEpisodeId(previous) > 0L
 
     fun updateHasNextEpisode(value: Boolean) {
         _hasNextEpisode.update { _ -> value }
@@ -3080,8 +3103,8 @@ class PlayerViewModel @JvmOverloads constructor(
 
                 updateEpisode(episode)
 
-                _hasPreviousEpisode.update { _ -> getCurrentEpisodeIndex() != 0 }
-                _hasNextEpisode.update { _ -> getCurrentEpisodeIndex() != currentPlaylist.value.size - 1 }
+                _hasPreviousEpisode.update { _ -> hasAdjacentEpisode(previous = true) }
+                _hasNextEpisode.update { _ -> hasAdjacentEpisode(previous = false) }
 
                 // Write to mpv table
                 MPVLib.setPropertyString("user-data/current-anime/anime-title", anime.title)

@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -60,6 +62,7 @@ import com.google.android.gms.cast.framework.CastButtonFactory
 import eu.kanade.presentation.cast.CastDevicePickerDialog
 import eu.kanade.presentation.util.formatEpisodeNumber
 import eu.kanade.tachiyomi.ui.player.Panels
+import eu.kanade.tachiyomi.ui.player.PlayerAction
 import eu.kanade.tachiyomi.ui.player.Sheets
 import eu.kanade.tachiyomi.ui.player.cast.CastController
 import eu.kanade.tachiyomi.ui.player.controls.components.AutoPlaySwitch
@@ -74,177 +77,228 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
 /**
- * Every button of the player, in one block at the top right, in the order he chose: lock, rotate,
- * aspect, speed, quality, subtitles, audio, subtitle delay, cover bar, screenshot, cast,
- * picture-in-picture, auto-play, the engine and the more button.
+ * The options he keeps on the player's screen, in one block at the top right, and the way into the
+ * list of the rest.
  *
- * The row reads right to left and whatever does not fit continues on the row below it, so no button
- * ever sits off the edge. What belongs to the episode rather than to the player - the length the
- * skip button jumps, skip intro and the chapter name - stays beside the seek bar.
+ * The block used to be written out by hand and its buttons each did something different under a long
+ * press. Now it draws the actions he pinned, in the order he pinned them, and a long press means one
+ * thing only: «إخفاء».
  */
 @Composable
 fun TopRightPlayerControls(
     playbackSpeed: Float,
-    /** False while a cast device that cannot change speed is what is playing: the button is dimmed. */
     speedEnabled: Boolean = true,
-    /**
-     * The device is still answering: the number on the button is the one he asked for, drawn faint so
-     * it reads as not settled yet instead of as a press that did nothing.
-     */
     speedPending: Boolean = false,
     autoPlayEnabled: Boolean,
-    onToggleAutoPlay: (Boolean) -> Unit,
     subtitleDelaySupported: Boolean,
     qualityChoiceAvailable: Boolean,
     isPipAvailable: Boolean,
     coverBarEnabled: Boolean,
     speedBoostActive: Boolean,
-    onLockControls: () -> Unit,
-    onCycleRotation: () -> Unit,
-    onCycleRotationLongClick: () -> Unit,
-    onAspectClick: () -> Unit,
-    onAspectLongClick: () -> Unit,
-    onSpeedBoostClick: () -> Unit,
-    onScreenshotClick: () -> Unit,
-    onCoverBarClick: () -> Unit,
     coverBarLocked: Boolean = false,
-    onCoverBarLongClick: () -> Unit,
-    onPlaybackSpeedChange: (Float) -> Unit,
-    onOpenSheet: (Sheets) -> Unit,
-    onOpenPanel: (Panels) -> Unit,
-    onPipClick: () -> Unit,
     engineType: PlayerEngineType = PlayerEngineType.MEDIA3,
-    onSwitchEngine: (() -> Unit)? = null,
+    engineSwitchAvailable: Boolean = false,
+    /** The options he keeps on the screen, in the order this strip draws them. */
+    pinnedActions: List<PlayerAction>,
+    /** What a press does, whichever place it is pressed from. */
+    onRunAction: (PlayerAction) -> Unit,
+    /** The only thing a long press does here: take the option off the screen. */
+    onUnpinAction: (PlayerAction) -> Unit,
+    /** The way into the list of everything that is not on the screen. */
+    onOpenActions: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     DownwardButtonRow(
         modifier = modifier,
         verticalSpacing = MaterialTheme.padding.small,
     ) {
-        ControlsButton(Icons.Default.LockOpen, onClick = onLockControls)
-        ControlsButton(
-            icon = Icons.Default.ScreenRotation,
-            onClick = onCycleRotation,
-            onLongClick = onCycleRotationLongClick,
-        )
-        ControlsButton(
-            icon = Icons.Default.AspectRatio,
-            onClick = onAspectClick,
-            onLongClick = onAspectLongClick,
-        )
-        // One tap moves the speed a step, and the step is kept for this series: setPlaybackSpeed
-        // writes the series' own speed (PlayerViewModel, seriesSpeed), so the next episode opens at
-        // it while another series does not. The long press is the 2x boost, which writes nothing,
-        // and the speed sheet with its "make it the default" lives in the more sheet.
-        // The number is the one the device reports while it casts, so it says the speed the episode
-        // is really playing at; on a set with no speed command the button is dimmed and dead rather
-        // than live and doing nothing.
-        ControlsButton(
-            text = stringResource(
-                AYMR.strings.player_speed,
-                formatEpisodeNumber(playbackSpeed.toDouble()),
-            ),
-            onClick = {
-                val newSpeed = if (playbackSpeed >= 2) 0.25f else playbackSpeed + 0.25f
-                onPlaybackSpeedChange(newSpeed)
-            },
-            onLongClick = onSpeedBoostClick,
-            color = when {
-                speedBoostActive -> MaterialTheme.colorScheme.primary
-                // Asked for, not yet answered: faint until the set says what it is playing at.
-                speedPending -> Color.White.copy(alpha = PENDING_ALPHA)
-                else -> Color.White
-            },
-            enabled = speedEnabled,
-        )
-        if (qualityChoiceAvailable) {
-            ControlsButton(
-                icon = Icons.Default.HighQuality,
-                onClick = { onOpenSheet(Sheets.QualityTracks) },
-            )
-        }
-        ControlsButton(
-            icon = Icons.Default.Subtitles,
-            onClick = { onOpenSheet(Sheets.SubtitleTracks) },
-        )
-        ControlsButton(
-            icon = Icons.Default.Audiotrack,
-            onClick = { onOpenSheet(Sheets.AudioTracks) },
-        )
-        if (subtitleDelaySupported) {
-            ControlsButton(
-                text = stringResource(AYMR.strings.player_sheets_sub_delay_title),
-                onClick = { onOpenPanel(Panels.SubtitleDelay) },
-            )
-        }
-        ControlsButton(
-            icon = Icons.Default.CropLandscape,
-            onClick = onCoverBarClick,
-            onLongClick = onCoverBarLongClick,
-            // Lit while the bar is on the screen, and lit the same way when it is locked: the button
-            // is the way back to moving it, so it never looks dead.
-            color = if (coverBarEnabled || coverBarLocked) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                Color.White
-            },
-        )
-        ControlsButton(
-            icon = Icons.Default.PhotoCamera,
-            onClick = onScreenshotClick,
-        )
-        CastButton(
-            modifier = Modifier.padding(horizontal = MaterialTheme.padding.mediumSmall),
-        )
-        if (isPipAvailable) {
-            ControlsButton(
-                icon = Icons.Default.PictureInPictureAlt,
-                onClick = onPipClick,
-            )
-        }
-        AutoPlaySwitch(
-            isChecked = autoPlayEnabled,
-            onToggleAutoPlay = onToggleAutoPlay,
-            modifier = Modifier
-                .padding(horizontal = MaterialTheme.padding.mediumSmall)
-                .size(width = 48.dp, height = 24.dp),
-        )
-        if (onSwitchEngine != null) {
-            // The engine this press hands the episode to, spelled out beside the arrows: the two
-            // players look identical on screen, so the name is the only honest way to say which one
-            // is about to take over.
-            Row(
-                modifier = Modifier
-                    .padding(horizontal = MaterialTheme.padding.mediumSmall)
-                    .clickable(onClick = onSwitchEngine),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Default.SwapHoriz,
-                    contentDescription = stringResource(AYMR.strings.player_engine_switch),
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp),
+        pinnedActions.forEach { action ->
+            when (action) {
+                PlayerAction.Lock -> PinnedAction(action, onUnpinAction) { longPress ->
+                    ControlsButton(
+                        icon = Icons.Default.LockOpen,
+                        onClick = { onRunAction(action) },
+                        onLongClick = longPress,
+                    )
+                }
+                PlayerAction.Rotate -> PinnedAction(action, onUnpinAction) { longPress ->
+                    ControlsButton(
+                        icon = Icons.Default.ScreenRotation,
+                        onClick = { onRunAction(action) },
+                        onLongClick = longPress,
+                    )
+                }
+                PlayerAction.Aspect -> PinnedAction(action, onUnpinAction) { longPress ->
+                    ControlsButton(
+                        icon = Icons.Default.AspectRatio,
+                        onClick = { onRunAction(action) },
+                        onLongClick = longPress,
+                    )
+                }
+                // The number is the speed the device reports, so it says what the episode is really
+                // playing at; on a set with no speed command the button is dimmed and dead rather
+                // than live and doing nothing.
+                PlayerAction.SpeedStep -> PinnedAction(action, onUnpinAction) { longPress ->
+                    ControlsButton(
+                        text = stringResource(
+                            AYMR.strings.player_speed,
+                            formatEpisodeNumber(playbackSpeed.toDouble()),
+                        ),
+                        onClick = { onRunAction(action) },
+                        onLongClick = longPress,
+                        color = when {
+                            speedBoostActive -> MaterialTheme.colorScheme.primary
+                            // Asked for, not yet answered: faint until the set says what it plays at.
+                            speedPending -> Color.White.copy(alpha = PENDING_ALPHA)
+                            else -> Color.White
+                        },
+                        enabled = speedEnabled,
+                    )
+                }
+                PlayerAction.Quality -> if (qualityChoiceAvailable) {
+                    PinnedAction(action, onUnpinAction) { longPress ->
+                        ControlsButton(
+                            icon = Icons.Default.HighQuality,
+                            onClick = { onRunAction(action) },
+                            onLongClick = longPress,
+                        )
+                    }
+                }
+                PlayerAction.Subtitles -> PinnedAction(action, onUnpinAction) { longPress ->
+                    ControlsButton(
+                        icon = Icons.Default.Subtitles,
+                        onClick = { onRunAction(action) },
+                        onLongClick = longPress,
+                    )
+                }
+                PlayerAction.Audio -> PinnedAction(action, onUnpinAction) { longPress ->
+                    ControlsButton(
+                        icon = Icons.Default.Audiotrack,
+                        onClick = { onRunAction(action) },
+                        onLongClick = longPress,
+                    )
+                }
+                PlayerAction.SubtitleDelay -> if (subtitleDelaySupported) {
+                    PinnedAction(action, onUnpinAction) { longPress ->
+                        ControlsButton(
+                            text = stringResource(AYMR.strings.player_sheets_sub_delay_title),
+                            onClick = { onRunAction(action) },
+                            onLongClick = longPress,
+                        )
+                    }
+                }
+                PlayerAction.CoverBar -> PinnedAction(action, onUnpinAction) { longPress ->
+                    ControlsButton(
+                        icon = Icons.Default.CropLandscape,
+                        onClick = { onRunAction(action) },
+                        onLongClick = longPress,
+                        // Lit while the bar is on the screen, and lit the same way when it is locked:
+                        // the button is the way back to moving it, so it never looks dead.
+                        color = if (coverBarEnabled || coverBarLocked) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            Color.White
+                        },
+                    )
+                }
+                PlayerAction.Screenshot -> PinnedAction(action, onUnpinAction) { longPress ->
+                    ControlsButton(
+                        icon = Icons.Default.PhotoCamera,
+                        onClick = { onRunAction(action) },
+                        onLongClick = longPress,
+                    )
+                }
+                PlayerAction.Cast -> CastButton(
+                    modifier = Modifier.padding(horizontal = MaterialTheme.padding.mediumSmall),
                 )
-                Text(
-                    // The engine this button switches to, under the name the player's own sheet uses:
-                    // it read "Exo" here and "Media3" there, and neither was translated.
-                    text = if (engineType == PlayerEngineType.MEDIA3) {
-                        stringResource(AYMR.strings.player_engine_mpv)
-                    } else {
-                        stringResource(AYMR.strings.player_engine_media3)
-                    },
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelSmall,
-                    // The names carry their old forms in brackets, so the label is wider than the
-                    // two words it used to be: one line, and the row keeps its place.
-                    modifier = Modifier.padding(start = 2.dp),
+                PlayerAction.Pip -> if (isPipAvailable) {
+                    PinnedAction(action, onUnpinAction) { longPress ->
+                        ControlsButton(
+                            icon = Icons.Default.PictureInPictureAlt,
+                            onClick = { onRunAction(action) },
+                            onLongClick = longPress,
+                        )
+                    }
+                }
+                // The switch and the engine label draw their own shapes, so they take no long press;
+                // they are pinned and unpinned from the list, where every option is one row.
+                PlayerAction.AutoPlay -> AutoPlaySwitch(
+                    isChecked = autoPlayEnabled,
+                    onToggleAutoPlay = { onRunAction(PlayerAction.AutoPlay) },
+                    modifier = Modifier
+                        .padding(horizontal = MaterialTheme.padding.mediumSmall)
+                        .size(width = 48.dp, height = 24.dp),
                 )
+                PlayerAction.EngineSwitch -> if (engineSwitchAvailable) {
+                    // The engine this press hands the episode to, spelled out beside the arrows: the
+                    // two players look identical on screen, so the name is the only honest way to say
+                    // which one is about to take over.
+                    Row(
+                        modifier = Modifier
+                            .padding(horizontal = MaterialTheme.padding.mediumSmall)
+                            .clickable { onRunAction(action) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SwapHoriz,
+                            contentDescription = stringResource(AYMR.strings.player_engine_switch),
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = if (engineType == PlayerEngineType.MEDIA3) {
+                                stringResource(AYMR.strings.player_engine_mpv)
+                            } else {
+                                stringResource(AYMR.strings.player_engine_media3)
+                            },
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(start = 2.dp),
+                        )
+                    }
+                }
+                // These live in the list and are pressed there; they are not buttons of the strip.
+                PlayerAction.RotateScope,
+                PlayerAction.AspectScope,
+                PlayerAction.CoverBarSettings,
+                PlayerAction.SpeedBoost,
+                PlayerAction.More,
+                -> Unit
             }
         }
+        // The way into the list: always on the screen and never unpinnable, because it is how
+        // everything that is not pinned is reached at all.
         ControlsButton(
             icon = Icons.Default.MoreVert,
-            onClick = { onOpenSheet(Sheets.More) },
+            onClick = onOpenActions,
         )
+    }
+}
+
+/**
+ * One option on the strip, with the only thing a long press does: «إخفاء», which takes it off.
+ *
+ * Every old long-press behaviour of these buttons is now a row of its own in the list, so a finger
+ * held on a button never opens a dialog he did not ask for.
+ */
+@Composable
+private fun PinnedAction(
+    action: PlayerAction,
+    onUnpin: (PlayerAction) -> Unit,
+    content: @Composable (longPress: () -> Unit) -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        content { menuOpen = true }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(AYMR.strings.player_action_hide)) },
+                onClick = {
+                    menuOpen = false
+                    onUnpin(action)
+                },
+            )
+        }
     }
 }
 

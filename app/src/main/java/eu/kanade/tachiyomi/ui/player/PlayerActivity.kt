@@ -1584,10 +1584,10 @@ class PlayerActivity : BaseActivity() {
             // The flags are read from the playlist the player is on now. Computed before this
             // coroutine ran, they described the episode that was being left, so on episode 2 the
             // previous button was hidden and on the last episode next only toasted.
-            viewModel.updateHasPreviousEpisode(viewModel.getCurrentEpisodeIndex() != 0)
-            viewModel.updateHasNextEpisode(
-                viewModel.getCurrentEpisodeIndex() != viewModel.currentPlaylist.value.size - 1,
-            )
+            // Asked of the same function the arrows are answered by, so the buttons are lit exactly
+            // where a press would go somewhere.
+            viewModel.updateHasPreviousEpisode(viewModel.hasAdjacentEpisode(previous = true))
+            viewModel.updateHasNextEpisode(viewModel.hasAdjacentEpisode(previous = false))
 
             viewModel.updateIsLoadingHosters(false)
 

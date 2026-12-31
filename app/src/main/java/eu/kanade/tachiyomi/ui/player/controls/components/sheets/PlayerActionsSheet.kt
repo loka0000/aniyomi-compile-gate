@@ -1,0 +1,248 @@
+package eu.kanade.tachiyomi.ui.player.controls.components.sheets
+
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CropLandscape
+import androidx.compose.material.icons.filled.Forward
+import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MoreTime
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import eu.kanade.presentation.player.components.PlayerSheet
+import eu.kanade.presentation.util.formatEpisodeNumber
+import eu.kanade.tachiyomi.ui.player.PlayerAction
+import eu.kanade.tachiyomi.ui.player.controls.CastButton
+import eu.kanade.tachiyomi.ui.player.engine.PlayerEngineType
+import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.components.material.padding
+import tachiyomi.presentation.core.i18n.stringResource
+
+/**
+ * Every option the player has, in one list, drawn from the same enum the strip draws from.
+ *
+ * A press runs the option and closes the sheet. A long press is the only thing that changes the list:
+ * it pins the option to the screen, or takes it off, and nothing else happens - the dialogs that used
+ * to sit under a long press on the strip are ordinary rows here.
+ */
+@Composable
+fun PlayerActionsSheet(
+    pinnedActions: Set<String>,
+    speed: Float,
+    autoPlayEnabled: Boolean,
+    coverBarEnabled: Boolean,
+    speedBoostActive: Boolean,
+    engineType: PlayerEngineType,
+    onRunAction: (PlayerAction) -> Unit,
+    onTogglePin: (PlayerAction) -> Unit,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    PlayerSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(MaterialTheme.padding.medium)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
+        ) {
+            Text(
+                text = stringResource(AYMR.strings.player_actions_title),
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            Text(
+                text = stringResource(AYMR.strings.player_actions_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            PlayerAction.entries.forEach { action ->
+                // The cast button is Google's own MediaRoute button: its chooser needs the button
+                // itself, so this row carries the real one instead of a stand-in that opens nothing.
+                if (action == PlayerAction.Cast) {
+                    PlayerActionRow(
+                        action = action,
+                        pinned = action.name in pinnedActions,
+                        state = null,
+                        onClick = null,
+                        onLongClick = { onTogglePin(action) },
+                    ) {
+                        CastButton()
+                    }
+                } else {
+                    PlayerActionRow(
+                        action = action,
+                        pinned = action.name in pinnedActions,
+                        state = actionState(
+                            action,
+                            speed,
+                            autoPlayEnabled,
+                            coverBarEnabled,
+                            speedBoostActive,
+                            engineType,
+                        ),
+                        onClick = {
+                            onRunAction(action)
+                            onDismissRequest()
+                        },
+                        onLongClick = { onTogglePin(action) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerActionRow(
+    action: PlayerAction,
+    pinned: Boolean,
+    state: String?,
+    onClick: (() -> Unit)?,
+    onLongClick: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick == null) {
+                    Modifier
+                } else {
+                    Modifier.combinedClickable(
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                        interactionSource = interactionSource,
+                        indication = null,
+                    )
+                },
+            )
+            .padding(vertical = MaterialTheme.padding.small),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.medium),
+    ) {
+        Icon(imageVector = action.icon(), contentDescription = null)
+        Text(
+            text = playerActionLabel(action),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        if (state != null) {
+            Text(
+                text = state,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (pinned) {
+            Icon(
+                imageVector = Icons.Default.Bookmark,
+                contentDescription = stringResource(AYMR.strings.player_action_pinned),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
+        trailing?.invoke()
+    }
+}
+
+/** The option's own name, from the one list of names the app has. */
+@Composable
+fun playerActionLabel(action: PlayerAction): String = stringResource(
+    when (action) {
+        PlayerAction.Lock -> AYMR.strings.player_action_lock
+        PlayerAction.Rotate -> AYMR.strings.player_action_rotate
+        PlayerAction.RotateScope -> AYMR.strings.player_action_rotate_scope
+        PlayerAction.Aspect -> AYMR.strings.player_action_aspect
+        PlayerAction.AspectScope -> AYMR.strings.player_action_aspect_scope
+        PlayerAction.SpeedStep -> AYMR.strings.player_action_speed
+        PlayerAction.SpeedBoost -> AYMR.strings.player_action_speed_boost
+        PlayerAction.Quality -> AYMR.strings.player_action_quality
+        PlayerAction.Subtitles -> AYMR.strings.player_action_subtitles
+        PlayerAction.Audio -> AYMR.strings.player_action_audio
+        PlayerAction.SubtitleDelay -> AYMR.strings.player_sheets_sub_delay_title
+        PlayerAction.CoverBar -> AYMR.strings.player_action_cover_bar
+        PlayerAction.CoverBarSettings -> AYMR.strings.player_action_cover_bar_settings
+        PlayerAction.Screenshot -> AYMR.strings.player_action_screenshot
+        PlayerAction.Cast -> AYMR.strings.episode_cast_selected
+        PlayerAction.Pip -> AYMR.strings.player_action_pip
+        PlayerAction.AutoPlay -> AYMR.strings.player_action_autoplay
+        PlayerAction.EngineSwitch -> AYMR.strings.player_engine_switch
+        PlayerAction.More -> AYMR.strings.player_sheets_more_title
+    },
+)
+
+private fun PlayerAction.icon(): ImageVector = when (this) {
+    PlayerAction.Lock -> Icons.Default.LockOpen
+    PlayerAction.Rotate -> Icons.Default.ScreenRotation
+    PlayerAction.RotateScope -> Icons.Default.Tune
+    PlayerAction.Aspect -> Icons.Default.AspectRatio
+    PlayerAction.AspectScope -> Icons.Default.Tune
+    PlayerAction.SpeedStep -> Icons.Default.Speed
+    PlayerAction.SpeedBoost -> Icons.Default.Forward
+    PlayerAction.Quality -> Icons.Default.HighQuality
+    PlayerAction.Subtitles -> Icons.Default.Subtitles
+    PlayerAction.Audio -> Icons.Default.Audiotrack
+    PlayerAction.SubtitleDelay -> Icons.Default.MoreTime
+    PlayerAction.CoverBar -> Icons.Default.CropLandscape
+    PlayerAction.CoverBarSettings -> Icons.Default.Tune
+    PlayerAction.Screenshot -> Icons.Default.PhotoCamera
+    PlayerAction.Cast -> Icons.Default.Cast
+    PlayerAction.Pip -> Icons.Default.PictureInPictureAlt
+    PlayerAction.AutoPlay -> Icons.Default.PlayCircle
+    PlayerAction.EngineSwitch -> Icons.Default.SwapHoriz
+    PlayerAction.More -> Icons.Default.MoreVert
+}
+
+/** What the option is set to right now, where that is worth saying beside its name. */
+@Composable
+private fun actionState(
+    action: PlayerAction,
+    speed: Float,
+    autoPlayEnabled: Boolean,
+    coverBarEnabled: Boolean,
+    speedBoostActive: Boolean,
+    engineType: PlayerEngineType,
+): String? = when (action) {
+    PlayerAction.SpeedStep -> stringResource(AYMR.strings.player_speed, formatEpisodeNumber(speed.toDouble()))
+    PlayerAction.AutoPlay -> if (autoPlayEnabled) stringResource(AYMR.strings.player_action_on) else null
+    PlayerAction.CoverBar -> if (coverBarEnabled) stringResource(AYMR.strings.player_action_on) else null
+    PlayerAction.SpeedBoost -> if (speedBoostActive) stringResource(AYMR.strings.player_action_on) else null
+    PlayerAction.EngineSwitch -> stringResource(
+        if (engineType == PlayerEngineType.MEDIA3) {
+            AYMR.strings.player_engine_mpv
+        } else {
+            AYMR.strings.player_engine_media3
+        },
+    )
+    else -> null
+}

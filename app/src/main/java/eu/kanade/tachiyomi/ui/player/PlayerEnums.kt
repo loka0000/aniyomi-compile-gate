@@ -146,6 +146,9 @@ enum class Debanding {
 
 enum class Sheets {
     None,
+
+    /** Every option the player has, in one list he pins from. */
+    PlayerActions,
     PlaybackSpeed,
     AspectRatio,
     SubtitleTracks,
@@ -217,4 +220,61 @@ enum class VideoFilters(
         { it.hueFilter() },
         "hue",
     ),
+}
+
+/**
+ * Everything the player can do, named so it can stand on the screen or be folded into the ⋮ list.
+ *
+ * The strip used to be written out by hand in the order the buttons happened to be added, and four of
+ * those buttons did something else entirely under a long press. Now the strip draws the actions he
+ * pinned, the sheet lists them all, and a long press means one thing in both places: pin it, or hide
+ * it.
+ */
+enum class PlayerAction {
+    Lock,
+    Rotate,
+    RotateScope,
+    Aspect,
+    AspectScope,
+    SpeedStep,
+    SpeedBoost,
+    Quality,
+    Subtitles,
+    Audio,
+    SubtitleDelay,
+    CoverBar,
+    CoverBarSettings,
+    Screenshot,
+    Cast,
+    Pip,
+    AutoPlay,
+    EngineSwitch,
+    More,
+    ;
+
+    companion object {
+        /**
+         * The strip as it was before he could arrange it, in the same order, so the update moves
+         * nothing on his screen until he decides to move it.
+         */
+        val DEFAULT_PINNED = listOf(
+            Lock,
+            Rotate,
+            Aspect,
+            SpeedStep,
+            Quality,
+            Subtitles,
+            Audio,
+            SubtitleDelay,
+            CoverBar,
+            Screenshot,
+            Cast,
+            Pip,
+            AutoPlay,
+            EngineSwitch,
+        )
+
+        /** The actions he keeps on the screen, in this enum's order, from the names he stored. */
+        fun pinned(names: Set<String>): List<PlayerAction> = entries.filter { it.name in names }
+    }
 }

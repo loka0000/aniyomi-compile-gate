@@ -27,6 +27,7 @@ import dev.vivvvek.seeker.Segment
 import eu.kanade.tachiyomi.ui.player.ArtType
 import eu.kanade.tachiyomi.ui.player.Decoder
 import eu.kanade.tachiyomi.ui.player.Panels
+import eu.kanade.tachiyomi.ui.player.PlayerAction
 import eu.kanade.tachiyomi.ui.player.PlayerViewModel
 import eu.kanade.tachiyomi.ui.player.PlayerViewModel.VideoTrack
 import eu.kanade.tachiyomi.ui.player.Sheets
@@ -37,10 +38,12 @@ import eu.kanade.tachiyomi.ui.player.controls.components.sheets.ChaptersSheet
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.HosterState
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.MoreSheet
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.PlaybackSpeedSheet
+import eu.kanade.tachiyomi.ui.player.controls.components.sheets.PlayerActionsSheet
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.QualitySheet
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.ScreenshotSheet
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.SubtitlesSheet
 import eu.kanade.tachiyomi.ui.player.engine.PlayerEngineState
+import eu.kanade.tachiyomi.ui.player.engine.PlayerEngineType
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import tachiyomi.domain.custombuttons.model.CustomButton
@@ -117,6 +120,15 @@ fun PlayerSheets(
     sleepTimerTimeRemaining: Int,
     onStartSleepTimer: (Int) -> Unit,
     buttons: ImmutableList<CustomButton>,
+
+    // The list of every option, and what is pinned to the screen from it
+    pinnedActions: Set<String> = emptySet(),
+    autoPlayEnabled: Boolean = false,
+    coverBarEnabled: Boolean = false,
+    speedBoostActive: Boolean = false,
+    engineType: PlayerEngineType = PlayerEngineType.MEDIA3,
+    onRunPlayerAction: (PlayerAction) -> Unit = {},
+    onTogglePinnedAction: (PlayerAction) -> Unit = {},
 
     // Screenshot sheet
     isLocalSource: Boolean,
@@ -203,6 +215,20 @@ fun PlayerSheets(
                 onClick = { onSeekToChapter(chapters.indexOf(it)) },
                 onDismissRequest = onDismissRequest,
                 dismissSheet = dismissSheet,
+            )
+        }
+
+        Sheets.PlayerActions -> {
+            PlayerActionsSheet(
+                pinnedActions = pinnedActions,
+                speed = speed,
+                autoPlayEnabled = autoPlayEnabled,
+                coverBarEnabled = coverBarEnabled,
+                speedBoostActive = speedBoostActive,
+                engineType = engineType,
+                onRunAction = onRunPlayerAction,
+                onTogglePin = onTogglePinnedAction,
+                onDismissRequest = onDismissRequest,
             )
         }
 

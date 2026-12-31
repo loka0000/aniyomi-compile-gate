@@ -147,6 +147,67 @@ fun PlayerControls(
     // a series the sheet still highlighted «Fit» and the toast said «Fit».
     val aspectRatio = viewModel.currentAspect()
     val coverBarEnabled by playerPreferences.subtitleCoverBarEnabled().collectAsState()
+    // The options he keeps on the screen. The default is the strip as it was before he could arrange
+    // it, so nothing moves until he pins or hides something himself.
+    val pinnedActionsPreference = remember { playerPreferences.pinnedPlayerActions() }
+    val pinnedActionNames by pinnedActionsPreference.collectAsState()
+    val togglePinnedAction: (PlayerAction) -> Unit = { action ->
+        val names = pinnedActionsPreference.get()
+        pinnedActionsPreference.set(
+            if (action.name in names) names - action.name else names + action.name,
+        )
+    }
+    val playbackSpeed by viewModel.playbackSpeed.collectAsState()
+    val castSpeed by viewModel.castSpeed.collectAsState()
+    val castSpeedLocked by viewModel.castSpeedLocked.collectAsState()
+    val castSpeedPending by viewModel.castSpeedPending.collectAsState()
+    // What the speed control shows: the rate he just asked for while the set is answering, then the
+    // rate the device reports, and his own value when nothing is casting.
+    val shownSpeed = castSpeedPending ?: castSpeed ?: playbackSpeed
+    val speedBoostActive by viewModel.speedBoostActive.collectAsState()
+    val autoPlayEnabled by playerPreferences.autoplayEnabled().collectAsState()
+    val playerActivity = LocalContext.current as PlayerActivity
+    // What every option does, in one place: the strip and the list both come here, so a press means
+    // the same thing wherever it is made. An option that opens something leaves the list to it; the
+    // rest close it.
+    val opensSomething = setOf(
+        PlayerAction.Quality,
+        PlayerAction.Subtitles,
+        PlayerAction.Audio,
+        PlayerAction.SubtitleDelay,
+        PlayerAction.Screenshot,
+        PlayerAction.More,
+    )
+    val runPlayerAction: (PlayerAction) -> Unit = { action ->
+        when (action) {
+            PlayerAction.Lock -> viewModel.lockControls()
+            PlayerAction.Rotate -> viewModel.cycleScreenRotations()
+            PlayerAction.RotateScope -> rotationScopeDialogShown = true
+            PlayerAction.Aspect -> viewModel.changeVideoAspect(nextAspect(viewModel.currentAspect()))
+            PlayerAction.AspectScope -> aspectScopeDialogShown = true
+            PlayerAction.SpeedStep -> viewModel.setPlaybackSpeed(
+                if (shownSpeed >= 2) 0.25f else shownSpeed + 0.25f,
+                tellIfRefused = true,
+            )
+            PlayerAction.SpeedBoost -> viewModel.toggleSpeedBoost()
+            PlayerAction.Quality -> viewModel.showSheet(Sheets.QualityTracks)
+            PlayerAction.Subtitles -> viewModel.showSheet(Sheets.SubtitleTracks)
+            PlayerAction.Audio -> viewModel.showSheet(Sheets.AudioTracks)
+            PlayerAction.SubtitleDelay -> viewModel.showPanel(Panels.SubtitleDelay)
+            PlayerAction.CoverBar -> playerPreferences.subtitleCoverBarEnabled().set(!coverBarEnabled)
+            PlayerAction.CoverBarSettings -> coverBarDialogShown = true
+            PlayerAction.Screenshot -> viewModel.openScreenshotSheet()
+            // The cast button draws itself and opens its own chooser.
+            PlayerAction.Cast -> Unit
+            PlayerAction.Pip -> if (!viewModel.isLoadingEpisode.value) {
+                playerActivity.enterPictureInPictureMode(playerActivity.createPipParams())
+            }
+            PlayerAction.AutoPlay -> viewModel.setAutoPlay(!autoPlayEnabled)
+            PlayerAction.EngineSwitch -> onSwitchEngine?.invoke()
+            PlayerAction.More -> viewModel.showSheet(Sheets.More)
+        }
+        if (action !in opensSomething) viewModel.showSheet(Sheets.None)
+    }
     var coverBarWidth by remember { mutableFloatStateOf(playerPreferences.subtitleCoverBarWidth().get()) }
     var coverBarHeight by remember { mutableFloatStateOf(playerPreferences.subtitleCoverBarHeight().get()) }
     var coverBarCenterX by remember { mutableFloatStateOf(playerPreferences.subtitleCoverBarCenterX().get()) }
@@ -214,7 +275,6 @@ fun PlayerControls(
     // The overlay is pinned left to right for the transport row and the seek bar, but the top bar is
     // not transport: the way back and the title belong where reading starts, so they follow the app.
     val appLayoutDirection = LocalLayoutDirection.current
-    val appIsRtl = appLayoutDirection == LayoutDirection.Rtl
     CompositionLocalProvider(
         LocalRippleConfiguration provides playerRippleConfiguration,
         LocalPlayerButtonsClickEvent provides { resetControls = !resetControls },
@@ -512,15 +572,14 @@ fun PlayerControls(
                 AnimatedVisibility(
                     controlsShown && !areControlsLocked,
                     enter = if (!reduceMotion) {
-                        // From its own side: the title sits on the right in an Arabic layout, so it
-                        // has to slide in from the right rather than from the left edge.
-                        slideInHorizontally(playerControlsEnterAnimationSpec()) { if (appIsRtl) it else -it } +
+                        // From its own side: the title sits on the left edge, so it slides in from there.
+                        slideInHorizontally(playerControlsEnterAnimationSpec()) { -it } +
                             fadeIn(playerControlsEnterAnimationSpec())
                     } else {
                         fadeIn(playerControlsEnterAnimationSpec())
                     },
                     exit = if (!reduceMotion) {
-                        slideOutHorizontally(playerControlsExitAnimationSpec()) { if (appIsRtl) it else -it } +
+                        slideOutHorizontally(playerControlsExitAnimationSpec()) { -it } +
                             fadeOut(playerControlsExitAnimationSpec())
                     } else {
                         fadeOut(playerControlsExitAnimationSpec())
@@ -528,15 +587,11 @@ fun PlayerControls(
                     modifier = Modifier.constrainAs(topLeftControls) {
                         top.linkTo(parent.top, spacing.medium)
                         width = Dimension.fillToConstraints
-                        // In an Arabic layout the way back and the title sit on the right, where the
-                        // reading starts, and the buttons block takes the other corner.
-                        if (appIsRtl) {
-                            end.linkTo(parent.end)
-                            start.linkTo(topRightControls.end)
-                        } else {
-                            start.linkTo(parent.start)
-                            end.linkTo(topRightControls.start)
-                        }
+                        // The way back and the title keep the physical left corner in every language,
+                        // and the buttons block keeps the right one: the player is a fixed instrument,
+                        // and mirroring it moved the whole set of buttons to the other side.
+                        start.linkTo(parent.start)
+                        end.linkTo(topRightControls.start)
                     },
                 ) {
                     CompositionLocalProvider(LocalLayoutDirection provides appLayoutDirection) {
@@ -560,17 +615,8 @@ fun PlayerControls(
                 }
                 // Top right: every button of the player in one block, reading right to left, the
                 // row continuing below when it is full.
-                val autoPlayEnabled by playerPreferences.autoplayEnabled().collectAsState()
                 val skipIntroButton by viewModel.skipIntroText.collectAsState()
                 val customButtonTitle by viewModel.primaryButtonTitle.collectAsState()
-                val playbackSpeed by viewModel.playbackSpeed.collectAsState()
-                val castSpeed by viewModel.castSpeed.collectAsState()
-                val castSpeedLocked by viewModel.castSpeedLocked.collectAsState()
-                val castSpeedPending by viewModel.castSpeedPending.collectAsState()
-                // What the speed control shows: the rate he just asked for while the set is answering,
-                // then the rate the device reports, and his own value when nothing is casting.
-                val shownSpeed = castSpeedPending ?: castSpeed ?: playbackSpeed
-                val speedBoostActive by viewModel.speedBoostActive.collectAsState()
                 // A video file on this phone has one version and nothing to choose, so the
                 // qualities sheet opened with a single row and no quality in it. The button is only
                 // offered when there is a choice to make.
@@ -590,21 +636,23 @@ fun PlayerControls(
                 AnimatedVisibility(
                     controlsShown && !areControlsLocked,
                     enter = if (!reduceMotion) {
-                        // The buttons block takes the opposite corner, so it slides in from there.
-                        slideInHorizontally(playerControlsEnterAnimationSpec()) { if (appIsRtl) -it else it } +
+                        // The buttons block takes the right corner, so it slides in from there.
+                        slideInHorizontally(playerControlsEnterAnimationSpec()) { it } +
                             fadeIn(playerControlsEnterAnimationSpec())
                     } else {
                         fadeIn(playerControlsEnterAnimationSpec())
                     },
                     exit = if (!reduceMotion) {
-                        slideOutHorizontally(playerControlsExitAnimationSpec()) { if (appIsRtl) -it else it } +
+                        slideOutHorizontally(playerControlsExitAnimationSpec()) { it } +
                             fadeOut(playerControlsExitAnimationSpec())
                     } else {
                         fadeOut(playerControlsExitAnimationSpec())
                     },
                     modifier = Modifier.constrainAs(topRightControls) {
                         top.linkTo(parent.top, spacing.medium)
-                        if (appIsRtl) start.linkTo(parent.start) else end.linkTo(parent.end)
+                        // The buttons block is the right corner in every language: it used to move to
+                        // the left under an Arabic interface, which is the flip he saw.
+                        end.linkTo(parent.end)
                     },
                 ) {
                     TopRightPlayerControls(
@@ -612,9 +660,8 @@ fun PlayerControls(
                         speedEnabled = !castSpeedLocked,
                         speedPending = castSpeedPending != null,
                         autoPlayEnabled = autoPlayEnabled,
-                        onToggleAutoPlay = { viewModel.setAutoPlay(it) },
                         engineType = engineType,
-                        onSwitchEngine = onSwitchEngine,
+                        engineSwitchAvailable = onSwitchEngine != null,
                         subtitleDelaySupported = true,
                         qualityChoiceAvailable = qualityChoiceAvailable,
                         isPipAvailable = activity.isPipSupportedAndEnabled,
@@ -623,27 +670,10 @@ fun PlayerControls(
                         // for a locked bar even though the bar itself was locked.
                         coverBarLocked = coverBarLocked,
                         speedBoostActive = speedBoostActive,
-                        onLockControls = viewModel::lockControls,
-                        onCycleRotation = { viewModel.cycleScreenRotations() },
-                        onCycleRotationLongClick = { rotationScopeDialogShown = true },
-                        onAspectClick = { viewModel.changeVideoAspect(nextAspect(viewModel.currentAspect())) },
-                        onAspectLongClick = { aspectScopeDialogShown = true },
-                        onSpeedBoostClick = viewModel::toggleSpeedBoost,
-                        onScreenshotClick = viewModel::openScreenshotSheet,
-                        onCoverBarClick = {
-                            playerPreferences.subtitleCoverBarEnabled().set(!coverBarEnabled)
-                        },
-                        onCoverBarLongClick = { coverBarDialogShown = true },
-                        onPlaybackSpeedChange = {
-                            viewModel.setPlaybackSpeed(it, tellIfRefused = true)
-                        },
-                        onOpenSheet = viewModel::showSheet,
-                        onOpenPanel = viewModel::showPanel,
-                        onPipClick = {
-                            if (!viewModel.isLoadingEpisode.value) {
-                                activity.enterPictureInPictureMode(activity.createPipParams())
-                            }
-                        },
+                        pinnedActions = PlayerAction.pinned(pinnedActionNames),
+                        onRunAction = runPlayerAction,
+                        onUnpinAction = togglePinnedAction,
+                        onOpenActions = { viewModel.showSheet(Sheets.PlayerActions) },
                     )
                 }
                 // Beside the seek bar: only what belongs to this episode.
@@ -705,9 +735,6 @@ fun PlayerControls(
         val selectedHosterVideoIndex by viewModel.selectedHosterVideoIndex.collectAsState()
         val decoder by viewModel.currentDecoder.collectAsState()
         val speed by viewModel.playbackSpeed.collectAsState()
-        val castSpeed by viewModel.castSpeed.collectAsState()
-        val castSpeedLocked by viewModel.castSpeedLocked.collectAsState()
-        val castSpeedPending by viewModel.castSpeedPending.collectAsState()
         val translationState by viewModel.translationState.collectAsState()
         val translatedFromLabel by viewModel.translatedFromLabel.collectAsState()
         val subtitleDelayMs by viewModel.subtitleDelayMs.collectAsState()
@@ -792,6 +819,13 @@ fun PlayerControls(
             onOpenPanel = viewModel::showPanel,
             onDismissRequest = { viewModel.showSheet(Sheets.None) },
             dismissSheet = dismissSheet,
+            pinnedActions = pinnedActionNames,
+            autoPlayEnabled = autoPlayEnabled,
+            coverBarEnabled = coverBarEnabled,
+            speedBoostActive = speedBoostActive,
+            engineType = engineType,
+            onRunPlayerAction = runPlayerAction,
+            onTogglePinnedAction = togglePinnedAction,
         )
         val panel by viewModel.panelShown.collectAsState()
         PlayerPanels(
