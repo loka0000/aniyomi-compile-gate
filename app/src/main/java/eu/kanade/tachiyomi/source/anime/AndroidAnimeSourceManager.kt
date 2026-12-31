@@ -4,6 +4,7 @@ import android.content.Context
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.cloudstream.CloudStreamBridge
+import eu.kanade.tachiyomi.data.catalog.CatalogSource
 import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadManager
 import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
 import kotlinx.coroutines.CoroutineScope
@@ -59,6 +60,10 @@ class AndroidAnimeSourceManager(
                     val mutableMap = ConcurrentHashMap<Long, AnimeSource>(
                         mapOf(
                             AnimeVideosSource.ID to AnimeVideosSource(context),
+                            // The entry «آخر المسلسلات» opens is an entry like any other, so the
+                            // ordinary series page can open it. Hidden from browse and from every
+                            // search: see CatalogSource.isCatalog.
+                            CatalogSource.ID to CatalogSource(),
                             LocalAnimeSource.ID to LocalAnimeSource(
                                 context,
                                 Injekt.get(),

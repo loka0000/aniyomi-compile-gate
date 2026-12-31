@@ -30,6 +30,7 @@ import tachiyomi.core.common.preference.toggle
 import tachiyomi.domain.entries.anime.interactor.GetAnime
 import tachiyomi.domain.entries.anime.interactor.NetworkToLocalAnime
 import tachiyomi.domain.entries.anime.model.Anime
+import eu.kanade.tachiyomi.data.catalog.CatalogSource
 import tachiyomi.domain.source.anime.service.AnimeSourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -91,6 +92,7 @@ abstract class AnimeSearchScreenModel(
 
     open fun getEnabledSources(): List<AnimeSource> {
         return sourceManager.getAll()
+            .filterNot { CatalogSource.isCatalog(it.id) }
             .filter { it.lang in enabledLanguages && "${it.id}" !in disabledSources }
             .sortedWith(
                 compareBy(

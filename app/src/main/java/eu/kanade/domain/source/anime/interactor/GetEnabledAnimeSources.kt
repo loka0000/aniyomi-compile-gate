@@ -1,6 +1,7 @@
 package eu.kanade.domain.source.anime.interactor
 
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.data.catalog.CatalogSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -24,6 +25,10 @@ class GetEnabledAnimeSources(
             repository.getAnimeSources(),
         ) { pinnedSourceIds, enabledLanguages, disabledSources, lastUsedSource, sources ->
             sources
+                // The catalogue source is how «آخر المسلسلات» opens an entry, not a catalogue he
+                // browses: it is kept out of every list and every picker, the way it is kept out of
+                // the extension search.
+                .filterNot { CatalogSource.isCatalog(it.id) }
                 .filter { it.lang in enabledLanguages || it.id == LocalAnimeSource.ID }
                 .filterNot { it.id.toString() in disabledSources }
                 .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })

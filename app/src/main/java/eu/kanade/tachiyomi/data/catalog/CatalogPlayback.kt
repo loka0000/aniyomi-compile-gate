@@ -302,6 +302,7 @@ object CatalogPlayback {
         val languages = preferences.enabledLanguages().get()
         val disabled = preferences.disabledAnimeSources().get()
         return Injekt.get<AnimeSourceManager>().getAll()
+            .filterNot { CatalogSource.isCatalog(it.id) }
             .filterIsInstance<AnimeCatalogueSource>()
             .filter { it.lang in languages && "${it.id}" !in disabled }
     }
