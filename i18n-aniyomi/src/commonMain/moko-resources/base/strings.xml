@@ -1087,6 +1087,7 @@
     <string name="episode_options_finding_quality">Choosing a quality…</string>
     <string name="episode_download_quality">Download %1$s</string>
     <string name="screenshot_save_failed">Couldn't save the screenshot</string>
+    <string name="player_watched_mark_set">Set to %1$s</string>
     <string name="screenshot_failed">Couldn't capture the screenshot</string>
     <string name="hidden_video_refused">Hidden. Tap the eye to unhide it.</string>
     <string name="track_entry_missing">Can't find this entry's data. Refresh and try again.</string>

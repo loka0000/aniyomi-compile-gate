@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.constraintlayout.compose.ConstraintLayout
 import androidx.constraintlayout.compose.Dimension
 import eu.kanade.presentation.more.settings.screen.player.custombutton.getButtons
+import eu.kanade.presentation.util.formatEpisodeNumber
+import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.presentation.theme.playerRippleConfiguration
 import eu.kanade.tachiyomi.data.download.anime.VideoSizeResolver
 import eu.kanade.tachiyomi.data.tmdb.TmdbClient
@@ -531,7 +533,15 @@ fun PlayerControls(
                 ) {
                     val invertDuration by playerPreferences.invertDuration().collectAsState()
                     val readAhead by viewModel.readAhead.collectAsState()
-                    val watchedFraction by playerPreferences.progressPreference().collectAsState()
+                    val markContextOf = LocalContext.current
+                    val globalWatchedFraction by playerPreferences.progressPreference().collectAsState()
+                    val playingAnime by viewModel.currentAnime.collectAsState()
+                    // This series' own mark when it has one, the app-wide one after it. Kept in
+                    // state here so a mark he has just dropped is drawn at once.
+                    var seriesWatchedFraction by remember(playingAnime?.id) {
+                        mutableStateOf(playingAnime?.let { playerPreferences.seriesProgress(it.id) })
+                    }
+                    val watchedFraction = seriesWatchedFraction ?: globalWatchedFraction
                     val downloadedFraction by viewModel.downloadFraction.collectAsState()
                     val preciseSeeking by gesturePreferences.playerSmoothSeek().collectAsState()
                     SeekbarWithTimers(
@@ -542,6 +552,18 @@ fun PlayerControls(
                         duration = duration,
                         readAheadValue = readAhead,
                         watchedFraction = watchedFraction,
+                        onWatchedMarkChange = { fraction ->
+                            seriesWatchedFraction = fraction
+                            viewModel.setSeriesWatchedFraction(fraction)
+                            // He is told what it was set to, in the app's own digits.
+                            val markContext = markContextOf.current
+                            markContext.toast(
+                                markContext.stringResource(
+                                    AYMR.strings.player_watched_mark_set,
+                                    formatEpisodeNumber(fraction * 100),
+                                ),
+                            )
+                        },
                         downloadedFraction = downloadedFraction,
                         onValueChange = {
                             viewModel.updateSeekPos(it)
