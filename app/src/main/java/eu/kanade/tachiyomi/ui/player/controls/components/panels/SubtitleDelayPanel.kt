@@ -163,7 +163,12 @@ fun SubtitleDelayPanel(
             onApply = {
                 preferences.subtitlesDelay().set(delay)
                 if (!engineMode && speed in 0.1f..10f) preferences.subtitlesSpeed().set(speed)
-                if (engineMode) onEngineDelayChange(delay)
+                // The series' own offset is what its next episode opens at and it wins over the
+                // app-wide default: on libmpv this wrote only the default, so for a series that
+                // already had an offset of its own the button changed nothing at all.
+                onEngineDelayChange(
+                    if (!engineMode && affectedSubtitle == SubtitleDelayType.Secondary) secondaryDelay else delay,
+                )
             },
             onReset = {
                 delay = 0
