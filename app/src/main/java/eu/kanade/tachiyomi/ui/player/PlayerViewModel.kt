@@ -1810,6 +1810,22 @@ class PlayerViewModel @JvmOverloads constructor(
      */
     private fun publishCastSubtitle() {
         val video = currentVideo.value?.videoUrl ?: return
+        // A cast already running cannot take a subtitle that changes under it: the subtitle reaches a
+        // set burned into the picture, and burning it now would mean stopping the set on a copy it
+        // did not ask for. So the change is said to apply from the next episode or the next start,
+        // and turning it off is said to keep the one this cast already carries.
+        if (CastController.isCastingFromPlayer()) {
+            val carried = CastSubtitleSource.current?.hasSomething == true
+            val index = _selectedSubtitles.value.first
+            val saying = when {
+                index < 0 && carried -> AYMR.strings.cast_subtitle_kept
+                index >= 0 -> AYMR.strings.cast_subtitle_next_time
+                else -> null
+            }
+            if (saying != null) {
+                activity.showToast(activity.stringResource(saying))
+            }
+        }
         val index = _selectedSubtitles.value.first
         CastSubtitleSource.current = if (index >= 0) {
             val track = subtitleTracks.value.firstOrNull { it.id == index }

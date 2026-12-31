@@ -844,7 +844,12 @@
     <string name="cast_screen_unavailable">This phone has no screen cast screen to open.</string>
     <string name="cast_nothing_to_send">Nothing to send yet. Play an episode first.</string>
     <string name="cast_dlna_failed">%1$s did not accept the stream. Try it again, or pick another TV.</string>
+    <string name="cast_subtitle_next_time">A running cast keeps the subtitle it started with: this one shows from the next episode, or when the cast starts again.</string>
+    <string name="cast_subtitle_kept">This cast keeps the subtitle it started with. Turning it off applies from the next episode.</string>
+    <string name="cast_subtitle_burning">Burning the subtitle into the episode first. This reads and re-encodes the whole episode, so it takes a while.</string>
+    <string name="cast_subtitle_not_carried">The subtitle could not be burned in, so the cast starts without it.</string>
     <string name="cast_refused_by_tv">The TV refused the stream (%1$s). Try it again, or pick another TV.</string>
+    <string name="cast_set_slow">The TV took the link and had not started playing it in time. It is probably still loading: try again in a moment.</string>
     <string name="cast_refused_busy">The TV is still taking the last episode. Try again in a moment.</string>
     <string name="cast_refused_by_tv_unknown">The TV refused the stream without saying why. Try it again, or pick another TV.</string>
     <string name="cast_refused_container">The TV cannot play %1$s. Cast an MP4, or download this episode as MP4.</string>

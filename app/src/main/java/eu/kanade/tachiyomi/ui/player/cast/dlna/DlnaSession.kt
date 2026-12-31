@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.player.cast.dlna
 import android.content.Context
 import android.net.Uri
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,6 +16,8 @@ import okhttp3.Headers
 import okhttp3.OkHttpClient
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.feature.service.FeaturePreferences
+import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
@@ -133,6 +136,15 @@ class DlnaSession(
 
     /** Why the last start failed, in the set's own words where it gave any. Null when it went out. */
     var lastFailure: String? = null
+
+    /**
+     * True when the set never said it was playing within the wait, rather than refusing the link.
+     *
+     * A slow set that is still loading answered nothing, and reporting that as a refusal put «رفض
+     * التلفزيون» on a television that had not refused anything.
+     */
+    @Volatile
+    var lastFailureTimedOut: Boolean = false
         private set
 
     /** True when the last failure was this phone's, false when it was the set refusing. */
@@ -150,6 +162,7 @@ class DlnaSession(
         if (closed) return false
         lastFailure = null
         lastFailureIsLocal = false
+        lastFailureTimedOut = false
         // A level taken off the set's own volume belongs to the cast that took it. The next episode
         // on the same set starts from the volume he set the television to, not from six decibels
         // under it - which is what a set left turned down played at, with the bar reading 100%,
@@ -188,6 +201,22 @@ class DlnaSession(
             lastFailureIsLocal = true
             return false
         }
+        // The subtitle is burned before the set is handed a link, not after it started playing one.
+        // A set takes a link and nothing else, so the only way to carry a subtitle is to burn it in -
+        // and burning it once the episode was already playing left him watching a stretch with no
+        // subtitles, then watching the picture stop and start again on a copy that had been
+        // re-encoded under him. The wait is named while it happens; a burn that fails starts the
+        // cast without the subtitle and says so, rather than starting it and switching later.
+        val burned = burnForStart(video)
+        val burnedLink = burned?.let { copy ->
+            relay?.publishFile(Uri.fromFile(copy), "video/mp4")
+        }
+        if (burned != null && burnedLink == null) {
+            context.toast(context.stringResource(AYMR.strings.cast_subtitle_not_carried))
+        }
+        val playUrl = burnedLink ?: url
+        val playMime = if (burnedLink != null) "video/mp4" else mimeType
+        val playLength = if (burnedLink != null) burned?.length() else file?.sizeBytes
         currentTitle = title
         currentVideo = video
         currentEpisodeId = episodeId
@@ -221,9 +250,9 @@ class DlnaSession(
         // stream this phone makes can then always be undone, including the one this cast may start
         // on. The level is only ever taken off here, and a set that will not play the phone's stream
         // gets this back.
-        originalUrl = url
-        originalMime = mimeType
-        originalLength = file?.sizeBytes
+        originalUrl = playUrl
+        originalMime = playMime
+        originalLength = playLength
         // A cast always starts at the stream as it came: the level belongs to the cast that set it,
         // and every caller resets it before it gets here. The branch that started a cast already
         // turned down was therefore never taken - it asked for a stream this phone makes before the
@@ -235,7 +264,7 @@ class DlnaSession(
         // episode change on a connected set.
         switching = true
         val started = try {
-            val accepted = renderer.setStream(url, mimeType, title, file?.sizeBytes)
+            val accepted = renderer.setStream(playUrl, playMime, title, playLength)
             // The set is on the new link now - it stopped the old one to take it - so the stream the
             // last episode was making belongs to nobody and goes with its folder.
             phone.clear()
@@ -268,6 +297,8 @@ class DlnaSession(
                     // within the same bound the copy switch waits.
                     if (!playingWithin(READY_TIMEOUT_MS)) {
                         lastFailure = renderer.lastError
+                        // Nothing was refused: the set simply had not started inside the wait.
+                        lastFailureTimedOut = true
                         false
                     } else {
                         true
@@ -278,29 +309,30 @@ class DlnaSession(
             switching = false
         }
         if (!started) return false
-        // A set takes a link and nothing else, so a subtitle can only reach it burned into the
-        // picture. That is a copy of its own, made while the episode plays, and the set is moved onto
-        // it when it is ready; a burn that fails leaves the cast exactly as it is and says so.
-        carrySubtitle(video)
-        // Nothing is copied here: a copy is made when the level is asked for, and a burn only when a
-        // subtitle is carried. This comment used to describe a copy started at cast time, which the
-        // code no longer does - the wait it described was a wait on every cast, for a level he may
-        // never ask for.
         return true
     }
 
     /**
-     * Asks for the copy the set needs to carry the subtitle it cannot read itself.
+     * Burns the selected subtitle into a copy before the cast starts, and returns it.
      *
-     * A set takes a link and nothing else, so a subtitle reaches it burned into the picture. Nothing
-     * happens when the switch is off or nothing is selected, and a burn that fails leaves the cast
-     * exactly as it is.
+     * Nothing happens when the switch is off, when nothing is selected, or when the selection is for
+     * another video. The wait is named while it runs: a burn reads and re-encodes the whole episode,
+     * so it is minutes on a long one, and a screen that said nothing would look like a cast that
+     * never started.
      */
-    private fun carrySubtitle(video: Video) {
-        if (!Injekt.get<FeaturePreferences>().castSubtitles().get()) return
-        CastSubtitleSource.current
+    private suspend fun burnForStart(video: Video): File? {
+        if (!Injekt.get<FeaturePreferences>().castSubtitles().get()) return null
+        val subtitle = CastSubtitleSource.current
             ?.takeIf { it.videoUrl == video.videoUrl && it.hasSomething }
-            ?.let { prepareBurnedCopy(it, video.headers) }
+            ?: return null
+        context.toast(context.stringResource(AYMR.strings.cast_subtitle_burning))
+        return SubtitleBurn.await(
+            context,
+            subtitle,
+            video.headers,
+            DlnaAudioGain.percent,
+            currentEpisodeId,
+        )
     }
 
     /** Waits for the set to stop loading the link it was handed. */
@@ -861,20 +893,30 @@ class DlnaSession(
             // Not through backToOriginalLink: turning the level off is not a refusal, so the bar must
             // read 100% with no "cannot be turned down" line beside it, and that function marks the
             // level refused.
-            // A copy that carries a burned subtitle is not undone: the level is in its picture as well
-            // as its sound, so putting the set back on the original link takes the subtitle away with
-            // the level, silently. The copy stays and the level stays with it, and the bar says so.
+            // A copy that carries a burned level is undone the same way a stream is: the set goes back
+            // to the link this cast started with, where the level was not baked in. It used to stay on
+            // the copy for ever, so 100% was refused on that set until the next episode started.
             if (servedCopy != null) {
-                logcat(LogPriority.INFO) {
-                    "cast gain: the level is on a burned copy; the subtitle goes with it, so it stays"
+                val position = pendingSeekMs ?: position()?.positionMs ?: lastReportedMs
+                switching = true
+                val restored = try {
+                    restoreOriginalLink(position)
+                } finally {
+                    switching = false
+                    pendingSeekMs = null
                 }
-                // Said on the bar, not swallowed: the press did nothing, and a button that answers
-                // nothing is what he would report as broken. The level itself is not refused - it is
-                // really in the copy's sound - so the number stays and the line explains it.
-                copyHoldsLevel = true
-                return Quiet.PHONE
-            }
-            if (phone.streaming) {
+                if (!restored) {
+                    // The set would not take the original link back. Stopping now would leave the cast
+                    // dead, so it stays on the copy and the bar says the level is in its sound.
+                    logcat(LogPriority.INFO) {
+                        "cast gain: the level is on a burned copy and the original link was not taken back"
+                    }
+                    copyHoldsLevel = true
+                    return Quiet.PHONE
+                }
+                servedCopy = null
+                phone.clear()
+            } else if (phone.streaming) {
                 val position = pendingSeekMs ?: position()?.positionMs ?: lastReportedMs
                 switching = true
                 val restored = try {
@@ -1611,7 +1653,14 @@ private const val NOT_RECORDED = Int.MIN_VALUE
 private const val SUPPORT_ASKS = 3
 
 /** How long a set is given to load the link it was handed. */
-private const val READY_TIMEOUT_MS = 10_000L
+
+/**
+ * How long a set is given to load a link and start playing it.
+ *
+ * Ten seconds was reported as a refusal on sets that were still loading; a set that is slow is not a
+ * set that said no.
+ */
+private const val READY_TIMEOUT_MS = 25_000L
 
 /** How often the set is asked what it is doing while it settles. */
 private const val POLL_MS = 300L

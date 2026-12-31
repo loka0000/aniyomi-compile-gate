@@ -699,7 +699,12 @@
     <string name="cast_google_row">Google Cast (Chromecast)</string>
     <string name="cast_nothing_to_send">مفيش حاجة تتبعت لسه. شغّل حلقة الأول.</string>
     <string name="cast_dlna_failed">التلفزيون %1$s ما قبلش البث. جرّب تاني أو اختار تلفزيون تاني.</string>
+    <string name="cast_subtitle_next_time">البث الشغال بيفضل على الترجمة اللي بدأ بيها: دي هتظهر مع الحلقة الجاية أو لما تبدأ البث من الأول.</string>
+    <string name="cast_subtitle_kept">البث ده هيفضل على الترجمة اللي بدأ بيها. الإطفاء بيتمشي من الحلقة الجاية.</string>
+    <string name="cast_subtitle_burning">بحرق الترجمة في الحلقة الأول. ده بيقرأ ويعيد ترميز الحلقة كلها، فهياخد وقت.</string>
+    <string name="cast_subtitle_not_carried">الترجمة ما اتحرقتش، فالبث هيبدأ من غيرها.</string>
     <string name="cast_refused_by_tv">التلفزيون رفض البث (%1$s). جرّب تاني أو اختار تلفزيون تاني.</string>
+    <string name="cast_set_slow">التلفزيون خد اللينك ولسه ما بدأش التشغيل في الوقت. غالبًا لسه بيحمّل: جرّب تاني بعد شوية.</string>
     <string name="cast_refused_busy">التلفزيون لسه بياخد الحلقة اللي قبلها. جرّب تاني بعد لحظة.</string>
     <string name="cast_refused_by_tv_unknown">التلفزيون رفض البث وما قالش ليه. جرّب تاني أو اختار تلفزيون تاني.</string>
     <string name="cast_refused_container">التلفزيون مش بيشغّل %1$s. ابعت نسخة MP4، أو نزّل الحلقة MP4.</string>

@@ -574,6 +574,9 @@ object CastController : SessionManagerListener<CastSession> {
 
             /** Another send is still handing the set its link, so this one was not sent at all. */
             BUSY,
+
+            /** The set took the link and had not started playing it inside the wait. Not a refusal. */
+            SET_SLOW,
         }
     }
 
@@ -642,15 +645,17 @@ object CastController : SessionManagerListener<CastSession> {
                 ?: context.stringResource(AYMR.strings.cast_refused_by_tv_unknown)
 
         CastRefusal.Reason.BUSY -> context.stringResource(AYMR.strings.cast_refused_busy)
+
+        CastRefusal.Reason.SET_SLOW -> context.stringResource(AYMR.strings.cast_set_slow)
     }
 
     /** Why a DLNA set took nothing, said the way the screens report it. */
-    private fun dlnaRefusal(session: DlnaSession): CastRefusal =
-        if (session.lastFailureIsLocal) {
-            CastRefusal(CastRefusal.Reason.RELAY_FAILED)
-        } else {
-            CastRefusal(CastRefusal.Reason.SET_REFUSED, session.lastFailure)
-        }
+    private fun dlnaRefusal(session: DlnaSession): CastRefusal = when {
+        session.lastFailureIsLocal -> CastRefusal(CastRefusal.Reason.RELAY_FAILED)
+        // A set that was still loading said nothing, so it refused nothing.
+        session.lastFailureTimedOut -> CastRefusal(CastRefusal.Reason.SET_SLOW)
+        else -> CastRefusal(CastRefusal.Reason.SET_REFUSED, session.lastFailure)
+    }
 
     private fun refuse(refusal: CastRefusal): Boolean {
         lastRefusal = refusal
