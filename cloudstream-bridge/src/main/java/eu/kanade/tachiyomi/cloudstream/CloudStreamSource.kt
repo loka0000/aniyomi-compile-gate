@@ -63,6 +63,17 @@ class CloudStreamSource(
 
     override val supportsLatest: Boolean = provider.hasMainPage
 
+    /**
+     * Why the last video request for this provider came back empty, or null when it produced videos.
+     *
+     * The player shows one sentence for every source that has nothing, so a provider that threw, a
+     * provider that answered with no link, and a link that carried nothing to play all read the same.
+     * This is what the screen says beside the provider's name.
+     */
+    @Volatile
+    var lastFailureReason: String? = null
+        private set
+
     /** The last opened records, keyed by entry url, so the episode list does not re-request them. */
     private val loaded = ConcurrentHashMap<String, LoadResponse>()
 
@@ -117,10 +128,11 @@ class CloudStreamSource(
     override suspend fun getVideoList(hoster: Hoster): List<Video> {
         val links = mutableListOf<ExtractorLink>()
         val subtitles = mutableListOf<Track>()
+        var failure: Throwable? = null
 
         // A provider that answers nothing and a provider that throws used to look the same on the
-        // screen - «مافيش فيديوهات متاحة» for both - so the reason is logged with the provider's own
-        // name and the exception it threw, before anything is mapped.
+        // screen - «مفيش فيديوهات متاحة» for both - so the reason is kept for the screen and logged
+        // with the provider's own name.
         val answered = runCatching {
             provider.loadLinks(
                 hoster.hosterUrl,
@@ -129,20 +141,31 @@ class CloudStreamSource(
                 { link -> links += link },
             )
         }.onFailure { throwable ->
+            failure = throwable
             logcat(LogPriority.ERROR, throwable) { "${provider.name}: loadLinks failed" }
         }.getOrDefault(false)
 
-        if (links.isEmpty()) {
+        // A playlist link carries its items and no url of its own; a link with nothing to play is not
+        // a video, and handing it to the player is what "no videos" looked like.
+        val playable = links
+            .filter { it.url.isNotBlank() }
+            .map { it.toVideo(subtitles.toList()) }
+
+        lastFailureReason = if (playable.isNotEmpty()) {
+            null
+        } else {
+            val thrown = failure?.let { it.javaClass.simpleName + (it.message?.let { m -> ": $m" } ?: "") }
             logcat(LogPriority.WARN) {
-                "${provider.name}: no link for ${hoster.hosterUrl} (answered=$answered)"
+                "${provider.name}: no link for ${hoster.hosterUrl} (answered=$answered, thrown=$thrown)"
+            }
+            when {
+                thrown != null -> thrown
+                answered -> "no link in the provider's answer"
+                else -> "the provider did not answer"
             }
         }
 
-        // A playlist link carries its items and no url of its own; a link with nothing to play is
-        // not a video, and handing it to the player is what "no videos" looked like.
-        return links
-            .filter { it.url.isNotBlank() }
-            .map { it.toVideo(subtitles.toList()) }
+        return playable
     }
 
     // The app speaks the suspend API; these exist because the interface still declares them.

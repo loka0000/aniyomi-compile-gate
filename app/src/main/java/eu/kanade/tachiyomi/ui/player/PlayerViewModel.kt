@@ -60,6 +60,7 @@ import eu.kanade.tachiyomi.animesource.model.TileInfo
 import eu.kanade.tachiyomi.animesource.model.TimeStamp
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import eu.kanade.tachiyomi.cloudstream.CloudStreamSource
 import eu.kanade.tachiyomi.data.database.models.anime.Episode
 import eu.kanade.tachiyomi.data.database.models.anime.toDomainEpisode
 import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadManager
@@ -3029,6 +3030,22 @@ class PlayerViewModel @JvmOverloads constructor(
         val stringResource: StringResource,
     ) : Exception(message)
 
+    /**
+     * Says which CloudStream provider had nothing, and why.
+     *
+     * The player shows one sentence for every source without a video, so a plugin that threw and a
+     * plugin that answered with no link read the same. The bridge keeps the reason on the source; this
+     * is where it reaches him, in Arabic and short, instead of a log he never sees.
+     */
+    private fun sayBridgeFailure(source: AnimeSource) {
+        val bridge = source as? CloudStreamSource ?: return
+        val reason = bridge.lastFailureReason ?: return
+        val context = Injekt.get<Application>()
+        withUIContext {
+            context.toast(context.stringResource(AYMR.strings.cloudstream_no_video_reason, bridge.name, reason))
+        }
+    }
+
     suspend fun init(
         animeId: Long,
         initialEpisodeId: Long,
@@ -3252,6 +3269,7 @@ class PlayerViewModel @JvmOverloads constructor(
                         if (selectedHosterVideoIndex.value == Pair(-1, -1)) {
                             val picked = pickInSavedOrder(source)
                             if (picked == null) {
+                                sayBridgeFailure(source)
                                 throw ExceptionWithStringResource(
                                     "No available videos",
                                     AYMR.strings.no_available_videos,
@@ -3259,6 +3277,7 @@ class PlayerViewModel @JvmOverloads constructor(
                             }
                             val (hosterIdx, videoIdx) = picked
                             if (hosterIdx == -1) {
+                                sayBridgeFailure(source)
                                 throw ExceptionWithStringResource(
                                     "No available videos",
                                     AYMR.strings.no_available_videos,
