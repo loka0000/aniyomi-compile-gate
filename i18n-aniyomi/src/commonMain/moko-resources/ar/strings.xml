@@ -1151,6 +1151,7 @@
     <string name="latest_item_status">الحالة: %1$s</string>
     <string name="latest_item_episodes">الحلقات</string>
     <string name="latest_item_episode_number">حلقة %1$d</string>
+    <string name="latest_item_episode_number_season">الموسم %1$d · حلقة %2$d</string>
     <string name="latest_item_no_episodes">الموقع ده ماعندهوش قائمة حلقات للعمل ده</string>
     <string name="latest_item_trailer">الإعلان</string>
     <string name="latest_item_failed">مش قادر أجيب بيانات العمل ده من الموقع دلوقتي</string>

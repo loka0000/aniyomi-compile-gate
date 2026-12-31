@@ -1190,6 +1190,7 @@
     <string name="latest_item_status">Status: %1$s</string>
     <string name="latest_item_episodes">Episodes</string>
     <string name="latest_item_episode_number">Episode %1$d</string>
+    <string name="latest_item_episode_number_season">Season %1$d · Episode %2$d</string>
     <string name="latest_item_no_episodes">The tracker has no episode list for this one</string>
     <string name="latest_item_trailer">Trailer</string>
     <string name="latest_item_failed">The tracker could not be asked about this one right now</string>

@@ -270,7 +270,14 @@ private fun EpisodeRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(AYMR.strings.latest_item_episode_number, episode.number),
+                // The season is part of the label because the row is what picks the season: two
+                // seasons of one series both read «حلقة ١» and only the row said which was which.
+                text = if (episode.season != null) {
+                    val season = episode.season
+                    stringResource(AYMR.strings.latest_item_episode_number_season, season, episode.number)
+                } else {
+                    stringResource(AYMR.strings.latest_item_episode_number, episode.number)
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary,
             )
