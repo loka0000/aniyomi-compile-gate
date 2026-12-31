@@ -329,7 +329,9 @@ class BackupRestorer(
 
         restoreProgress.incrementAndGet()
         notifier.showRestoreProgress(
-            context.stringResource(MR.strings.source_settings),
+            // Its own name: it reported under the source settings label, so the bar said the wrong
+            // step was running while the extensions were being restored.
+            context.stringResource(MR.strings.label_extensions),
             restoreProgress.get(),
             restoreAmount,
             isSync,
