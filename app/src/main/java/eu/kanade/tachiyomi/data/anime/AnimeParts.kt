@@ -814,6 +814,7 @@ object AnimeParts {
         var parts = mutableListOf<Part>()
         var seasonNumber: Int? = null
         var lastKey: String? = null
+        var lastStart: String? = null
         ordered.forEach { node ->
             val named = seasonInTitle(node.title)
             val part = partInTitle(node.title)
