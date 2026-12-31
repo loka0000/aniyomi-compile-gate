@@ -354,6 +354,9 @@ class HlsDownloader(client: OkHttpClient) {
     private fun backoffMillis(attempt: Int): Long = (1L shl (attempt - 1).coerceAtMost(4)) * 1000L
 
     private companion object {
+        /** How much of a segment is read at a time. */
+        const val BUFFER_BYTES = 64 * 1024
+
         const val MAX_RETRIES = 4
 
         /** The most segments fetched at once, whatever the setting says. */

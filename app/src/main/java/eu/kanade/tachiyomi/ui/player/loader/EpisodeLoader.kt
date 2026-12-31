@@ -24,6 +24,19 @@ import java.util.concurrent.ConcurrentHashMap
  * Loader used to retrieve the hosters for a given episode.
  */
 class EpisodeLoader {
+    /**
+     * The episode says it is downloaded, but the file it points at is not there: the folder was
+     * deleted, the card was unmounted, or the grant that reached it was revoked.
+     *
+     * The list came back empty and the player said «مفيش سيرفرات للحلقة دي دلوقتي», which reads as
+     * the extension's fault. It is not the extension's fault, and it is not a server problem.
+     *
+     * A class of its own, not of the companion: the player catches it by this name from another
+     * package, and a class inside the companion is not reached that way.
+     */
+    class DownloadedFileMissing(val reason: Throwable?) :
+        IllegalStateException("the downloaded file is not there", reason)
+
     companion object {
 
         /** How many resolved hoster lists are kept before the cache is dropped. */
@@ -36,16 +49,6 @@ class EpisodeLoader {
          * @param anime the anime of the episode.
          * @param source the source of the anime.
          */
-
-        /**
-         * The episode says it is downloaded, but the file it points at is not there: the folder was
-         * deleted, the card was unmounted, or the grant that reached it was revoked.
-         *
-         * The list came back empty and the player said «مفيش سيرفرات للحلقة دي دلوقتي», which reads as
-         * the extension's fault. It is not the extension's fault, and it is not a server problem.
-         */
-        class DownloadedFileMissing(val reason: Throwable?) :
-            IllegalStateException("the downloaded file is not there", reason)
 
         suspend fun getHosters(episode: Episode, anime: Anime, source: AnimeSource): List<Hoster> {
             val isDownloaded = isDownload(episode, anime)

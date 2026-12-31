@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.aniyomi.AYMR
-import tachiyomi.presentation.core.i18n.stringResource
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException

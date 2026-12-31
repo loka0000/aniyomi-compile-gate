@@ -14,10 +14,10 @@ import kotlinx.coroutines.launch
 import logcat.LogPriority
 import okhttp3.Headers
 import okhttp3.OkHttpClient
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.feature.service.FeaturePreferences
 import tachiyomi.i18n.aniyomi.AYMR
-import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
@@ -218,6 +218,9 @@ class DlnaSession(
         if (subtitleWanted && (burned == null || burnedLink == null)) {
             context.toast(context.stringResource(AYMR.strings.cast_subtitle_not_carried))
         }
+        // Read before the link is chosen: a copy is served as video/mp4 and the original keeps
+        // whatever this source served.
+        val mimeType = file?.mimeType ?: CastStreams.mimeOf(video.videoUrl)
         val playUrl = burnedLink ?: url
         val playMime = if (burnedLink != null) "video/mp4" else mimeType
         val playLength = if (burnedLink != null) burned?.length() else file?.sizeBytes
@@ -245,7 +248,6 @@ class DlnaSession(
         // next episode resumed it at the previous episode's second - and that second is what got
         // written into the new episode's record.
         lastReportedMs = 0L
-        val mimeType = file?.mimeType ?: CastStreams.mimeOf(video.videoUrl)
         // A level he set before casting is in the stream from its first link, so nothing is swapped
         // under the set while it plays. A single file cannot be turned down as it is served, so the
         // set is given the stream this phone makes at that level from the start; a set that will not
