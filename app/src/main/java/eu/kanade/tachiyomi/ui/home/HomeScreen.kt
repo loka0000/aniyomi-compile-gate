@@ -283,11 +283,15 @@ object HomeScreen : Screen() {
                         // unseen episodes - the word for chapters, on an anime count.
                         val counts by produceState(initialValue = 0 to 0) {
                             val pref = Injekt.get<LibraryPreferences>()
+                            // The switch is one of the flows, not a read inside the collect: turning
+                            // it off left the badge on screen until a count happened to change.
                             combine(
                                 pref.newAnimeUpdatesCount().changes(),
                                 pref.newMangaUpdatesCount().changes(),
-                            ) { countAnime, countManga -> countAnime to countManga }
-                                .collectLatest { value = if (pref.newShowUpdatesCount().get()) it else 0 to 0 }
+                                pref.newShowUpdatesCount().changes(),
+                            ) { countAnime, countManga, show ->
+                                if (show) countAnime to countManga else 0 to 0
+                            }.collectLatest { value = it }
                         }
                         val count = counts.first + counts.second
                         if (count > 0) {
