@@ -556,11 +556,11 @@ fun PlayerControls(
                             seriesWatchedFraction = fraction
                             viewModel.setSeriesWatchedFraction(fraction)
                             // He is told what it was set to, in the app's own digits.
-                            val markContext = markContextOf.current
+                            val markContext = markContextOf
                             markContext.toast(
                                 markContext.stringResource(
                                     AYMR.strings.player_watched_mark_set,
-                                    formatEpisodeNumber(fraction * 100),
+                                    formatEpisodeNumber(fraction * 100.0),
                                 ),
                             )
                         },
