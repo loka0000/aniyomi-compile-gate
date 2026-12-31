@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,9 +44,13 @@ import eu.kanade.tachiyomi.ui.player.PlayerAction
 import eu.kanade.tachiyomi.ui.player.controls.CastButton
 import eu.kanade.tachiyomi.ui.player.controls.openCastPicker
 import eu.kanade.tachiyomi.ui.player.engine.PlayerEngineType
+import tachiyomi.domain.feature.service.FeaturePreferences
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.util.collectAsState
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 /**
  * Every option the player has, in one list, drawn from the same enum the strip draws from.
@@ -87,7 +92,12 @@ fun PlayerActionsSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            PlayerAction.entries.forEach { action ->
+            // With casting turned off the row is not offered at all: it opened the picker whatever
+            // the switch said, while the icon beside the sheet returned early.
+            val castEnabled by remember { Injekt.get<FeaturePreferences>() }.cast().collectAsState()
+            PlayerAction.entries
+                .filterNot { it == PlayerAction.Cast && !castEnabled }
+                .forEach { action ->
                 // The cast button is Google's own MediaRoute button: its chooser needs the button
                 // itself, so this row carries the real one instead of a stand-in that opens nothing.
                 if (action == PlayerAction.Cast) {
