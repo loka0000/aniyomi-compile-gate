@@ -61,6 +61,14 @@ object Notifications {
     const val ID_SOCIAL_DOWNLOAD_PROGRESS_FIRST = -208
 
     /**
+     * The first of the per-episode error cards of the downloader.
+     *
+     * Every failure was drawn on one id, so five failures left a single card naming the last of
+     * them. Each failure gets a card of its own from here down.
+     */
+    const val ID_DOWNLOAD_EPISODE_ERROR_FIRST = -209
+
+    /**
      * Notification channel and ids used by the library updater.
      */
     const val CHANNEL_NEW_CHAPTERS_EPISODES = "new_chapters_episodes_channel"
