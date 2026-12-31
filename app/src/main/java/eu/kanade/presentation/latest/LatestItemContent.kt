@@ -34,6 +34,7 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.tachiyomi.data.catalog.CatalogDetail
 import eu.kanade.tachiyomi.data.catalog.CatalogEpisode
 import eu.kanade.tachiyomi.data.catalog.CatalogItem
+import eu.kanade.tachiyomi.data.catalog.CatalogPlayback
 import eu.kanade.tachiyomi.ui.latest.LatestItemScreenModel
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -56,6 +57,8 @@ fun LatestItemContent(
     onBack: () -> Unit,
     onSearch: () -> Unit,
     playingEpisode: Int? = null,
+    /** Why an episode would not play, by episode number, so the row says it instead of a toast. */
+    failures: Map<Int, CatalogPlayback.Result> = emptyMap(),
     onPlay: (CatalogEpisode) -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
@@ -178,6 +181,7 @@ fun LatestItemContent(
                     EpisodeRow(
                         episode = episode,
                         playing = playingEpisode == episode.number,
+                        failure = failures[episode.number],
                         onClick = { onPlay(episode) },
                     )
                 }
@@ -228,42 +232,65 @@ private fun Header(detail: CatalogDetail) {
 private fun EpisodeRow(
     episode: CatalogEpisode,
     playing: Boolean,
+    failure: CatalogPlayback.Result?,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = stringResource(AYMR.strings.latest_item_episode_number, episode.number),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        episode.title?.let { title ->
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                text = title,
+                text = stringResource(AYMR.strings.latest_item_episode_number, episode.number),
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(start = 8.dp),
+                color = MaterialTheme.colorScheme.primary,
             )
+            episode.title?.let { title ->
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            if (playing) {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .width(16.dp)
+                        .height(16.dp),
+                    strokeWidth = 2.dp,
+                )
+            }
+            episode.airDate?.let { date ->
+                Text(
+                    text = writeDate(date),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        if (playing) {
-            CircularProgressIndicator(
-                modifier = Modifier
-                    .padding(start = 8.dp)
-                    .width(16.dp)
-                    .height(16.dp),
-                strokeWidth = 2.dp,
-            )
-        }
-        episode.airDate?.let { date ->
-            Text(
-                text = writeDate(date),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        // The reason stays on the row after the toast would have gone: a press that found nothing has
+        // to leave something behind, and the same row is the way to try again.
+        failure?.let { result ->
+            val reason = when (result) {
+                CatalogPlayback.Result.NoExtension -> AYMR.strings.latest_play_no_extension
+                CatalogPlayback.Result.NoEpisode -> AYMR.strings.latest_play_no_episode
+                CatalogPlayback.Result.NoServer -> AYMR.strings.latest_play_no_server
+                CatalogPlayback.Result.NoVideo -> AYMR.strings.latest_play_no_video
+                CatalogPlayback.Result.TookTooLong -> AYMR.strings.latest_play_took_too_long
+                CatalogPlayback.Result.Started -> null
+            }
+            if (reason != null) {
+                Text(
+                    text = stringResource(reason) + " · " + stringResource(AYMR.strings.latest_play_tap_to_retry),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
         }
     }
 }

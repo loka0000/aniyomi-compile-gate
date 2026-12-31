@@ -136,17 +136,25 @@ object CatalogPlayback {
      */
     private suspend fun candidates(title: String): List<Candidate> = withContext(Dispatchers.IO) {
         val wanted = normalize(title)
+        // The tracker's title carries what an extension's search does not look for: a year in
+        // brackets, the season, the «الفيلم» or «الموسم» word. Both forms are asked, the clean one
+        // first, and the answers are ranked against the tracker's own title.
+        val queries = listOf(searchTitle(title), title).map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
         val sources = enabledSources()
 
         val found = coroutineScope {
             sources.map { source ->
                 async {
-                    val page = withTimeoutOrNull(SEARCH_TIMEOUT_MS) {
-                        runCatching { source.getSearchAnime(1, title, source.getFilterList()) }.getOrNull()
-                    } ?: return@async null
-                    page.animes.firstOrNull { normalize(it.title) == wanted }
+                    val answers = queries.mapNotNull { query ->
+                        withTimeoutOrNull(SEARCH_TIMEOUT_MS) {
+                            runCatching { source.getSearchAnime(1, query, source.getFilterList()) }.getOrNull()
+                        }?.animes.orEmpty()
+                    }.flatten()
+                    answers.firstOrNull { normalize(it.title) == wanted }
                         ?.let { Candidate(source, it) }
-                        ?: page.animes.firstOrNull()?.let { Candidate(source, it) }
+                        ?: answers.firstOrNull()?.let { Candidate(source, it) }
                 }
             }.awaitAll().filterNotNull()
         }
@@ -171,8 +179,11 @@ object CatalogPlayback {
         } ?: return Attempt.NoEpisode
         if (episodes.isEmpty()) return Attempt.NoEpisode
 
+        // The episode with that number, not the row in that place: an episode list can run newest
+        // first, and reading it by position handed him a different episode than the one he pressed.
         val target = episodes.firstOrNull { abs(it.episode_number.toDouble() - number) < 0.01 }
-            ?: episodes.getOrNull(number - 1)
+            ?: episodes.minByOrNull { abs(it.episode_number.toDouble() - number) }
+                ?.takeIf { abs(it.episode_number.toDouble() - number) <= 0.51 }
             ?: return Attempt.NoEpisode
 
         val hosters = withTimeoutOrNull(DETAIL_TIMEOUT_MS) {
@@ -305,5 +316,19 @@ object CatalogPlayback {
             .filterNot { CatalogSource.isCatalog(it.id) }
             .filterIsInstance<AnimeCatalogueSource>()
             .filter { it.lang in languages && "${it.id}" !in disabled }
+    }
+
+    /**
+     * The title as an extension's search wants it: the year and the season words taken off.
+     *
+     * A tracker writes «اسم العمل (2024)» or «اسم العمل Season 2»; an extension indexes the name
+     * alone, and asked for the whole string it answers nothing.
+     */
+    private fun searchTitle(title: String): String {
+        var clean = title
+        clean = clean.replace(Regex("""\s*[\(\[]\s*(19|20)\d{2}\s*[\)\]]\s*"""), " ")
+        clean = clean.replace(Regex("""\s*[-–]\s*(19|20)\d{2}\s*$"""), " ")
+        clean = clean.replace(Regex("""(?i)\s*(season|part|الموسم|الجزء)\s*\d+\s*$"""), " ")
+        return clean.replace(Regex("""\s+"""), " ").trim().ifBlank { title }
     }
 }

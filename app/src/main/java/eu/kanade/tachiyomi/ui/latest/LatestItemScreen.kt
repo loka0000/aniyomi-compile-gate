@@ -18,9 +18,7 @@ import eu.kanade.tachiyomi.data.catalog.CatalogItem
 import eu.kanade.tachiyomi.data.catalog.CatalogPlayback
 import eu.kanade.tachiyomi.ui.browse.anime.source.globalsearch.GlobalAnimeSearchScreen
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
-import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.launch
-import tachiyomi.i18n.aniyomi.AYMR
 import uy.kohesive.injekt.injectLazy
 
 /** The page a catalogue card opens. */
@@ -36,6 +34,7 @@ class LatestItemScreen(
 
         var choosingExtension by remember { mutableStateOf(false) }
         var playingEpisode by remember { mutableStateOf<Int?>(null) }
+        var failures by remember { mutableStateOf<Map<Int, CatalogPlayback.Result>>(emptyMap()) }
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         val playerPreferences: PlayerPreferences by injectLazy()
@@ -46,11 +45,14 @@ class LatestItemScreen(
             onBack = { navigator.pop() },
             onSearch = { choosingExtension = true },
             playingEpisode = playingEpisode,
+            failures = failures,
             onPlay = { episode ->
                 // One play at a time: a second press while the extensions are being asked would
                 // start a second search over the same title.
                 if (playingEpisode == null) {
                     playingEpisode = episode.number
+                    // The old reason goes as the new attempt starts, so the row never shows a stale one.
+                    failures = failures - episode.number
                     scope.launch {
                         val result = CatalogPlayback.play(
                             context = context,
@@ -59,13 +61,10 @@ class LatestItemScreen(
                             externalPlayer = playerPreferences.alwaysUseExternalPlayer().get(),
                         )
                         playingEpisode = null
-                        when (result) {
-                            CatalogPlayback.Result.Started -> Unit
-                            CatalogPlayback.Result.NoExtension -> context.toast(AYMR.strings.latest_play_no_extension)
-                            CatalogPlayback.Result.NoEpisode -> context.toast(AYMR.strings.latest_play_no_episode)
-                            CatalogPlayback.Result.NoServer -> context.toast(AYMR.strings.latest_play_no_server)
-                            CatalogPlayback.Result.NoVideo -> context.toast(AYMR.strings.latest_play_no_video)
-                            CatalogPlayback.Result.TookTooLong -> context.toast(AYMR.strings.latest_play_took_too_long)
+                        // The reason goes on the episode's own row and stays there; a toast would
+                        // have taken it away again before he could read it.
+                        if (result != CatalogPlayback.Result.Started) {
+                            failures = failures + (episode.number to result)
                         }
                     }
                 }

@@ -1151,6 +1151,7 @@
     <string name="latest_play_no_episode">No extension has this episode</string>
     <string name="latest_play_no_video">The extensions that have this title returned no working server</string>
     <string name="latest_play_no_server">The extensions have this episode but no server answered</string>
+    <string name="latest_play_tap_to_retry">tap to try again</string>
     <string name="latest_play_took_too_long">This took too long - try again</string>
     <string name="cloudstream_title">CloudStream repositories</string>
     <string name="cloudstream_enabled">Turn the bridge on</string>
