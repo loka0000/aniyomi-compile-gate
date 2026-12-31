@@ -55,7 +55,10 @@ object VideoSizeResolver {
         cache[url]?.let { return@withContext it }
 
         val client = (source as? AnimeHttpSource)?.client ?: Injekt.get<NetworkHelper>().client
-        val size = runCatching { head(client, url, video.headers) }.getOrNull()
+        // A HEAD that answers 200 with no length is not an answer: it used to come back as 0, which
+        // is not null, so the one byte range was never tried and the row said unknown for a server
+        // that would have answered.
+        val size = runCatching { head(client, url, video.headers) }.getOrNull()?.takeIf { it > 0L }
             ?: runCatching { oneByteRange(client, url, video.headers) }.getOrNull()
 
         size?.takeIf { it > 0L }?.also { cache[url] = it }
@@ -104,6 +107,10 @@ object VideoSizeResolver {
             .build()
         return client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null
+            // A playlist served from a URL that does not end in .m3u8 or .mpd: its own length is not
+            // the episode's, and caching it said «٢٧ كيلوبايت» for a whole episode.
+            val type = response.header("Content-Type").orEmpty()
+            if (type.contains("mpegurl", true) || type.contains("dash+xml", true)) return null
             val contentRange = response.header("Content-Range")
             contentRange?.substringAfterLast('/')?.trim()?.toLongOrNull()
                 ?: if (response.code == 200) response.header("Content-Length")?.toLongOrNull() else null
