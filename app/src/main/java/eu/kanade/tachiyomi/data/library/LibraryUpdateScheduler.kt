@@ -97,14 +97,16 @@ object LibraryUpdateScheduler {
  *
  * An alarm does not survive a reboot, and neither does WorkManager's schedule on a phone that has
  * suspended it: without this, the first update after a restart waits for him to open the app, which
- * is the thing he reported. The pass is not run here - a boot is not a reason to hammer every
- * source - only the schedule is set up again, and a run that is already due is caught up.
+ * is the thing he reported. What runs here is [LibraryUpdateScheduler.onStart], which arms the alarm
+ * again and runs an update that is already due - a restart is a reason to catch up, not to run a
+ * full pass on every boot.
  */
 class BootCompletedReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        val action = intent.action ?: return
-        if (action != Intent.ACTION_BOOT_COMPLETED && action != "android.intent.action.QUICKBOOT_POWERON") return
+        // Only the action the system sends. A quick-boot action is not protected by the framework,
+        // so listening for it let any app on the phone start an update.
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         LibraryUpdateScheduler.onStart(context)
     }
 }

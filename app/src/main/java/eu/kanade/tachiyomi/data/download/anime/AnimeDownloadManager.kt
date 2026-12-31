@@ -508,17 +508,10 @@ class AnimeDownloadManager(
             val animeDir = provider.findEpisodeDirs(emptyList(), anime, source).first
             val removed = mutableListOf<Episode>()
             filteredEpisodes.forEach { episode ->
-                // The folder is looked up by the series' current title, and a source can rename a
-                // series: the files then sit in the folder under the old name and every episode of
-                // it dropped out of the cache while its file stayed on disk. The episode's own
-                // folder is looked for by its contents before it is called gone. The cache itself
-                // is still keyed by title: an id-keyed folder is the complete fix and needs a
-                // migration, so this is a fallback, not the whole answer.
-                // The folder under the current title first, and the by-contents lookup whenever that
-                // one does not hold the episode. It used to be consulted only when the title folder
-                // was missing entirely: with a folder under the new name and the file in the folder
-                // under the old one, nothing was found, the episode was called gone, and the file
-                // stayed on the phone taking space.
+                // The folder is looked up by the series' current title. A source can rename a
+                // series, and its files then sit in the folder under the old name: such an episode
+                // counts as not downloaded here, which loses a cache entry rather than a file. The
+                // cache is still keyed by title, and an id-keyed folder is the complete fix.
                 fun episodeDirIn(dir: UniFile?): UniFile? = dir?.let { folder ->
                     provider.getValidEpisodeDirNames(episode.name, episode.scanlator)
                         .asSequence()

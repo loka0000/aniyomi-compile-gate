@@ -533,7 +533,7 @@ class AnimeLibraryUpdateJob(private val context: Context, workerParams: WorkerPa
             category: Category? = null,
         ): Boolean {
             val wm = context.workManager
-            if (wm.isRunning(TAG)) {
+            if (wm.isRunningOrQueued(WORK_NAME_MANUAL)) {
                 // Already running either as a scheduled or manual job
                 return false
             }
