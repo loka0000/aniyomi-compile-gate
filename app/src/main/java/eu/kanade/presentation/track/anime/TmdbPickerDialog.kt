@@ -54,7 +54,7 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
 /** What has aired of one season, as the row under the name writes it. */
-private data class AiredLine(val aired: Int, val total: Int, val next: String?)
+private data class AiredLine(val aired: Int, val total: Int, val next: String?, val season: Int? = null)
 
 /**
  * The TMDB row in the tracking sheet.
@@ -86,7 +86,9 @@ fun TmdbLinkItem(
         val picked = linked ?: return@produceState
         val key = TmdbClient.key(preferences.apiKey().get())
         if (key.isBlank()) return@produceState
-        val season = picked.seasons.minOrNull() ?: return@produceState
+        // The latest linked season, not the first: with seasons 1 and 2 linked the row reported the
+        // one that had finished, and the number read as the whole series.
+        val season = picked.seasons.maxOrNull() ?: return@produceState
         val episodes = TmdbClient.season(key, picked.id, season)
         if (episodes.isEmpty()) return@produceState
         val today = java.time.LocalDate.now().toString()
@@ -94,7 +96,7 @@ fun TmdbLinkItem(
         val next = episodes
             .firstOrNull { !it.airDate.isNullOrBlank() && it.airDate > today }
             ?.airDate
-        value = AiredLine(aired = out, total = episodes.size, next = next)
+        value = AiredLine(aired = out, total = episodes.size, next = next, season = season)
     }
 
     Row(
@@ -135,8 +137,15 @@ fun TmdbLinkItem(
                 style = MaterialTheme.typography.bodySmall,
             )
             aired?.let { line ->
+                // Which season these numbers are about, named: a bare «aired 12 of 12» on a series
+                // with two linked seasons reads as the whole series being done.
                 Text(
-                    text = stringResource(AYMR.strings.parts_aired, line.aired, line.total),
+                    text = listOfNotNull(
+                        line.season?.let {
+                            stringResource(AYMR.strings.continue_watching_season, formatEpisodeNumber(it.toDouble()))
+                        },
+                        stringResource(AYMR.strings.parts_aired, line.aired, line.total),
+                    ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 // The day the next episode lands, in the same red slot a tracker row uses: the
@@ -216,6 +225,8 @@ fun TmdbPickerDialog(
     var results by remember { mutableStateOf<List<TmdbClient.SearchResult>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
+    // The catalogue could not be asked at all: not the same as asking and finding nothing.
+    var failed by remember { mutableStateOf(false) }
     var opening by remember { mutableStateOf(false) }
     var seasonStep by remember { mutableStateOf<TmdbClient.Title?>(null) }
 
@@ -244,10 +255,15 @@ fun TmdbPickerDialog(
                         enabled = !searching && !opening && key.isNotBlank(),
                         onClick = {
                             searching = true
+                            failed = false
                             scope.launch {
-                                results = TmdbClient.search(key, query)
+                                val found = TmdbClient.search(key, query)
+                                results = found.orEmpty()
+                                // A request that never answered is not an empty catalogue: it says
+                                // so, and it can be asked again.
+                                failed = found == null
                                 searching = false
-                                searched = true
+                                searched = found != null
                             }
                         },
                     ) {
@@ -266,14 +282,18 @@ fun TmdbPickerDialog(
                                             scope.launch {
                                                 val details = TmdbClient.details(key, result.kind, result.id)
                                                 opening = false
-                                                if (details == null || details.seasonCounts.isEmpty()) {
+                                                when {
+                                                    // The request failed. Linking here made a series
+                                                    // with no season that counts nothing, and said
+                                                    // nothing about it - the very state the season
+                                                    // list refuses to produce.
+                                                    details == null -> failed = true
                                                     // A film, or a series TMDB states no seasons for:
                                                     // there is no season to ask about.
-                                                    onPicked(
+                                                    details.seasonCounts.isEmpty() -> onPicked(
                                                         TmdbLink.Choice(result.kind, result.id, result.name),
                                                     )
-                                                } else {
-                                                    seasonStep = details
+                                                    else -> seasonStep = details
                                                 }
                                             }
                                         }
@@ -310,6 +330,7 @@ fun TmdbPickerDialog(
                                 }
                             }
                         }
+                        failed -> Text(stringResource(AYMR.strings.tmdb_pick_failed))
                         searched -> Text(stringResource(AYMR.strings.tmdb_pick_none))
                     }
                 } else {

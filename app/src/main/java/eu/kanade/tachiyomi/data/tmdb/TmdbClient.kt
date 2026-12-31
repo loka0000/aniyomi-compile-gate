@@ -266,12 +266,20 @@ object TmdbClient {
         val posterUrl: String? = null,
     )
 
-    /** Every result for [query], series first then films, for him to pick from. */
-    suspend fun search(apiKey: String, query: String): List<SearchResult> = withContext(Dispatchers.IO) {
+    /**
+     * Every result for [query], series first then films, for him to pick from - or null when the
+     * catalogue could not be asked at all.
+     *
+     * An empty list and a failed request are different things, and the picker used to show both as
+     * «no results»: a mistyped or expired key told him the title did not exist.
+     */
+    suspend fun search(apiKey: String, query: String): List<SearchResult>? = withContext(Dispatchers.IO) {
         if (apiKey.isBlank() || query.isBlank()) return@withContext emptyList()
         val found = mutableListOf<SearchResult>()
+        var answered = false
         for (kind in listOf("tv", "movie")) {
             val json = get(signed("search/$kind?query=${query.encoded()}", apiKey), apiKey) ?: continue
+            answered = true
             val results = json.optJSONArray("results") ?: continue
             for (index in 0 until minOf(results.length(), 10)) {
                 val item = results.optJSONObject(index) ?: continue
@@ -285,7 +293,7 @@ object TmdbClient {
                 found += SearchResult(kind, id, name, date.take(4).takeIf { it.length == 4 }, poster)
             }
         }
-        found
+        found.takeIf { answered }
     }
 
     /** The first result of a search, as a kind/id pair. */
