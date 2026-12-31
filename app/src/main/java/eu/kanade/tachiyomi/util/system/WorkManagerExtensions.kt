@@ -11,9 +11,16 @@ import tachiyomi.core.common.util.system.logcat
 val Context.workManager: WorkManager
     get() = WorkManager.getInstance(this)
 
+/**
+ * Whether work with [tag] is running or waiting to run.
+ *
+ * A periodic work sits in ENQUEUED between its runs, and the catch-up guard that only looked at
+ * RUNNING let an app open enqueue a one-time full update while the scheduled one was still to
+ * come: two passes over every source instead of one.
+ */
 fun WorkManager.isRunning(tag: String): Boolean {
     val list = this.getWorkInfosByTag(tag).get()
-    return list.any { it.state == WorkInfo.State.RUNNING }
+    return list.any { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED }
 }
 
 /**

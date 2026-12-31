@@ -651,8 +651,12 @@ object CloudflareBypass {
                 url.toHttpUrlOrNull()?.host?.let { managedHosts.add(it) }
                 // The browser the clearance was earned with: presenting another one is presenting a
                 // stranger with someone else's cookie, and the site answers with a challenge.
+                // The browser this line was earned with, and every line has its own: applying only
+                // the first one gave every other site the first site's agent after a restart, and
+                // its clearance was refused as a stranger's cookie. The agent kept in memory is the
+                // one the last line names, which is the one a solve will present.
                 parts.getOrNull(2)
-                    ?.takeIf { it.isNotBlank() && cachedUserAgent == null }
+                    ?.takeIf { it.isNotBlank() }
                     ?.let { cachedUserAgent = it }
                 if (url.startsWith("https://", ignoreCase = true)) {
                     // Written as a session cookie: the app puts it back on every start, so nothing

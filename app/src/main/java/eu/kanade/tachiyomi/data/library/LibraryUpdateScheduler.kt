@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import eu.kanade.tachiyomi.data.library.anime.AnimeLibraryUpdateJob
 import eu.kanade.tachiyomi.data.library.manga.MangaLibraryUpdateJob
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import tachiyomi.domain.library.service.LibraryPreferences
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -37,6 +39,19 @@ object LibraryUpdateScheduler {
         val period = interval * 60L * 60L * 1000L
         if (last <= 0L || System.currentTimeMillis() - last >= period) runNow(context)
         arm(context, interval)
+    }
+
+    /**
+     * Watches the interval, so a new one reaches the alarm.
+     *
+     * The periodic work reads the preference every time it is set up, but the alarm carries the
+     * interval in its own extras and re-arms with them: with nothing listening, a new interval was
+     * followed by the job and ignored by the alarm, which kept waking on the old period.
+     */
+    fun watchInterval(scope: kotlinx.coroutines.CoroutineScope, context: Context) {
+        Injekt.get<LibraryPreferences>().autoUpdateInterval().changes()
+            .onEach { onIntervalChanged(context, it) }
+            .launchIn(scope)
     }
 
     /** The interval changed: the alarm follows it, or goes when the update is off. */

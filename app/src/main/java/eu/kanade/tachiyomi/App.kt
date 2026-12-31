@@ -134,6 +134,9 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
         val scope = ProcessLifecycleOwner.get().lifecycleScope
 
+        // A new update interval has to reach the alarm as well as the periodic work.
+        LibraryUpdateScheduler.watchInterval(scope, this)
+
         // Show notification to disable Incognito Mode when it's enabled
         basePreferences.incognitoMode().changes()
             .onEach { enabled ->
