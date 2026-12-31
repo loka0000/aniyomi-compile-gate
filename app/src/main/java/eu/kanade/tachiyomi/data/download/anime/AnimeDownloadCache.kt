@@ -446,9 +446,15 @@ class AnimeDownloadCache(
         updateDiskCacheJob = scope.launchIO {
             delay(1000)
             ensureActive()
-            val bytes = ProtoBuf.encodeToByteArray(rootDownloadsDir)
-            ensureActive()
             try {
+                // Encoded under the same lock every mutation of it takes, and inside the try: it ran
+                // outside both, so a delete or a rebuild during the encode threw
+                // ConcurrentModificationException out of a launchIO with no handler, and the app
+                // closed on its own while he was deleting a download.
+                val bytes = rootDownloadsDirMutex.withLock {
+                    ProtoBuf.encodeToByteArray(rootDownloadsDir)
+                }
+                ensureActive()
                 diskCacheFile.writeBytes(bytes)
             } catch (e: Throwable) {
                 logcat(
