@@ -68,6 +68,15 @@ object HybridHls {
             val source = sources[episodeId]?.takeIf { it.requestedUrl == playlistUrl }
                 ?: load(playlistUrl, headers) ?: return@runCatching null
             sources[episodeId] = source
+            // The list the bytes were saved against, not just the address: a re-served playlist or a
+            // shifted window has the same address and a different order, and this serves segment N
+            // of the new list with the bytes of segment N of the old one. The downloader refuses to
+            // resume in exactly that case, from the same hash, so the two agree here as well.
+            val stored = state.playlistHash
+            if (stored != null && segmentHash(source) != stored) {
+                logcat(LogPriority.INFO) { "hls: the playlist here is not the one the download saved" }
+                return@runCatching null
+            }
             // One playlist is kept for the episode being played and no more: the text is not small,
             // and an episode that is not on screen is not being asked about.
             if (sources.size > MAX_CACHED) sources.keys.removeIf { it != episodeId }
@@ -113,6 +122,31 @@ object HybridHls {
             current = next
         }
         return null
+    }
+
+    /**
+     * The hash the downloader stores for a playlist: its segment list, resolved and in order.
+     *
+     * Read the same way the downloader reads it - a URI line after each #EXTINF, made absolute
+     * against the media playlist - so the two numbers describe the same list.
+     */
+    private fun segmentHash(source: Source): Int? {
+        val base = source.baseUrl.toHttpUrlOrNull() ?: return null
+        val segments = mutableListOf<String>()
+        var expect = false
+        source.text.lineSequence().forEach { raw ->
+            val line = raw.trim()
+            when {
+                line.isEmpty() -> Unit
+                line.startsWith("#EXTINF") -> expect = true
+                line.startsWith("#") -> Unit
+                expect -> {
+                    base.resolve(line)?.let { segments += it.toString() }
+                    expect = false
+                }
+            }
+        }
+        return if (segments.isEmpty()) null else segments.joinToString(",").hashCode()
     }
 
     private fun bestVariant(text: String, playlistUrl: String): String? {
