@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.cloudstream
 
 import com.lagradost.cloudstream3.AnimeLoadResponse
+import com.lagradost.cloudstream3.DubStatus
 import com.lagradost.cloudstream3.Episode
 import com.lagradost.cloudstream3.EpisodeResponse
 import com.lagradost.cloudstream3.LiveStreamLoadResponse
@@ -93,8 +94,9 @@ class CloudStreamSource(
     }
 
     override suspend fun getEpisodeList(anime: SAnime): List<SEpisode> {
-        val response = load(anime.url) ?: return emptyList()
-        return response.toSEpisodes()
+        val ref = EntryRef.of(anime.url)
+        val response = load(ref.url) ?: return emptyList()
+        return response.toSEpisodes(ref.season, ref.variant)
     }
 
     override suspend fun getAnimeEpisodeUpdate(
@@ -109,14 +111,60 @@ class CloudStreamSource(
         return SAnimeEpisodeUpdate(updated, list)
     }
 
+    /**
+     * The seasons and the audio variants of this series, as the entries the page switches between.
+     *
+     * A CloudStream provider states both in one place: every episode carries its season number, and
+     * the lists are kept per audio variant (dubbed, subtitled). Neither reached the page before - it
+     * got the one list and no way to choose - so a series with two seasons showed nothing and a
+     * series with both versions showed one of them without saying which.
+     *
+     * What the provider does not state is not invented: a provider with one season and one variant
+     * produces no list here, and the page shows no control rather than a control with one option.
+     */
     override suspend fun getAnimeSeasonUpdate(
         anime: SAnime,
         seasons: List<SAnime>,
         fetchDetails: Boolean,
         fetchSeasons: Boolean,
     ): SAnimeSeasonUpdate {
-        val updated = if (fetchDetails) load(anime.url)?.toSAnime(anime) ?: anime else anime
-        return SAnimeSeasonUpdate(updated, seasons)
+        val ref = EntryRef.of(anime.url)
+        val response = load(ref.url)
+        val updated = if (fetchDetails && response != null) response.toSAnime(anime) else anime
+        if (!fetchSeasons || response == null) return SAnimeSeasonUpdate(updated, seasons)
+
+        val numbers = response.seasons()
+        val variants = response.variants()
+        if (numbers.size <= 1 && variants.size <= 1) return SAnimeSeasonUpdate(updated, seasons)
+
+        val built = buildList {
+            numbers.sorted().forEach { season ->
+                variants.forEach { variant ->
+                    add(
+                        SAnime.create().also { entry ->
+                            entry.url = EntryRef(ref.url, season, variant).encode()
+                            entry.title = titleOf(updated.title, season, variant, numbers.size, variants.size)
+                            entry.thumbnail_url = updated.thumbnail_url
+                            entry.initialized = false
+                        },
+                    )
+                }
+            }
+        }
+        return SAnimeSeasonUpdate(updated, built)
+    }
+
+    /** The name of one season or variant entry: the season when there is more than one, then the audio. */
+    private fun titleOf(title: String, season: Int?, variant: String?, manySeasons: Int, manyVariants: Int): String {
+        val parts = mutableListOf(title)
+        if (manySeasons > 1 && season != null) parts += season.toString()
+        if (manyVariants > 1 && variant != null) {
+            parts += when (variant) {
+                VARIANT_DUB -> "مدبلج"
+                else -> "مترجم"
+            }
+        }
+        return parts.joinToString(" · ")
     }
 
     override suspend fun getRelatedAnimeList(anime: SAnime): List<AnimeRelation> = emptyList()
@@ -229,18 +277,53 @@ class CloudStreamSource(
      * stream is a single thing to play. Each of those becomes episodes here, in the order the
      * provider gave them.
      */
-    private fun LoadResponse.toSEpisodes(): List<SEpisode> {
-        val episodes = when (this) {
-            is AnimeLoadResponse -> episodes.values.flatten()
+
+    /** Every season number the provider states, with the one it leaves unstated counted as season one. */
+    private fun LoadResponse.seasons(): Set<Int> {
+        if (this !is AnimeLoadResponse) return emptySet()
+        return episodes.values.flatten().map { it.season ?: 1 }.toSet()
+    }
+
+    /** The audio variants the provider keeps lists for, in the names his app uses. */
+    private fun LoadResponse.variants(): Set<String> {
+        if (this !is AnimeLoadResponse) return emptySet()
+        return episodes.keys.mapNotNull { status ->
+            when (status) {
+                DubStatus.Dubbed -> VARIANT_DUB
+                DubStatus.Subbed -> VARIANT_SUB
+                else -> null
+            }
+        }.toSet()
+    }
+
+    /**
+     * The episodes of one entry: only the season and the audio variant that entry stands for, each
+     * with its own number and its own day, in the provider's own order.
+     */
+    private fun LoadResponse.toSEpisodes(season: Int?, variant: String?): List<SEpisode> {
+        val chosen = when (this) {
+            is AnimeLoadResponse ->
+                episodes
+                    .filterKeys { status ->
+                        variant == null ||
+                            when (variant) {
+                                VARIANT_DUB -> status == DubStatus.Dubbed
+                                VARIANT_SUB -> status == DubStatus.Subbed
+                                else -> true
+                            }
+                    }
+                    .values.flatten()
             is TvSeriesLoadResponse -> episodes
             is MovieLoadResponse -> singleStream(dataUrl)
             is LiveStreamLoadResponse -> singleStream(dataUrl)
             else -> emptyList()
         }
 
-        return episodes
+        return chosen
             .filter { it.data.isNotBlank() }
+            .filter { episode -> season == null || (episode.season ?: 1) == season }
             .distinctBy { it.data }
+            .sortedWith(compareBy({ it.season ?: 1 }, { it.episode ?: Int.MAX_VALUE }))
             .mapIndexed { index, episode -> episode.toSEpisode(index) }
     }
 
@@ -276,8 +359,45 @@ class CloudStreamSource(
         )
     }
 
+    /**
+     * What one of this provider's entries stands for: the provider's own url, and - when the series
+     * has more than one - the season and the audio variant the page opened.
+     *
+     * It lives in the url because that is the only thing the app stores per entry; a season entry is
+     * the same provider record seen through one season.
+     */
+    private data class EntryRef(val url: String, val season: Int? = null, val variant: String? = null) {
+        fun encode(): String {
+            val marker = listOfNotNull(
+                season?.let { "season=$it" },
+                variant?.let { "audio=$it" },
+            )
+            return if (marker.isEmpty()) url else url + MARK + marker.joinToString("&")
+        }
+
+        companion object {
+            fun of(raw: String): EntryRef {
+                val at = raw.lastIndexOf(MARK)
+                if (at < 0) return EntryRef(raw)
+                val url = raw.substring(0, at)
+                val query = raw.substring(at + MARK.length)
+                val season = query.split('&')
+                    .firstOrNull { it.startsWith("season=") }
+                    ?.removePrefix("season=")
+                    ?.toIntOrNull()
+                val variant = query.split('&')
+                    .firstOrNull { it.startsWith("audio=") }
+                    ?.removePrefix("audio=")
+                return EntryRef(url, season, variant)
+            }
+        }
+    }
+
     private companion object {
         const val MAX_LOADED = 32
+        const val VARIANT_DUB = "DUB"
+        const val VARIANT_SUB = "SUB"
+        const val MARK = "#cs"
     }
 }
 
