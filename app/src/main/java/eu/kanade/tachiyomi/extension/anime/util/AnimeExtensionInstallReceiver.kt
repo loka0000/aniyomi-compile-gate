@@ -55,7 +55,9 @@ internal class AnimeExtensionInstallReceiver(private val listener: Listener) : B
                     when (val result = getExtensionFromIntent(context, intent)) {
                         is AnimeLoadResult.Success -> listener.onExtensionInstalled(result.extension)
                         is AnimeLoadResult.Untrusted -> listener.onExtensionUntrusted(result.extension)
-                        else -> {}
+                        // An extension that is installed and cannot load is a row with its
+                        // reason, and it has to reach the list now, not at the next app start.
+                        is AnimeLoadResult.Error -> listener.onExtensionFailedToLoad(result)
                     }
                 }
             }
@@ -64,7 +66,9 @@ internal class AnimeExtensionInstallReceiver(private val listener: Listener) : B
                     when (val result = getExtensionFromIntent(context, intent)) {
                         is AnimeLoadResult.Success -> listener.onExtensionUpdated(result.extension)
                         is AnimeLoadResult.Untrusted -> listener.onExtensionUntrusted(result.extension)
-                        else -> {}
+                        // An extension that is installed and cannot load is a row with its
+                        // reason, and it has to reach the list now, not at the next app start.
+                        is AnimeLoadResult.Error -> listener.onExtensionFailedToLoad(result)
                     }
                 }
             }
@@ -124,6 +128,7 @@ internal class AnimeExtensionInstallReceiver(private val listener: Listener) : B
         fun onExtensionInstalled(extension: AnimeExtension.Installed)
         fun onExtensionUpdated(extension: AnimeExtension.Installed)
         fun onExtensionUntrusted(extension: AnimeExtension.Untrusted)
+        fun onExtensionFailedToLoad(error: AnimeLoadResult.Error)
         fun onPackageUninstalled(pkgName: String)
     }
 

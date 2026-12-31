@@ -332,6 +332,10 @@ class AnimeExtensionManager(
      * @param extension The anime extension to be registered.
      */
     private fun registerNewExtension(extension: AnimeExtension.Installed) {
+        // An extension that loads is not a broken one any more, whichever way it came back: an
+        // update that fixed it left the old broken row in the list, and its X uninstalled the
+        // working extension.
+        clearLoadFailure(extension.pkgName)
         installedExtensionsMapFlow.value += extension
     }
 
@@ -342,6 +346,7 @@ class AnimeExtensionManager(
      * @param extension The anime extension to be registered.
      */
     private fun registerUpdatedExtension(extension: AnimeExtension.Installed) {
+        clearLoadFailure(extension.pkgName)
         installedExtensionsMapFlow.value += extension
     }
 
@@ -354,6 +359,21 @@ class AnimeExtensionManager(
     private fun unregisterAnimeExtension(pkgName: String) {
         installedExtensionsMapFlow.value -= pkgName
         untrustedExtensionsMapFlow.value -= pkgName
+        // The row goes with the package: a broken one left behind stays on the list until the next
+        // start, and its X then presses a package that is already gone.
+        clearLoadFailure(pkgName)
+    }
+
+    /** Records that a package is installed and cannot be loaded, as the list will draw it. */
+    private fun recordLoadFailure(error: AnimeLoadResult.Error) {
+        if (error.pkgName.isBlank()) return
+        failedExtensionsMapFlow.value = failedExtensionsMapFlow.value + (error.pkgName to error)
+    }
+
+    /** Forgets a package's broken row, because it loads now or it is gone. */
+    private fun clearLoadFailure(pkgName: String) {
+        if (pkgName.isBlank()) return
+        failedExtensionsMapFlow.value = failedExtensionsMapFlow.value - pkgName
     }
 
     /**
@@ -374,6 +394,15 @@ class AnimeExtensionManager(
         override fun onExtensionUntrusted(extension: AnimeExtension.Untrusted) {
             installedExtensionsMapFlow.value -= extension.pkgName
             untrustedExtensionsMapFlow.value += extension
+            // Untrusted is not broken: it has its own row, with its own way to be trusted.
+            clearLoadFailure(extension.pkgName)
+            updatePendingUpdatesCount()
+        }
+
+        override fun onExtensionFailedToLoad(error: AnimeLoadResult.Error) {
+            installedExtensionsMapFlow.value -= error.pkgName
+            untrustedExtensionsMapFlow.value -= error.pkgName
+            recordLoadFailure(error)
             updatePendingUpdatesCount()
         }
 

@@ -55,7 +55,9 @@ internal class MangaExtensionInstallReceiver(private val listener: Listener) : B
                     when (val result = getExtensionFromIntent(context, intent)) {
                         is MangaLoadResult.Success -> listener.onExtensionInstalled(result.extension)
                         is MangaLoadResult.Untrusted -> listener.onExtensionUntrusted(result.extension)
-                        else -> {}
+                        // An extension that is installed and cannot load is a row with its
+                        // reason, and it has to reach the list now, not at the next app start.
+                        is MangaLoadResult.Error -> listener.onExtensionFailedToLoad(result)
                     }
                 }
             }
@@ -64,7 +66,9 @@ internal class MangaExtensionInstallReceiver(private val listener: Listener) : B
                     when (val result = getExtensionFromIntent(context, intent)) {
                         is MangaLoadResult.Success -> listener.onExtensionUpdated(result.extension)
                         is MangaLoadResult.Untrusted -> listener.onExtensionUntrusted(result.extension)
-                        else -> {}
+                        // An extension that is installed and cannot load is a row with its
+                        // reason, and it has to reach the list now, not at the next app start.
+                        is MangaLoadResult.Error -> listener.onExtensionFailedToLoad(result)
                     }
                 }
             }
@@ -124,6 +128,7 @@ internal class MangaExtensionInstallReceiver(private val listener: Listener) : B
         fun onExtensionInstalled(extension: MangaExtension.Installed)
         fun onExtensionUpdated(extension: MangaExtension.Installed)
         fun onExtensionUntrusted(extension: MangaExtension.Untrusted)
+        fun onExtensionFailedToLoad(error: MangaLoadResult.Error)
         fun onPackageUninstalled(pkgName: String)
     }
 
