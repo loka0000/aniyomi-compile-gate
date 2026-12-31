@@ -1208,10 +1208,15 @@ object AnimeParts {
             id = id,
             title = title,
             episodes = optInt("episodes").takeIf { it > 0 },
+            // Only a show the catalogue calls finished is finished. A hiatus and a cancellation
+            // both used to fall into this branch, and a show paused at twelve of twenty-four read
+            // «aired 24 of 24, finished» and was struck through - the one wrong that stops him
+            // looking for the next episode.
             state = when (status) {
                 "RELEASING" -> State.AIRING
                 "NOT_YET_RELEASED" -> State.NOT_YET
-                else -> State.FINISHED
+                "FINISHED" -> State.FINISHED
+                else -> State.UNKNOWN
             },
             aired = aired,
             startDate = start,
