@@ -159,7 +159,10 @@ class DlnaRelay(
         val wasOwn = targets[token]?.own == true
         targets[token] = Target(url, headers, own = own || wasOwn)
         val declared = declaredType?.substringBefore(';')?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-        if (declared != null) types[token] = declared
+        // Kept in step with the link, not only added to: a token published again with no declared
+        // type used to be served with the type, the Content-Type and the playlist decision of the
+        // link that held it before.
+        if (declared != null) types[token] = declared else types.remove(token)
         pinned?.add(token)
         trimPublished(token, pinned ?: emptySet())
         return "http://$host:$listeningPort/s/$token.${CastStreams.extensionOf(declared ?: CastStreams.mimeOf(url))}"
