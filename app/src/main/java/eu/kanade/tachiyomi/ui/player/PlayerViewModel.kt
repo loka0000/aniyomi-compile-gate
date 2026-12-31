@@ -1833,27 +1833,31 @@ class PlayerViewModel @JvmOverloads constructor(
             }
         }
         val index = _selectedSubtitles.value.first
-        CastSubtitleSource.current = if (index >= 0) {
+        val added = if (index >= 0) {
             val track = subtitleTracks.value.firstOrNull { it.id == index }
-            val added = track?.let { selected ->
-                addedTracks.firstOrNull { !it.isAudio && it.label == selected.name }
+            track?.let { selected -> addedTracks.firstOrNull { !it.isAudio && it.label == selected.name } }
+        } else {
+            null
+        }
+        if (added != null && added.uri.startsWith("http")) {
+            // The usual CloudStream subtitle is an address, not a file, and it used to be read as
+            // one: its path alone was kept, so the television was given a path nothing could open -
+            // no text track on a Chromecast, and a burn that aimed at an index inside the episode
+            // instead. Fetched here first, and published when it is on the phone.
+            viewModelScope.launch {
+                val local = translationSource(added) ?: return@launch
+                // A pick that changed while the fetch ran wins over this one.
+                if (_selectedSubtitles.value.first != index) return@launch
+                CastSubtitleSource.current = CastSubtitle(
+                    videoUrl = video,
+                    filePath = local.absolutePath,
+                    fontSize = castSubtitleFontSize(),
+                )
             }
-            if (added != null && added.uri.startsWith("http")) {
-                // The usual CloudStream subtitle is an address, not a file, and it used to be read
-                // as one: its path alone was kept, so the television was given a path nothing could
-                // open - no text track on a Chromecast, and a burn that aimed at an index inside the
-                // episode instead. Fetched here first, and published when it is on the phone.
-                viewModelScope.launch {
-                    val local = translationSource(added) ?: return@launch
-                    // A pick that changed while the fetch ran wins over this one.
-                    if (_selectedSubtitles.value.first != index) return@launch
-                    CastSubtitleSource.current = CastSubtitle(
-                        videoUrl = video,
-                        filePath = local.absolutePath,
-                        fontSize = castSubtitleFontSize(),
-                    )
-                }
-            } else if (added != null) {
+            return
+        }
+        CastSubtitleSource.current = if (index >= 0) {
+            if (added != null) {
                 // A file he picked, or one fetched for the episode, is not inside the video: the
                 // burn reads it by path. Sent as an embedded index it named a stream that is not
                 // there, so the TV drew nothing.
