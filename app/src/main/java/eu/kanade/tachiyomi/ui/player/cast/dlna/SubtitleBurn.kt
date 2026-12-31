@@ -180,6 +180,8 @@ object SubtitleBurn {
         levelPercent: Int = 100,
         episodeId: Long = 0L,
         onProgress: (Float) -> Unit = {},
+        /** True when the cast this burn is for has been closed under it. */
+        isCancelled: () -> Boolean = { false },
     ): File? = withContext(Dispatchers.IO) {
         if (!subtitle.hasSomething) return@withContext null
         val level = levelPercent.coerceIn(1, 100)
@@ -264,7 +266,10 @@ object SubtitleBurn {
             var waited = 0L
             // Its own burn, not the process-wide flag: a later burn taking the flag while this one
             // was still waiting ended this wait and returned null for a burn that was still running.
-            while (holding(burnId) && waited < BURN_TIMEOUT_MS) {
+            // The cast can end while this runs - he presses stop during a burn of a whole episode -
+            // and the wait used to run to the 45 minute cap: the stop was queued behind the burn
+            // because the burn runs under the session's own lock.
+            while (holding(burnId) && waited < BURN_TIMEOUT_MS && !isCancelled()) {
                 kotlinx.coroutines.delay(1_000)
                 waited += 1_000
                 val measurable = totalMs > 0L || expectedBytes(subtitle) > 1f

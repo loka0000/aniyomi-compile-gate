@@ -336,6 +336,9 @@ class DlnaSession(
             video.headers,
             DlnaAudioGain.percent,
             currentEpisodeId,
+            // A stop during the burn ends it here rather than waiting for the whole episode to be
+            // re-encoded: this runs under the session's lock, so the stop was queued behind it.
+            isCancelled = { closed },
         )
     }
 
