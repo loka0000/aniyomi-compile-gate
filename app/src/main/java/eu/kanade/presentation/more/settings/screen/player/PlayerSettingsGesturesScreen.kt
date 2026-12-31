@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.SearchableSettings
+import eu.kanade.presentation.util.formatEpisodeNumber
 import eu.kanade.tachiyomi.ui.player.SingleActionGesture
 import eu.kanade.tachiyomi.ui.player.settings.GesturePreferences
 import kotlinx.collections.immutable.persistentListOf
@@ -105,7 +106,12 @@ object PlayerSettingsGesturesScreen : SearchableSettings {
                 ),
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(AYMR.strings.pref_default_intro_length),
-                    subtitle = "${defaultSkipIntroLength}s",
+                    // Through the app's number formatter, like the audio screen: "${defaultSkipIntroLength}s"
+                    // was a Latin number and a Latin «s» in an Arabic screen.
+                    subtitle = stringResource(
+                        AYMR.strings.pref_skip_seconds,
+                        formatEpisodeNumber(defaultSkipIntroLength.toDouble()),
+                    ),
                     onClick = { showDialog = true },
                 ),
                 Preference.PreferenceItem.ListPreference(

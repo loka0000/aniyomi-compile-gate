@@ -72,6 +72,7 @@
     <string name="pref_intro_length">طول مدة تخطي المقدمة</string>
     <string name="pref_skip_length">إضغط مرتين لتخطي المقدمة</string>
     <string name="pref_skip_disable">تعطيل</string>
+    <string name="pref_skip_seconds">%1$s ث</string>
     <string name="pref_skip_30">30 ث</string>
     <string name="pref_skip_20">20 ث</string>
     <string name="pref_skip_10">10 ث</string>
