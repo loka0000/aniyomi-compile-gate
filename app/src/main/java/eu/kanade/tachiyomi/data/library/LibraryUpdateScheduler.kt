@@ -1,0 +1,94 @@
+package eu.kanade.tachiyomi.data.library
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import eu.kanade.tachiyomi.data.library.anime.AnimeLibraryUpdateJob
+import eu.kanade.tachiyomi.data.library.manga.MangaLibraryUpdateJob
+import tachiyomi.domain.library.service.LibraryPreferences
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
+/**
+ * The library update, kept honest on a phone that does not keep it.
+ *
+ * The periodic work is the ordinary road, but a job is the first thing a manufacturer's battery
+ * manager suspends - MagicOS does it as soon as the app is swiped from recents - and Doze holds it
+ * until a maintenance window. So two things happen beside it: an update that is already due runs
+ * when the app is opened, and an alarm re-arms itself and asks for the update, because an alarm
+ * survives Doze where a job waits. Neither one replaces the periodic work, and neither changes what
+ * the interval means: it is still the number of hours he set.
+ */
+object LibraryUpdateScheduler {
+
+    private const val REQUEST_CODE = 4711
+
+    /** Called once at app start: a missed update runs now, and the alarm is armed again. */
+    fun onStart(context: Context) {
+        val preferences = Injekt.get<LibraryPreferences>()
+        val interval = preferences.autoUpdateInterval().get()
+        if (interval <= 0) {
+            cancel(context)
+            return
+        }
+        val last = preferences.lastUpdatedTimestamp().get()
+        val period = interval * 60L * 60L * 1000L
+        if (last <= 0L || System.currentTimeMillis() - last >= period) runNow(context)
+        arm(context, interval)
+    }
+
+    /** The interval changed: the alarm follows it, or goes when the update is off. */
+    fun onIntervalChanged(context: Context, interval: Int) {
+        if (interval <= 0) cancel(context) else arm(context, interval)
+    }
+
+    fun runNow(context: Context) {
+        AnimeLibraryUpdateJob.startNow(context)
+        MangaLibraryUpdateJob.startNow(context)
+    }
+
+    private fun arm(context: Context, intervalHours: Int) {
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val at = System.currentTimeMillis() + intervalHours * 60L * 60L * 1000L
+        runCatching {
+            // Inexact and allowed while idle: no permission, no exact-time budget, and it is the one
+            // scheduling the platform does not put off for an app it has decided to keep asleep.
+            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context, intervalHours))
+        }
+    }
+
+    private fun cancel(context: Context) {
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        runCatching { manager.cancel(pending(context, 0)) }
+    }
+
+    private fun pending(context: Context, intervalHours: Int): PendingIntent {
+        val intent = Intent(context, LibraryUpdateAlarmReceiver::class.java)
+            .putExtra(LibraryUpdateAlarmReceiver.EXTRA_INTERVAL, intervalHours)
+        return PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+}
+
+/** The alarm's own end: ask for the update, then arm the next one. */
+class LibraryUpdateAlarmReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val interval = intent.getIntExtra(EXTRA_INTERVAL, 0)
+            .takeIf { it > 0 }
+            ?: Injekt.get<LibraryPreferences>().autoUpdateInterval().get()
+        if (interval <= 0) return
+        LibraryUpdateScheduler.runNow(context)
+        LibraryUpdateScheduler.onIntervalChanged(context, interval)
+    }
+
+    companion object {
+        const val EXTRA_INTERVAL = "interval"
+    }
+}

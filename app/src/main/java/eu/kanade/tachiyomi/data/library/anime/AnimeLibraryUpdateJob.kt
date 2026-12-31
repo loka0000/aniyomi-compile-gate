@@ -499,7 +499,8 @@ class AnimeLibraryUpdateJob(private val context: Context, workerParams: WorkerPa
                     // 'networkRequest' only applies to Android 9+, otherwise 'networkType' is used
                     .setRequiredNetworkRequest(networkRequestBuilder.build(), networkType)
                     .setRequiresCharging(DEVICE_CHARGING in restrictions)
-                    .setRequiresBatteryNotLow(true)
+                    // Not gated on the battery: it is one more thing that holds the update back on a
+                    // phone that already holds it back, and the update itself is cheap.
                     .build()
 
                 val request = PeriodicWorkRequestBuilder<AnimeLibraryUpdateJob>(
