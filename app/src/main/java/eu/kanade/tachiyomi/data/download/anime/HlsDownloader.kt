@@ -258,8 +258,13 @@ class HlsDownloader(client: OkHttpClient) {
         // The quality he picked, honoured: the tallest rendition at or below it, or the smallest one
         // when every rendition is above it. Without a pick, the tallest, as before.
         val chosen = if (wantedHeight != null) {
-            variants.filter { it.height != null && it.height <= wantedHeight }.maxByOrNull { it.height!! }
-                ?: variants.minByOrNull { it.height ?: Int.MAX_VALUE }
+            val named = variants.filter { it.height != null }
+            named.filter { it.height!! <= wantedHeight }.maxByOrNull { it.height!! }
+                // Every rendition is above the pick: the smallest of them is the closest to it.
+                ?: named.minByOrNull { it.height!! }
+                // No rendition names a height at all, so the pick cannot be matched: the largest is
+                // taken by bandwidth. The first in the list - usually the smallest - was taken
+                // before, while the row still said the height he picked.
                 ?: variants.maxByOrNull { it.bandwidth }
         } else {
             variants.maxByOrNull { it.bandwidth }
