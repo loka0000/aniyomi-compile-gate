@@ -428,7 +428,9 @@ class CloudStreamSource(
             // constructor every installed extension is built against. Only the two manifests are
             // carried: the plain type says "video/mp4" whatever the file really is.
             memo = if (type == ExtractorLinkType.M3U8 || type == ExtractorLinkType.DASH) {
-                buildJsonObject { put(MIME_TYPE_KEY, type.mimeType) }
+                // The library's own getter, called as a function: it is not a Kotlin property
+                // there, so `.mimeType` does not resolve.
+                buildJsonObject { put(MIME_TYPE_KEY, type.getMimeType()) }
             } else {
                 // The constructor's own default, spelled the way this module's serialization
                 // version has it: JsonObject.EMPTY is not in the one the CloudStream library brings.
