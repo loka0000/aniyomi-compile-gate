@@ -2927,7 +2927,9 @@ class PlayerViewModel @JvmOverloads constructor(
         PartialStreamServer.stop()
         flushWatchedEpisodes()
         if (currentEpisode.value != null) {
-            saveWatchingProgress(currentEpisode.value!!)
+            // The live position first, so the decision below is made from where he actually left it.
+            saveCurrentEpisodeWatchingProgress()
+            decideWatchedOnLeave()
             episodeToDownload?.let {
                 downloadManager.addDownloadsToStartOfQueue(listOf(it))
             }
@@ -4070,13 +4072,11 @@ class PlayerViewModel @JvmOverloads constructor(
 
         // Without a length there is no end to have reached.
         if (totalSeconds <= 0L) return
-        val progress = playerPreferences.progressPreference().get()
-        // While it casts, this position is the phone's own and not what is being watched: the TV's
-        // end is what completes the episode, and it arrives through onCastEpisodeFinished. Without
-        // this guard a seek past his threshold during a cast ran the phone's end-of-episode work,
-        // which with delete-after-watching on queued the file the TV was still reading.
-        val completed = !CastController.isCastingFromPlayer() && seconds >= totalSeconds * progress
-        afterTheSecond(seconds, totalSeconds, completed = completed)
+        // Reaching the mark here decides nothing. He asked for the decision to be made when he
+        // leaves the player, from the position at that moment: an episode that reached the mark and
+        // was then rewound is not a watched episode, and latching it at the moment of crossing said
+        // it was. The download ahead still runs from this position, which is a separate question.
+        afterTheSecond(seconds, totalSeconds, completed = false)
     }
 
     /**
@@ -4111,6 +4111,33 @@ class PlayerViewModel @JvmOverloads constructor(
      * The TV reached the end of the episode: the same work the phone does at its own end, so a
      * deletion after watching happens whichever screen played it.
      */
+    /** The mark this series counts as watched at: its own when it has one, the app-wide one after. */
+    private fun watchedFraction(): Float =
+        currentAnimeId()?.let { playerPreferences.seriesProgress(it) }
+            ?: playerPreferences.progressPreference().get()
+
+    /** Keeps a mark he set on the seek bar for this series alone. */
+    fun setSeriesWatchedFraction(fraction: Float) {
+        currentAnimeId()?.let { playerPreferences.setSeriesProgress(it, fraction) }
+    }
+
+    /**
+     * Marks the episode watched if he left it at or past the mark.
+     *
+     * Called as the player goes away, from the position the engine last reported, so the answer is
+     * the one the picture showed: the same test the deletion after watching uses, because both read
+     * this decision.
+     */
+    private fun decideWatchedOnLeave() {
+        val episode = currentEpisode.value ?: return
+        // While it casts, the TV is what is being watched and its own end is the end.
+        if (CastController.isCastingFromPlayer()) return
+        val total = episode.total_seconds
+        if (total <= 0L) return
+        if (episode.last_second_seen < total * watchedFraction()) return
+        afterTheSecond(episode.last_second_seen, total, completed = true)
+    }
+
     fun onCastEpisodeFinished(episodeId: Long) {
         val episode = currentEpisode.value ?: return
         // The player can have moved on while the TV was finishing the old episode - picking an
@@ -4118,6 +4145,10 @@ class PlayerViewModel @JvmOverloads constructor(
         // this one. The same check the cast's own watched mark makes.
         if (episode.id != episodeId) return
         val total = if (duration.value > 0f) (duration.value * 1000L).toLong() else episode.total_seconds
+        // The same test as the phone's: the TV's own last position against the mark. It used to
+        // count the episode watched merely for reaching the end of the stream, which the phone no
+        // longer does - his rule is that casting marks and deletes exactly as the player does.
+        if (total <= 0L || episode.last_second_seen < total * watchedFraction()) return
         afterTheSecond(episode.last_second_seen, total, completed = true)
     }
 

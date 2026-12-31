@@ -59,6 +59,18 @@ class PlayerPreferences(
     )
 
     fun progressPreference() = preferenceStore.getFloat("pref_progress_preference", 0.85F)
+
+    /**
+     * The watched mark kept for one series, or null when it follows the app-wide one.
+     *
+     * A mark set on the seek bar belongs to the series he set it on: one series can be counted as
+     * seen earlier than another, and the app-wide value is what a series without one uses.
+     */
+    fun seriesProgress(animeId: Long): Float? =
+        preferenceStore.getFloat("pref_series_progress_$animeId", -1f).get().takeIf { it in 0.01f..0.99f }
+
+    fun setSeriesProgress(animeId: Long, fraction: Float?) =
+        preferenceStore.getFloat("pref_series_progress_$animeId", -1f).set(fraction ?: -1f)
     fun defaultPlayerOrientationType() = preferenceStore.getEnum(
         "pref_default_player_orientation_type_key",
         PlayerOrientation.SensorLandscape,
