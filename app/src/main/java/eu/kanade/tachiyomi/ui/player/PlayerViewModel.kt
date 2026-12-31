@@ -60,6 +60,7 @@ import eu.kanade.tachiyomi.animesource.model.TileInfo
 import eu.kanade.tachiyomi.animesource.model.TimeStamp
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import eu.kanade.tachiyomi.cloudstream.CloudStreamFailure
 import eu.kanade.tachiyomi.cloudstream.CloudStreamSource
 import eu.kanade.tachiyomi.data.database.models.anime.Episode
 import eu.kanade.tachiyomi.data.database.models.anime.toDomainEpisode
@@ -3067,8 +3068,20 @@ class PlayerViewModel @JvmOverloads constructor(
         val bridge = source as? CloudStreamSource ?: return
         val reason = bridge.lastFailureReason ?: return
         val context = Injekt.get<Application>()
+        // The bridge says which of the three happened; the sentence is the app's, in Arabic.
+        val said = when (reason) {
+            CloudStreamFailure.THREW -> AYMR.strings.cloudstream_failure_threw
+            CloudStreamFailure.NO_LINK -> AYMR.strings.cloudstream_failure_no_link
+            CloudStreamFailure.NO_ANSWER -> AYMR.strings.cloudstream_failure_no_answer
+        }
         activity.runOnUiThread {
-            context.toast(context.stringResource(AYMR.strings.cloudstream_no_video_reason, bridge.name, reason))
+            context.toast(
+                context.stringResource(
+                    AYMR.strings.cloudstream_no_video_reason,
+                    bridge.name,
+                    context.stringResource(said),
+                ),
+            )
         }
     }
 

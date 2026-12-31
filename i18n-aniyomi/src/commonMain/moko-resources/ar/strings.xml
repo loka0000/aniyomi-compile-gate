@@ -1124,6 +1124,9 @@
     <string name="cloudstream_repository_plugins">%1$s إضافة</string>
     <string name="cloudstream_remove">إزالة</string>
     <string name="cloudstream_install">تثبيت</string>
+    <string name="cloudstream_failure_threw">الإضافة وقعت وهي بترد</string>
+    <string name="cloudstream_failure_no_link">الإضافة ردت من غير أي لينك يتشغّل</string>
+    <string name="cloudstream_failure_no_answer">الإضافة مردّتش خالص</string>
     <string name="cloudstream_no_video_reason">«%1$s» ما رجّعش فيديو: %2$s</string>
     <string name="cloudstream_plugin_language_hidden">الإضافة دي لغتها %1$s، ومش مفعّلة عندك، فمصادرها مش بتظهر في التصفح ولا البحث.</string>
     <string name="cloudstream_plugin_providers">%1$s مزوّد</string>

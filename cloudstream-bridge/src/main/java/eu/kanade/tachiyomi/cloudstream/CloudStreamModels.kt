@@ -185,3 +185,15 @@ sealed interface CloudStreamRepositoryResult {
         }
     }
 }
+
+/** Why a provider had no video for an episode, as a code the player turns into its own words. */
+enum class CloudStreamFailure {
+    /** The provider's own call threw. */
+    THREW,
+
+    /** The provider answered, and its answer held nothing to play. */
+    NO_LINK,
+
+    /** The provider did not answer at all. */
+    NO_ANSWER,
+}

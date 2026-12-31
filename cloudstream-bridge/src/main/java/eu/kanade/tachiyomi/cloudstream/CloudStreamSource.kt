@@ -75,7 +75,7 @@ class CloudStreamSource(
      * This is what the screen says beside the provider's name.
      */
     @Volatile
-    var lastFailureReason: String? = null
+    var lastFailureReason: CloudStreamFailure? = null
         private set
 
     /** The last opened records, keyed by entry url, so the episode list does not re-request them. */
@@ -224,6 +224,8 @@ class CloudStreamSource(
             .distinctBy { "${it.quality}|${it.url}" }
             .map { it.toVideo(subtitles.toList()) }
 
+        // The reason is a code, not a sentence: it is read on a screen that speaks Arabic, and a
+        // sentence built here could never be translated. The log keeps the whole of it.
         lastFailureReason = if (playable.isNotEmpty()) {
             null
         } else {
@@ -232,9 +234,9 @@ class CloudStreamSource(
                 "${provider.name}: no link for $url (answered=$answered, thrown=$thrown)"
             }
             when {
-                thrown != null -> thrown
-                answered -> "no link in the provider's answer"
-                else -> "the provider did not answer"
+                thrown != null -> CloudStreamFailure.THREW
+                answered -> CloudStreamFailure.NO_LINK
+                else -> CloudStreamFailure.NO_ANSWER
             }
         }
 
