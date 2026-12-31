@@ -66,7 +66,13 @@ object CatalogFeeds {
         }
         val row = runCatching { read(section, tmdbKey.trim()) }
             .getOrElse { CatalogRow(section, emptyList(), failed = true) }
-        synchronized(cache) { cache[cacheKey] = Cached(System.currentTimeMillis(), row) }
+        // Only a row that was actually read is kept. A row that failed - the network was down, a key
+        // was refused, a tracker answered an error - used to be cached like a good one and served
+        // for half an hour after the reason was gone, so opening the page again showed the same
+        // failure while the same request would have worked.
+        if (!row.failed) {
+            synchronized(cache) { cache[cacheKey] = Cached(System.currentTimeMillis(), row) }
+        }
         return row
     }
 

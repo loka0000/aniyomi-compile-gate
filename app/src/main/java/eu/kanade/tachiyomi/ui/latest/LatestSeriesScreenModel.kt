@@ -38,6 +38,9 @@ class LatestSeriesScreenModel(
 
     private var loadJob: Job? = null
 
+    /** The TMDB key the rows on screen were read with, so a new key never reuses the old rows. */
+    private var lastKey: String? = null
+
     init {
         mutableState.update { it.copy(order = CatalogSection.orderFrom(preferences.sectionOrder().get())) }
         load(fresh = false)
@@ -67,6 +70,9 @@ class LatestSeriesScreenModel(
             if (fresh) CatalogFeeds.forget()
 
             val key = tmdbPreferences.apiKey().get()
+            // A key he has just changed is a new page: nothing read under the old one is reused.
+            if (lastKey != null && lastKey != key) CatalogFeeds.forget()
+            lastKey = key
             coroutineScope {
                 state.value.order.map { section ->
                     async(Dispatchers.IO) {
