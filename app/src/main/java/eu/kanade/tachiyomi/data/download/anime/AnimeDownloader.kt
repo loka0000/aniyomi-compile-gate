@@ -1515,8 +1515,8 @@ class AnimeDownloader(
         }
         val preferences = Injekt.get<PlayerPreferences>()
         val network = OrderNetwork.key(context, preferences)
-        val serverOrder = preferences.serverOrder(network).get()
-        val qualityOrder = preferences.qualityOrder(network).get()
+        val serverOrder = preferences.serverOrderInForce(network, download.source.id)
+        val qualityOrder = preferences.qualityOrderInForce(network, download.source.id)
         val ordered = hosters.inSavedOrder(serverOrder) { it.hosterName }
         // A server or a quality he hid in the player's sheet is not one this download may take: the
         // order alone does not say which ones are hidden, so the download was landing on a version

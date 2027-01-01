@@ -90,8 +90,8 @@ class ExternalIntents {
                 source = source,
                 hosterList = hosters,
                 preferredFirst = false,
-                qualityOrder = playerPreferences.qualityOrder(network).get(),
-                serverOrder = playerPreferences.serverOrder(network).get(),
+                qualityOrder = playerPreferences.qualityOrderInForce(network, source.id),
+                serverOrder = playerPreferences.serverOrderInForce(network, source.id),
                 hiddenServers = Visibility.hiddenNames(rules, Visibility.SERVERS, anime.id, source.id),
                 hiddenQualities = Visibility.hiddenNames(rules, Visibility.QUALITIES, anime.id, source.id),
             )

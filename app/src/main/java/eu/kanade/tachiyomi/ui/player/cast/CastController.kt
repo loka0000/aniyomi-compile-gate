@@ -2799,8 +2799,8 @@ class EpisodeCastQueue(
             source = source,
             hosterList = hosters,
             preferredFirst = false,
-            qualityOrder = preferences.qualityOrder(network).get(),
-            serverOrder = preferences.serverOrder(network).get(),
+            qualityOrder = preferences.qualityOrderInForce(network, source.id),
+            serverOrder = preferences.serverOrderInForce(network, source.id),
             hiddenServers = Visibility.hiddenNames(rules, Visibility.SERVERS, anime.id, source.id),
             hiddenQualities = Visibility.hiddenNames(rules, Visibility.QUALITIES, anime.id, source.id),
         )
