@@ -253,9 +253,14 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
                     // own: when the frame processor cannot start or process, the effects come off,
                     // stay off for this session, the same video is opened again and he is told in
                     // one line. A player he cannot undo is the failure he ruled out.
-                    if (error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSOR_INIT_FAILED ||
-                        error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED
+                    if ((error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSOR_INIT_FAILED ||
+                            error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED) &&
+                        pictureEffectsOn && !pictureRetried
                     ) {
+                        // Only our own fault, and only once: a frame-processor failure the effects
+                        // did not cause would otherwise loop prepare/error for ever and hide the
+                        // ordinary error he used to get.
+                        pictureRetried = true
                         pictureEffectsFailed = true
                         detachPictureControls()
                         appContext.toast(AYMR.strings.picture_controls_unavailable)
@@ -282,7 +287,13 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
                     appContext.toast(AYMR.strings.stream_will_not_open)
                 }
 
-                override fun onTracksChanged(tracks: Tracks) = refreshState()
+                override fun onTracksChanged(tracks: Tracks) {
+                    refreshState()
+                    // Here and not while the item is opening: only now does the player know which
+                    // video track of this item is the selected one, and an HDR episode with an
+                    // effect attached would fail its first frame instead of playing.
+                    applyPictureControls()
+                }
 
                 /**
                  * The picture's own size arrived, or changed with the quality: the frame goes back
@@ -715,8 +726,10 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
 
             // A new video is a new session, so the error of the last one no longer applies.
             _state.update { it.copy(errorMessage = null) }
-            // The pipeline has to be told before the item is prepared; the list can change later.
-            applyPictureControls()
+            // A new video is a new chance for the controls: one bad episode must not disable them
+            // for the rest of the session.
+            pictureEffectsFailed = false
+            pictureRetried = false
 
             httpDataSourceFactory.setDefaultRequestProperties(headers)
             currentUri = uri
@@ -1218,13 +1231,26 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
     private var pictureEffectsOn = false
     private var pictureEffectsFailed = false
 
-    /** Whether the video track playing now is HDR, where the colour controls are refused. */
+    /** Whether this item has already been opened again without the controls, so it happens once. */
+    private var pictureRetried = false
+
+    /**
+     * Whether the video track *playing now* is HDR, where the colour controls are refused.
+     *
+     * The selected track, not the first of its group: a ladder can hold both, and index 0 is not
+     * what is on screen. And it is asked when the tracks of the item are known, not while the item
+     * is being opened, when this still answers for the previous one.
+     */
     fun isHdrContent(): Boolean = runCatching {
-        player.currentTracks.groups
-            .filter { it.type == C.TRACK_TYPE_VIDEO }
+        val tracks = player.currentTracks
+        tracks.groups
+            .filter { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
             .any { group ->
-                val transfer = group.getTrackFormat(0).colorInfo?.colorTransfer
-                transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG
+                (0 until group.length).any { index ->
+                    if (!group.isTrackSelected(index)) return@any false
+                    val transfer = group.getTrackFormat(index).colorInfo?.colorTransfer
+                    transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG
+                }
             }
     }.getOrDefault(false)
 
@@ -1234,10 +1260,15 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
     /**
      * Puts the picture controls on the pipeline, or takes them off.
      *
-     * Nothing is attached while all three are neutral: the video then plays from the decoder exactly
-     * as it does without this feature. HDR is left alone - the colour effects refuse it, and
-     * attaching them would fail the video rather than change it - so the controls are shown as
-     * unavailable there instead.
+     * Nothing is attached while all three are neutral. On a player that has never carried an effect
+     * that means the video plays from the decoder exactly as it does without this feature. Once one
+     * has been attached, though, the renderer keeps its frame processor for the rest of that
+     * player's life: detaching leaves an empty list and the video is still rendered through GL. It
+     * plays and it looks the same, and it is not the direct path - restoring that would mean
+     * building the player again mid-session, which is the risk that was ruled out.
+     *
+     * HDR is left alone: the colour effects refuse it, and attaching them would fail the video
+     * rather than change it, so the controls are shown as unavailable there instead.
      */
     fun applyPictureControls() {
         if (pictureEffectsFailed) {
@@ -1251,14 +1282,18 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
             detachPictureControls()
             return
         }
-        val effects = buildList<androidx.media3.common.Effect> {
-            if (brightness != 0) add(androidx.media3.effect.Brightness(brightness / 100f))
-            if (contrast != 0) add(androidx.media3.effect.Contrast(contrast / 100f))
-            if (saturation != 0) {
-                add(androidx.media3.effect.HslAdjustment.Builder().adjustSaturation(saturation.toFloat()).build())
+        // The constructors validate their argument and throw outside their range, so a corrupt or
+        // restored preference lands in the same guard as a pipeline that will not start.
+        runCatching {
+            val effects = buildList<androidx.media3.common.Effect> {
+                if (brightness != 0) add(androidx.media3.effect.Brightness(brightness / 100f))
+                if (contrast != 0) add(androidx.media3.effect.Contrast(contrast / 100f))
+                if (saturation != 0) {
+                    add(androidx.media3.effect.HslAdjustment.Builder().adjustSaturation(saturation.toFloat()).build())
+                }
             }
+            player.setVideoEffects(effects)
         }
-        runCatching { player.setVideoEffects(effects) }
             .onSuccess { pictureEffectsOn = true }
             .onFailure { error ->
                 // The pipeline could not be set up: the video goes on without the controls rather
