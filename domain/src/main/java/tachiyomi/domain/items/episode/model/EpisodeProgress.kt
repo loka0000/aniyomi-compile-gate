@@ -34,7 +34,11 @@ fun reachedEnd(lastSecondSeen: Long, totalSeconds: Long, threshold: Float): Bool
     // the player was when he left, and that can be a second or two short of the mark - an episode he
     // finished came back to the row as unfinished, with a bar at 99%, because the threshold was
     // higher than the second the save happened to catch.
-    return lastSecondSeen >= point || totalSeconds - lastSecondSeen <= NEAR_END_MS
+    // The grace is capped at a twentieth of the file as well: a flat five seconds is a third of a
+    // fifteen second clip, and he keeps short clips in the videos folder - a clip he did not finish
+    // would be marked watched and its file deleted.
+    val grace = minOf(NEAR_END_MS, (totalSeconds / 20L).coerceAtLeast(0L))
+    return lastSecondSeen >= point || totalSeconds - lastSecondSeen <= grace
 }
 
 /** How close to the end counts as the end, for a save that lands a moment before the file ends. */
