@@ -187,9 +187,6 @@ fun SeekbarWithTimers(
                         val inset = MARK_TRACK_INSET.toPx()
                         val barWidthPx = size.width.toFloat()
                         val at = markFraction(down.position.x, barWidthPx, inset)
-                        // The band is live only where the mark is drawn. At 0% and at 100% there is
-                        // no mark on the bar, and a band there took the last 8% of it: a scrub at
-                        // the end grabbed a mark he could not see and stored 95% as the series' own.
                         // At 0% there is no mark and no band. At 100% the mark is drawn at the very
                         // end of the track and the band is there too: with the app-wide value at
                         // 100% a series had no mark it could set, because the only place to grab was

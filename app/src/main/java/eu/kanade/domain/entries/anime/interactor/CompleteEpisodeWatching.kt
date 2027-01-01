@@ -1,7 +1,6 @@
 package eu.kanade.domain.entries.anime.interactor
 
 import android.app.Application
-import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.source.anime.interactor.GetAnimeIncognitoState
 import eu.kanade.domain.track.anime.interactor.TrackEpisode
 import eu.kanade.domain.track.service.TrackPreferences
@@ -44,7 +43,6 @@ class CompleteEpisodeWatching(
     private val getEpisodesByAnimeId: GetEpisodesByAnimeId,
     private val trackEpisode: TrackEpisode,
     private val downloadManager: AnimeDownloadManager,
-    private val basePreferences: BasePreferences,
     private val trackPreferences: TrackPreferences,
     private val downloadPreferences: DownloadPreferences,
     private val libraryPreferences: LibraryPreferences,
