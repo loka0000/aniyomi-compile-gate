@@ -151,13 +151,13 @@ fun PlayerControls(
     // a series the sheet still highlighted «Fit» and the toast said «Fit».
     val aspectRatio = viewModel.currentAspect()
     val coverBarEnabled by playerPreferences.subtitleCoverBarEnabled().collectAsState()
-    // The options he keeps on the screen. The default is the strip as it was before he could arrange
-    // it, so nothing moves until he pins or hides something himself.
-    val pinnedActionsPreference = remember { playerPreferences.pinnedPlayerActions() }
-    val pinnedActionNames by pinnedActionsPreference.collectAsState()
-    val togglePinnedAction: (PlayerAction) -> Unit = { action ->
-        val names = pinnedActionsPreference.get()
-        pinnedActionsPreference.set(
+    // The buttons he keeps on the screen. The default is the strip as it was before he could arrange
+    // it, so nothing moves until he ticks or unticks something himself.
+    val shownActionsPreference = remember { playerPreferences.pinnedPlayerActions() }
+    val shownActionNames by shownActionsPreference.collectAsState()
+    val toggleShownAction: (PlayerAction) -> Unit = { action ->
+        val names = shownActionsPreference.get()
+        shownActionsPreference.set(
             if (action.name in names) names - action.name else names + action.name,
         )
     }
@@ -184,14 +184,10 @@ fun PlayerControls(
             PlayerAction.Lock -> viewModel.lockControls()
             PlayerAction.Rotate -> viewModel.cycleScreenRotations()
             PlayerAction.RotateScope -> rotationScopeDialogShown = true
-            // A tap on the resize mode is a choice for this series, which is the split he asked
-            // for; the all-videos action stays in the scope dialog, because a long press on a
-            // button here is the pin, not a second meaning for the same press.
-            PlayerAction.Aspect -> viewModel.changeVideoAspect(
-                nextAspect(viewModel.currentAspect()),
-                PlayerChangeScope.Series,
-            )
-            PlayerAction.AspectScope -> aspectScopeDialogShown = true
+            // A press walks the app's three modes for the whole app and leaves a series' own choice
+            // alone: no scope is the app-wide value plus the episode playing now, which is exactly
+            // his rule. The series' own mode is the ratio button's long press, not this.
+            PlayerAction.Aspect -> viewModel.changeVideoAspect(nextAspect(viewModel.currentAspect()))
             PlayerAction.SpeedStep -> viewModel.setPlaybackSpeed(
                 if (shownSpeed >= 2) 0.25f else shownSpeed + 0.25f,
                 tellIfRefused = true,
@@ -731,9 +727,12 @@ fun PlayerControls(
                         // for a locked bar even though the bar itself was locked.
                         coverBarLocked = coverBarLocked,
                         speedBoostActive = speedBoostActive,
-                        pinnedActions = PlayerAction.pinned(pinnedActionNames),
+                        shownActions = PlayerAction.shown(shownActionNames),
                         onRunAction = runPlayerAction,
-                        onUnpinAction = togglePinnedAction,
+                        onPickAspectForSeries = { aspectScopeDialogShown = true },
+                        onRotateSeries = {
+                            viewModel.cycleScreenRotations(PlayerChangeScope.Series)
+                        },
                         onOpenActions = { viewModel.showSheet(Sheets.PlayerActions) },
                     )
                 }
@@ -882,13 +881,13 @@ fun PlayerControls(
             onOpenPanel = viewModel::showPanel,
             onDismissRequest = { viewModel.showSheet(Sheets.None) },
             dismissSheet = dismissSheet,
-            pinnedActions = pinnedActionNames,
+            shownActions = shownActionNames,
             autoPlayEnabled = autoPlayEnabled,
             coverBarEnabled = coverBarEnabled,
             speedBoostActive = speedBoostActive,
             engineType = engineType,
             onRunPlayerAction = runPlayerAction,
-            onTogglePinnedAction = togglePinnedAction,
+            onToggleShownAction = toggleShownAction,
         )
         val panel by viewModel.panelShown.collectAsState()
         PlayerPanels(
@@ -930,6 +929,9 @@ fun PlayerControls(
                 // fell behind it, and a mode missing from here could never be chosen for an episode
                 // or a series at all.
                 choices = VideoAspect.entries.map { it to it.titleRes },
+                // The long press on the ratio button is this series' own mode, so the picker does
+                // not ask where to keep it: the answer is the series, every episode of it.
+                askScope = false,
                 onSelect = { aspect, scope ->
                     viewModel.changeVideoAspect(aspect, scope)
                     aspectScopeDialogShown = false

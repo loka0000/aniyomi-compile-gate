@@ -123,14 +123,14 @@ fun PlayerSheets(
     onStartSleepTimer: (Int) -> Unit,
     buttons: ImmutableList<CustomButton>,
 
-    // The list of every option, and what is pinned to the screen from it
-    pinnedActions: Set<String> = emptySet(),
+    // The list of every option, and which of their buttons are on the screen
+    shownActions: Set<String> = emptySet(),
     autoPlayEnabled: Boolean = false,
     coverBarEnabled: Boolean = false,
     speedBoostActive: Boolean = false,
     engineType: PlayerEngineType = PlayerEngineType.MEDIA3,
     onRunPlayerAction: (PlayerAction) -> Unit = {},
-    onTogglePinnedAction: (PlayerAction) -> Unit = {},
+    onToggleShownAction: (PlayerAction) -> Unit = {},
 
     // Screenshot sheet
     isLocalSource: Boolean,
@@ -223,14 +223,14 @@ fun PlayerSheets(
 
         Sheets.PlayerActions -> {
             PlayerActionsSheet(
-                pinnedActions = pinnedActions,
+                shownActions = shownActions,
                 speed = speed,
                 autoPlayEnabled = autoPlayEnabled,
                 coverBarEnabled = coverBarEnabled,
                 speedBoostActive = speedBoostActive,
                 engineType = engineType,
                 onRunAction = onRunPlayerAction,
-                onTogglePin = onTogglePinnedAction,
+                onToggleShown = onToggleShownAction,
                 onDismissRequest = onDismissRequest,
             )
         }

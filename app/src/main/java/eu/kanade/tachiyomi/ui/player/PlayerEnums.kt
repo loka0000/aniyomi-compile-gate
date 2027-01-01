@@ -50,21 +50,17 @@ enum class PlayerOrientation(val titleRes: StringResource) {
 }
 
 /**
- * How the picture is fitted, in the order a single tap on the resize button walks them: the whole
- * picture, then the screen filled by cutting, then the screen filled by stretching, then a shape
- * imposed on the picture - wide, then tall, then square.
+ * How the picture is fitted: the app's own three modes, and only them.
  *
- * The order is the cycle: the button reads it from here, so a mode added here is a mode the button
- * walks, the sheet offers and the long-press dialog lists, without a second list to keep in step.
+ * The order is the cycle a single tap walks: the whole picture, then the screen filled by cutting,
+ * then the screen filled by stretching. The four ratio shapes that used to sit after them were added
+ * on top of the app's set and are gone - he asked for the original three back, and a stored value
+ * that still names one of them is read as "not chosen" rather than crashing.
  */
 enum class VideoAspect(val titleRes: StringResource) {
     Fit(AYMR.strings.video_fit_screen),
     Crop(AYMR.strings.video_crop_screen),
     Stretch(AYMR.strings.video_stretch_screen),
-    Ratio16x9(AYMR.strings.video_ratio_16_9),
-    Ratio4x3(AYMR.strings.video_ratio_4_3),
-    Ratio9x16(AYMR.strings.video_ratio_9_16),
-    Ratio1x1(AYMR.strings.video_ratio_1_1),
 }
 
 /** Which decoder the Media3 engine asks for. */
@@ -250,7 +246,6 @@ enum class PlayerAction {
     Rotate,
     RotateScope,
     Aspect,
-    AspectScope,
     SpeedStep,
     SpeedBoost,
     Quality,
@@ -289,19 +284,18 @@ enum class PlayerAction {
             EngineSwitch,
         )
 
-        /** The actions he keeps on the screen, in this enum's order, from the names he stored. */
-        fun pinned(names: Set<String>): List<PlayerAction> =
-            entries.filter { it.name in names && it !in NOT_PINNABLE }
+        /** The buttons he keeps on the screen, in this enum's order, from the names he stored. */
+        fun shown(names: Set<String>): List<PlayerAction> =
+            entries.filter { it.name in names && it !in NOT_A_BUTTON }
 
         /**
-         * The rows the strip cannot draw as buttons.
+         * The rows the strip cannot draw as buttons: the rotation's own picker, the cover bar's
+         * settings, and More, which is the ⋮ that opens this list.
          *
-         * The three scope dialogs and More are settings, and More is already the ⋮ that opens this
-         * list. They were offered the same long press as everything else and said «مثبّت على الشاشة»,
-         * so a pin that could never show anything promised something the screen did not do. They are
-         * not offered a pin at all now, and a name stored from before is ignored by [pinned].
+         * They stay in the list as actions and carry no checkbox, because a checkbox that showed or
+         * hid something the strip cannot draw would mean nothing.
          */
-        val NOT_PINNABLE = setOf(Rotate, Aspect, RotateScope, AspectScope, CoverBarSettings, More)
+        val NOT_A_BUTTON = setOf(RotateScope, CoverBarSettings, More)
 
         /**
          * The actions that open a sheet or a panel of their own.

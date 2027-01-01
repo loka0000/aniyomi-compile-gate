@@ -361,7 +361,7 @@
     <string name="player_sheets_decoder_formatted">%s (%s)</string>
     <!-- Sheets - More Sheet -->
     <string name="player_actions_title">All options</string>
-    <string name="player_actions_hint">Press an option to use it. Long press it to keep it on the screen, or to take it off.</string>
+    <string name="player_actions_hint">Press an option to use it. Tick it to keep its button on the screen, untick it to take it off.</string>
     <string name="player_action_hide">Hide</string>
     <string name="player_action_pinned">On the screen</string>
     <string name="player_action_on">On</string>

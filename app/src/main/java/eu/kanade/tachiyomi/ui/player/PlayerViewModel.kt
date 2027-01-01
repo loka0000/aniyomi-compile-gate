@@ -2557,10 +2557,6 @@ class PlayerViewModel @JvmOverloads constructor(
                 VideoAspect.Fit -> PlayerEngine.AspectRatioMode.FIT
                 VideoAspect.Crop -> PlayerEngine.AspectRatioMode.CROP
                 VideoAspect.Stretch -> PlayerEngine.AspectRatioMode.STRETCH
-                VideoAspect.Ratio16x9 -> PlayerEngine.AspectRatioMode.RATIO_16_9
-                VideoAspect.Ratio4x3 -> PlayerEngine.AspectRatioMode.RATIO_4_3
-                VideoAspect.Ratio9x16 -> PlayerEngine.AspectRatioMode.RATIO_9_16
-                VideoAspect.Ratio1x1 -> PlayerEngine.AspectRatioMode.RATIO_1_1
             },
         )
     }

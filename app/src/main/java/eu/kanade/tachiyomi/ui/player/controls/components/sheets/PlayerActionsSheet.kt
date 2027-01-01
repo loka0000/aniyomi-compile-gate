@@ -1,18 +1,18 @@
 package eu.kanade.tachiyomi.ui.player.controls.components.sheets
 
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CropLandscape
 import androidx.compose.material.icons.filled.Forward
@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.player.components.PlayerSheet
 import eu.kanade.presentation.util.formatEpisodeNumber
 import eu.kanade.tachiyomi.ui.player.PlayerAction
@@ -55,20 +57,21 @@ import uy.kohesive.injekt.api.get
 /**
  * Every option the player has, in one list, drawn from the same enum the strip draws from.
  *
- * A press runs the option and closes the sheet. A long press is the only thing that changes the list:
- * it pins the option to the screen, or takes it off, and nothing else happens - the dialogs that used
- * to sit under a long press on the strip are ordinary rows here.
+ * A press runs the option. The checkbox beside a button's row is the only thing that decides whether
+ * that button is on the screen: ticked it is drawn, unticked it is not drawn at all, and this list is
+ * also where a button is turned on for the first time. The rows that are not buttons - the rotation's
+ * own picker, the cover bar's settings, More - carry no checkbox, because the strip cannot draw them.
  */
 @Composable
 fun PlayerActionsSheet(
-    pinnedActions: Set<String>,
+    shownActions: Set<String>,
     speed: Float,
     autoPlayEnabled: Boolean,
     coverBarEnabled: Boolean,
     speedBoostActive: Boolean,
     engineType: PlayerEngineType,
     onRunAction: (PlayerAction) -> Unit,
-    onTogglePin: (PlayerAction) -> Unit,
+    onToggleShown: (PlayerAction) -> Unit,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -107,13 +110,17 @@ fun PlayerActionsSheet(
                     val castContext = LocalContext.current
                     PlayerActionRow(
                         action = action,
-                        pinned = action.name in pinnedActions && action !in PlayerAction.NOT_PINNABLE,
-                        state = null,
-                        onClick = { openCastPicker(castContext) },
-                        onLongClick = if (action in PlayerAction.NOT_PINNABLE) {
+                        shown = if (action in PlayerAction.NOT_A_BUTTON) {
                             null
                         } else {
-                            { onTogglePin(action) }
+                            action.name in shownActions
+                        },
+                        state = null,
+                        onClick = { openCastPicker(castContext) },
+                        onToggleShown = if (action in PlayerAction.NOT_A_BUTTON) {
+                            null
+                        } else {
+                            { onToggleShown(action) }
                         },
                     ) {
                         CastButton()
@@ -121,7 +128,11 @@ fun PlayerActionsSheet(
                 } else {
                     PlayerActionRow(
                         action = action,
-                        pinned = action.name in pinnedActions && action !in PlayerAction.NOT_PINNABLE,
+                        shown = if (action in PlayerAction.NOT_A_BUTTON) {
+                            null
+                        } else {
+                            action.name in shownActions
+                        },
                         state = actionState(
                             action,
                             speed,
@@ -137,13 +148,10 @@ fun PlayerActionsSheet(
                             // the sheet that had just been opened, so the list simply shut.
                             if (action !in PlayerAction.OPEN_SOMETHING) onDismissRequest()
                         },
-                        // No pin offered for a row the strip cannot draw: a long press that said
-                        // «مثبّت على الشاشة» about a button that could never appear was a promise the
-                        // screen did not keep.
-                        onLongClick = if (action in PlayerAction.NOT_PINNABLE) {
+                        onToggleShown = if (action in PlayerAction.NOT_A_BUTTON) {
                             null
                         } else {
-                            { onTogglePin(action) }
+                            { onToggleShown(action) }
                         },
                     )
                 }
@@ -155,10 +163,12 @@ fun PlayerActionsSheet(
 @Composable
 private fun PlayerActionRow(
     action: PlayerAction,
-    pinned: Boolean,
+    /** Whether this button is on the screen, or null when the row is not a button at all. */
+    shown: Boolean?,
     state: String?,
     onClick: (() -> Unit)?,
-    onLongClick: (() -> Unit)?,
+    /** Ticks the button on or off the screen; null for a row that is not a button. */
+    onToggleShown: (() -> Unit)?,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -169,9 +179,8 @@ private fun PlayerActionRow(
                 if (onClick == null) {
                     Modifier
                 } else {
-                    Modifier.combinedClickable(
+                    Modifier.clickable(
                         onClick = onClick,
-                        onLongClick = onLongClick,
                         interactionSource = interactionSource,
                         indication = null,
                     )
@@ -194,11 +203,11 @@ private fun PlayerActionRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (pinned) {
-            Icon(
-                imageVector = Icons.Default.Bookmark,
-                contentDescription = stringResource(AYMR.strings.player_action_pinned),
-                tint = MaterialTheme.colorScheme.primary,
+        if (shown != null && onToggleShown != null) {
+            Checkbox(
+                checked = shown,
+                onCheckedChange = { onToggleShown() },
+                modifier = Modifier.size(24.dp),
             )
         }
         trailing?.invoke()
@@ -213,7 +222,6 @@ fun playerActionLabel(action: PlayerAction): String = stringResource(
         PlayerAction.Rotate -> AYMR.strings.player_action_rotate
         PlayerAction.RotateScope -> AYMR.strings.player_action_rotate_scope
         PlayerAction.Aspect -> AYMR.strings.player_action_aspect
-        PlayerAction.AspectScope -> AYMR.strings.player_action_aspect_scope
         PlayerAction.SpeedStep -> AYMR.strings.player_action_speed
         PlayerAction.SpeedBoost -> AYMR.strings.player_action_speed_boost
         PlayerAction.Quality -> AYMR.strings.player_action_quality
@@ -236,7 +244,6 @@ private fun PlayerAction.icon(): ImageVector = when (this) {
     PlayerAction.Rotate -> Icons.Default.ScreenRotation
     PlayerAction.RotateScope -> Icons.Default.Tune
     PlayerAction.Aspect -> Icons.Default.AspectRatio
-    PlayerAction.AspectScope -> Icons.Default.Tune
     PlayerAction.SpeedStep -> Icons.Default.Speed
     PlayerAction.SpeedBoost -> Icons.Default.Forward
     PlayerAction.Quality -> Icons.Default.HighQuality

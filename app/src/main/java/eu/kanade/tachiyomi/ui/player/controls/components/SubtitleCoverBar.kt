@@ -182,6 +182,14 @@ fun <T> ChoiceScopeDialog(
     onSelect: (T, PlayerChangeScope) -> Unit,
     onDismissRequest: () -> Unit,
     onReset: (() -> Unit)? = null,
+    /**
+     * Whether the pick asks where the answer is kept.
+     *
+     * The ratio button's long press is the series' own mode by definition, so it asks for the value
+     * and keeps it there; the rotation's own picker still asks, because it can also go back to the
+     * app-wide value.
+     */
+    askScope: Boolean = true,
     /** What the reset line says. Its own text where clearing means more than the default. */
     resetLabel: StringResource = AYMR.strings.player_change_scope_default,
     /**
@@ -213,7 +221,15 @@ fun <T> ChoiceScopeDialog(
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 if (picked == null) {
                     choices.forEach { (value, label) ->
-                        TextButton(onClick = { chosen.value = value }) {
+                        TextButton(
+                            onClick = {
+                                if (askScope) {
+                                    chosen.value = value
+                                } else {
+                                    onSelect(value, PlayerChangeScope.Series)
+                                }
+                            },
+                        ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),

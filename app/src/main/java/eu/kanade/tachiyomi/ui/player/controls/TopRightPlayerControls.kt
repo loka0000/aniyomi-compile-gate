@@ -32,20 +32,20 @@ import androidx.compose.material.icons.filled.Forward
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -62,7 +62,6 @@ import eu.kanade.presentation.cast.CastDevicePickerDialog
 import eu.kanade.presentation.util.formatEpisodeNumber
 import eu.kanade.tachiyomi.ui.player.Panels
 import eu.kanade.tachiyomi.ui.player.PlayerAction
-import eu.kanade.tachiyomi.ui.player.PlayerOwnDropdown
 import eu.kanade.tachiyomi.ui.player.Sheets
 import eu.kanade.tachiyomi.ui.player.cast.CastController
 import eu.kanade.tachiyomi.ui.player.controls.components.AutoPlaySwitch
@@ -77,12 +76,12 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
 /**
- * The options he keeps on the player's screen, in one block at the top right, and the way into the
+ * The buttons he keeps on the player's screen, in one block at the top right, and the way into the
  * list of the rest.
  *
- * The block used to be written out by hand and its buttons each did something different under a long
- * press. Now it draws the actions he pinned, in the order he pinned them, and a long press means one
- * thing only: «إخفاء».
+ * It draws the buttons he ticked in the list, and the two that carry a second meaning under a long
+ * press: the ratio picks a mode for this series only, and the rotation turns for this series only.
+ * Every other button has no long press at all - hiding one is the list's checkbox, and nothing else.
  */
 @Composable
 fun TopRightPlayerControls(
@@ -98,13 +97,15 @@ fun TopRightPlayerControls(
     coverBarLocked: Boolean = false,
     engineType: PlayerEngineType = PlayerEngineType.MEDIA3,
     engineSwitchAvailable: Boolean = false,
-    /** The options he keeps on the screen, in the order this strip draws them. */
-    pinnedActions: List<PlayerAction>,
+    /** The buttons he keeps on the screen, in the order this strip draws them. */
+    shownActions: List<PlayerAction>,
     /** What a press does, whichever place it is pressed from. */
     onRunAction: (PlayerAction) -> Unit,
-    /** The only thing a long press does here: take the option off the screen. */
-    onUnpinAction: (PlayerAction) -> Unit,
-    /** The way into the list of everything that is not on the screen. */
+    /** The ratio button's long press: the modes, and the one he picks belongs to this series. */
+    onPickAspectForSeries: () -> Unit,
+    /** The rotation button's long press: this series only, turned without a picker. */
+    onRotateSeries: () -> Unit,
+    /** The way into the list of every button, where each one is ticked on or off. */
     onOpenActions: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -112,25 +113,30 @@ fun TopRightPlayerControls(
         modifier = modifier,
         verticalSpacing = MaterialTheme.padding.small,
     ) {
-        pinnedActions.forEach { action ->
+        shownActions.forEach { action ->
             when (action) {
-                PlayerAction.Lock -> PinnedAction(action, onUnpinAction) { longPress ->
-                    ControlsButton(
-                        icon = Icons.Default.LockOpen,
-                        onClick = { onRunAction(action) },
-                        onLongClick = longPress,
-                    )
-                }
-                // The ratio, the rotation and the way into the list are one button now, drawn once
-                // below and never as a pinned option: he never wanted them split, and a long press
-                // on the one button opens the list instead of hiding a pinned row.
-                PlayerAction.Rotate,
-                PlayerAction.Aspect,
-                -> Unit
+                PlayerAction.Lock -> ControlsButton(
+                    icon = Icons.Default.LockOpen,
+                    onClick = { onRunAction(action) },
+                )
+                // The rotation is its own button again. A press turns the whole app, a long press
+                // turns this series only - every episode of it - without asking anything.
+                PlayerAction.Rotate -> ControlsButton(
+                    icon = Icons.Default.ScreenRotation,
+                    onClick = { onRunAction(action) },
+                    onLongClick = onRotateSeries,
+                )
+                // And the ratio is its own button: a press walks the app's three modes for the whole
+                // app, a long press lists them and the one he picks belongs to this series.
+                PlayerAction.Aspect -> ControlsButton(
+                    icon = Icons.Default.AspectRatio,
+                    onClick = { onRunAction(action) },
+                    onLongClick = onPickAspectForSeries,
+                )
                 // The number is the speed the device reports, so it says what the episode is really
                 // playing at; on a set with no speed command the button is dimmed and dead rather
                 // than live and doing nothing.
-                PlayerAction.SpeedStep -> PinnedAction(action, onUnpinAction) { longPress ->
+                PlayerAction.SpeedStep -> {
                     ControlsButton(
                         text = stringResource(
                             AYMR.strings.player_speed,
@@ -148,38 +154,26 @@ fun TopRightPlayerControls(
                     )
                 }
                 PlayerAction.Quality -> if (qualityChoiceAvailable) {
-                    PinnedAction(action, onUnpinAction) { longPress ->
-                        ControlsButton(
-                            icon = Icons.Default.HighQuality,
-                            onClick = { onRunAction(action) },
-                            onLongClick = longPress,
-                        )
-                    }
-                }
-                PlayerAction.Subtitles -> PinnedAction(action, onUnpinAction) { longPress ->
                     ControlsButton(
-                        icon = Icons.Default.Subtitles,
+                        icon = Icons.Default.HighQuality,
                         onClick = { onRunAction(action) },
-                        onLongClick = longPress,
                     )
                 }
-                PlayerAction.Audio -> PinnedAction(action, onUnpinAction) { longPress ->
-                    ControlsButton(
-                        icon = Icons.Default.Audiotrack,
-                        onClick = { onRunAction(action) },
-                        onLongClick = longPress,
-                    )
-                }
+                PlayerAction.Subtitles -> ControlsButton(
+                    icon = Icons.Default.Subtitles,
+                    onClick = { onRunAction(action) },
+                )
+                PlayerAction.Audio -> ControlsButton(
+                    icon = Icons.Default.Audiotrack,
+                    onClick = { onRunAction(action) },
+                )
                 PlayerAction.SubtitleDelay -> if (subtitleDelaySupported) {
-                    PinnedAction(action, onUnpinAction) { longPress ->
-                        ControlsButton(
-                            text = stringResource(AYMR.strings.player_sheets_sub_delay_title),
-                            onClick = { onRunAction(action) },
-                            onLongClick = longPress,
-                        )
-                    }
+                    ControlsButton(
+                        text = stringResource(AYMR.strings.player_sheets_sub_delay_title),
+                        onClick = { onRunAction(action) },
+                    )
                 }
-                PlayerAction.CoverBar -> PinnedAction(action, onUnpinAction) { longPress ->
+                PlayerAction.CoverBar -> {
                     ControlsButton(
                         icon = Icons.Default.CropLandscape,
                         onClick = { onRunAction(action) },
@@ -193,24 +187,18 @@ fun TopRightPlayerControls(
                         },
                     )
                 }
-                PlayerAction.Screenshot -> PinnedAction(action, onUnpinAction) { longPress ->
-                    ControlsButton(
-                        icon = Icons.Default.PhotoCamera,
-                        onClick = { onRunAction(action) },
-                        onLongClick = longPress,
-                    )
-                }
+                PlayerAction.Screenshot -> ControlsButton(
+                    icon = Icons.Default.PhotoCamera,
+                    onClick = { onRunAction(action) },
+                )
                 PlayerAction.Cast -> CastButton(
                     modifier = Modifier.padding(horizontal = MaterialTheme.padding.mediumSmall),
                 )
                 PlayerAction.Pip -> if (isPipAvailable) {
-                    PinnedAction(action, onUnpinAction) { longPress ->
-                        ControlsButton(
-                            icon = Icons.Default.PictureInPictureAlt,
-                            onClick = { onRunAction(action) },
-                            onLongClick = longPress,
-                        )
-                    }
+                    ControlsButton(
+                        icon = Icons.Default.PictureInPictureAlt,
+                        onClick = { onRunAction(action) },
+                    )
                 }
                 // The switch and the engine label draw their own shapes, so they take no long press;
                 // they are pinned and unpinned from the list, where every option is one row.
@@ -251,62 +239,25 @@ fun TopRightPlayerControls(
                 }
                 // The boost is a button of its own: it is the one of the pinned rows he reached for
                 // on the strip, and it carries its own state - lit while the boost is running.
-                PlayerAction.SpeedBoost -> PinnedAction(action, onUnpinAction) { longPress ->
-                    ControlsButton(
-                        icon = Icons.Default.Forward,
-                        onClick = { onRunAction(action) },
-                        onLongClick = longPress,
-                        color = if (speedBoostActive) MaterialTheme.colorScheme.primary else Color.White,
-                    )
-                }
-                // These live in the list and are pressed there; they are not buttons of the strip,
-                // and they are not offered a pin either (PlayerAction.NOT_PINNABLE).
+                PlayerAction.SpeedBoost -> ControlsButton(
+                    icon = Icons.Default.Forward,
+                    onClick = { onRunAction(action) },
+                    color = if (speedBoostActive) MaterialTheme.colorScheme.primary else Color.White,
+                )
+                // These live in the list and are pressed there; they are not buttons of the strip
+                // and carry no checkbox (PlayerAction.NOT_A_BUTTON).
                 PlayerAction.RotateScope,
-                PlayerAction.AspectScope,
                 PlayerAction.CoverBarSettings,
                 PlayerAction.More,
                 -> Unit
             }
         }
-        // The one display button: the ratio, the screen rotation and the way into the list, which
-        // were three buttons he never asked for. A tap is the display change - the resize mode, which
-        // is what he calls the main display button - and a long press opens the list, where the
-        // rotation, the rotation types, the ratio options, the pin and everything else live. It is
-        // always on the screen, because it is the only way into the list: a long press of a button
-        // that is not there is a list nothing opens.
+        // The way into the list: always on the screen and never ticked off, because it is how every
+        // other button is turned on at all.
         ControlsButton(
-            icon = Icons.Default.AspectRatio,
-            onClick = { onRunAction(PlayerAction.Aspect) },
-            onLongClick = onOpenActions,
+            icon = Icons.Default.MoreVert,
+            onClick = onOpenActions,
         )
-    }
-}
-
-/**
- * One option on the strip, with the only thing a long press does: «إخفاء», which takes it off.
- *
- * Every old long-press behaviour of these buttons is now a row of its own in the list, so a finger
- * held on a button never opens a dialog he did not ask for.
- */
-@Composable
-private fun PinnedAction(
-    action: PlayerAction,
-    onUnpin: (PlayerAction) -> Unit,
-    content: @Composable (longPress: () -> Unit) -> Unit,
-) {
-    var menuOpen by remember { mutableStateOf(false) }
-    Box {
-        content { menuOpen = true }
-        PlayerOwnDropdown(expanded = menuOpen)
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(AYMR.strings.player_action_hide)) },
-                onClick = {
-                    menuOpen = false
-                    onUnpin(action)
-                },
-            )
-        }
     }
 }
 

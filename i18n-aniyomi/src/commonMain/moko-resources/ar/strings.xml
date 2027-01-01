@@ -219,7 +219,7 @@
     <string name="player_sheets_add_ext_audio">إضافة صوت خارجي</string>
     <string name="player_sheets_decoder_formatted">%s (%s)</string>
     <string name="player_actions_title">كل الخيارات</string>
-    <string name="player_actions_hint">اضغط على الخيار لاستخدامه، واضغط ضغطة مطولة لتثبيته على الشاشة أو لإخفائه.</string>
+    <string name="player_actions_hint">اضغط على الخيار لاستخدامه، وعلّم عليه ليظهر زرّه على الشاشة، وأزل العلامة ليختفي.</string>
     <string name="player_action_hide">إخفاء</string>
     <string name="player_action_pinned">مثبّت على الشاشة</string>
     <string name="player_action_on">مفعّل</string>
