@@ -301,22 +301,29 @@ private fun NextEpisodeBar(text: String, expanded: Boolean, onClick: () -> Unit)
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Red, and never dimmed: this is the one line the area is opened for.
+            // The text takes the width it is given and the arrow keeps a box of its own, the way the
+            // gold box below does it: with no weight on the text and no size on the arrow, a long
+            // line at a large font measured the arrow at zero and squeezed it out of the bar.
             Text(
                 text = text,
                 color = InstinctColors.UpcomingEpisode,
                 style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
             )
-            Icon(
-                imageVector = Icons.Filled.KeyboardArrowDown,
-                contentDescription = stringResource(
-                    if (expanded) MR.strings.manga_info_collapse else MR.strings.manga_info_expand,
-                ),
-                tint = InstinctColors.UpcomingEpisode,
-                modifier = Modifier.rotate(if (expanded) 180f else 0f),
-            )
+            Box(
+                modifier = Modifier.size(48.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowDown,
+                    contentDescription = stringResource(
+                        if (expanded) MR.strings.manga_info_collapse else MR.strings.manga_info_expand,
+                    ),
+                    tint = InstinctColors.UpcomingEpisode,
+                    modifier = Modifier.rotate(if (expanded) 180f else 0f),
+                )
+            }
         }
     }
 }
