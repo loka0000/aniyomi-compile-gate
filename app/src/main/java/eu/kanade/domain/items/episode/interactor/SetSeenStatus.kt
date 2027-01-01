@@ -1,6 +1,9 @@
 package eu.kanade.domain.items.episode.interactor
 
+import android.app.Application
 import eu.kanade.domain.download.anime.interactor.DeleteEpisodeDownload
+import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.util.system.cancelNotification
 import logcat.LogPriority
 import tachiyomi.core.common.util.lang.withNonCancellableContext
 import tachiyomi.core.common.util.system.logcat
@@ -10,6 +13,8 @@ import tachiyomi.domain.entries.anime.repository.AnimeRepository
 import tachiyomi.domain.items.episode.model.Episode
 import tachiyomi.domain.items.episode.model.EpisodeUpdate
 import tachiyomi.domain.items.episode.repository.EpisodeRepository
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 class SetSeenStatus(
     private val downloadPreferences: DownloadPreferences,
@@ -53,6 +58,19 @@ class SetSeenStatus(
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             return@withNonCancellableContext Result.InternalError(e)
+        }
+
+        if (seen) {
+            // The release card for a series goes the moment one of its episodes is marked seen. The
+            // lists mark through here - the updates screen, the series page's own selection and the
+            // library - not through the player's routine, so without this the card he had just acted
+            // on stayed in the shade until he swiped it away. One card per series, so one cancel per
+            // series, however many of its episodes the list marked.
+            val application = Injekt.get<Application>()
+            episodesToUpdate
+                .map { it.animeId }
+                .distinct()
+                .forEach { application.cancelNotification(Notifications.upcomingReleasedId(it)) }
         }
 
         if (seen && deleteDownloads && downloadPreferences.removeAfterMarkedAsRead().get()) {
