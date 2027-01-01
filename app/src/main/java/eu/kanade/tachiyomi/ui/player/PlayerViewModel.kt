@@ -1973,7 +1973,16 @@ class PlayerViewModel @JvmOverloads constructor(
                     currentVideo.first { it != null && it.videoUrl.isNotEmpty() }
                 } ?: return@launch
                 val item = CastController.playerItem() ?: return@launch
-                val resumeMs = currentEpisode.value?.toDomainEpisode()?.lastSecondSeen ?: 0L
+                // Through the rule the phone and the player use: an episode already at its end
+                // starts again, and the setting still overrides even that. Raw, the set was sent the
+                // last second of a finished episode and advanced the moment it opened it.
+                val resumeMs = currentEpisode.value?.toDomainEpisode()?.let {
+                    EpisodeResume.positionMs(
+                        it.lastSecondSeen,
+                        it.totalSeconds,
+                        playerPreferences.preserveWatchingPosition().get(),
+                    )
+                } ?: 0L
                 CastController.cast(
                     newItem = item.copy(positionMs = resumeMs),
                     castQueue = CastController.currentPlayerQueue(),
