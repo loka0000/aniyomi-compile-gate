@@ -7,6 +7,7 @@ import android.os.Bundle
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.CommonActivity
 import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.PROVIDER_STATUS_DOWN
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -218,6 +219,16 @@ object CloudStreamBridge {
     /** Downloads one plugin and loads it. */
     suspend fun install(info: CloudStreamPluginInfo): InstallResult =
         withContext(Dispatchers.IO) {
+            // Both of these are refused before a byte is downloaded, where the row can still say why.
+            // Installed anyway, a plugin for a newer CloudStream loads nothing and leaves a class
+            // name in English on the row, and a plugin its repository has disabled is one its own
+            // repository is telling every app not to run.
+            if (info.apiVersion > CLOUDSTREAM_PLUGIN_API_VERSION) {
+                return@withContext InstallResult.Failed(PluginProblem(PluginProblem.API_TOO_NEW))
+            }
+            if (info.status == PROVIDER_STATUS_DOWN) {
+                return@withContext InstallResult.Failed(PluginProblem(PluginProblem.DISABLED))
+            }
             val file = File(pluginFolder(), "${info.internalName}.cs3")
             if (!download(resolve(info.repoUrl, info.url), file)) {
                 return@withContext InstallResult.Failed(PluginProblem(PluginProblem.DOWNLOAD))

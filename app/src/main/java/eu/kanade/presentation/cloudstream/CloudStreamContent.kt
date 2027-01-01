@@ -525,6 +525,8 @@ private fun pluginProblemText(problem: PluginProblem): String = when (problem.co
     )
     PluginProblem.CREATE -> stringResource(AYMR.strings.cloudstream_problem_create, problem.detail.orEmpty())
     PluginProblem.NOT_A_PLUGIN -> stringResource(AYMR.strings.cloudstream_problem_not_a_plugin)
+    PluginProblem.API_TOO_NEW -> stringResource(AYMR.strings.cloudstream_problem_api_too_new)
+    PluginProblem.DISABLED -> stringResource(AYMR.strings.cloudstream_problem_disabled)
     PluginProblem.LOAD_THREW -> stringResource(
         AYMR.strings.cloudstream_problem_load_threw,
         problem.detail.orEmpty(),

@@ -103,6 +103,10 @@ data class PluginProblem(val code: String, val detail: String? = null) {
         const val CLASS_LOAD = "class_load"
         const val CREATE = "create"
         const val NOT_A_PLUGIN = "not_a_plugin"
+        /** The plugin was built for a newer CloudStream than the library this bridge carries. */
+        const val API_TOO_NEW = "api_too_new"
+        /** The plugin's own repository has it disabled. */
+        const val DISABLED = "disabled"
         const val LOAD_THREW = "load_threw"
         const val NO_PROVIDER = "no_provider"
 
@@ -110,6 +114,17 @@ data class PluginProblem(val code: String, val detail: String? = null) {
         const val DOWNLOAD = "download"
     }
 }
+
+/**
+ * The plugin API version this bridge carries.
+ *
+ * CloudStream's plugin list states one per plugin, and its own plugin documentation says a plugin
+ * sets it to 1 against the library it was built with. This bridge carries the 4.8.0 library, so a
+ * plugin stating more than this was built against a newer one: it installs here and then loads
+ * nothing, and the row says a class name in English beside «مسجّلتش أي حاجة», which reads as this app
+ * being broken rather than the plugin wanting a newer CloudStream.
+ */
+const val CLOUDSTREAM_PLUGIN_API_VERSION = 1
 
 /** A plugin that is installed on this device. */
 data class InstalledCloudStreamPlugin(
