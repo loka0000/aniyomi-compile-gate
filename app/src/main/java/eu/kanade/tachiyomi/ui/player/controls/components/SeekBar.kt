@@ -185,7 +185,9 @@ fun SeekbarWithTimers(
                         // Held still on the mark: from here every move belongs to the mark, and is
                         // consumed so the bar does not scrub underneath it.
                         var raw = watchedFraction
-                        draggedMark = snapMark(raw)
+                        // Nothing is shown as dragged until the finger really moves: setting it
+                        // when the hold completed made the label jump to the snapped value before
+                        // he had dragged anything.
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -193,14 +195,20 @@ fun SeekbarWithTimers(
                                 change.consume()
                                 break
                             }
-                            raw = (raw + change.positionChange().x / size.width).coerceIn(0f, 1f)
-                            draggedMark = snapMark(raw)
+                            val step = change.positionChange().x
+                            if (step != 0f) {
+                                raw = (raw + step / size.width).coerceIn(0f, 1f)
+                                draggedMark = snapMark(raw)
+                            }
                             change.consume()
                         }
-                        // Only a mark that actually moved is written: a press and release on the
-                        // mark would otherwise store the app-wide value as this series' own, and the
-                        // series would stop following the app-wide one without him asking.
-                        draggedMark?.let { if (it != watchedFraction) onWatchedMarkChange(it) }
+                        // Only a mark that actually moved is written, and not when it lands on the
+                        // one the mark already has: a press and release on the mark would otherwise
+                        // store the app-wide value as this series' own, and the series would stop
+                        // following the app-wide one without him asking. What is compared is the
+                        // snapped mark, because the mark in force is not always on the grid - an 87%
+                        // app-wide mark snaps to 85%, and the 100% option to 95%.
+                        draggedMark?.let { if (it != snapMark(watchedFraction)) onWatchedMarkChange(it) }
                         draggedMark = null
                     }
                 },
