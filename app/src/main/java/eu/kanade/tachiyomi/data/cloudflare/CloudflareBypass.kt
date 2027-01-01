@@ -174,7 +174,7 @@ object CloudflareBypass {
     data class Site(val name: String, val host: String)
 
     /** What the last check found on a site, so the settings screen can say it out loud. */
-    enum class Result { NORMAL, CLEARED, CHALLENGE, SOLVED, FAILED, UNKNOWN }
+    enum class Result { NORMAL, CHALLENGE, SOLVED, FAILED, UNKNOWN }
 
     data class SiteStatus(val name: String, val host: String, val result: Result, val at: Long)
 

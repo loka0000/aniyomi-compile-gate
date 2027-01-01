@@ -108,16 +108,19 @@ class FeaturePreferences(
 
     /**
      * The sites that answered normally at some point. Nothing reads this list any more: the pass on
-     * app open leaves alone the sites cleared inside its window and asks the rest, and «check now»
-     * asks every site. Kept for the record only, so an old list is not silently rewritten.
+     * app open asks every site except one whose attempt just failed or that could not be reached at
+     * all, and «check now» asks every site. Kept for the record only, so an old list is not silently
+     * rewritten.
      */
     fun cloudflareKnownSites() =
         preferenceStore.getStringSet("pref_feature_cloudflare_known", emptySet())
 
     /**
      * Clearance cookies the bypass earned, so they survive the app being closed: one line per site,
-     * "url<TAB>value<TAB>userAgent<TAB>when it was kept". The value is stored as the site gave it,
-     * and the window that leaves a cleared site alone is read from the line's host, not its address.
+     * "url<TAB>value<TAB>userAgent<TAB>when it was kept". The value is stored as the site gave it and
+     * is put back on the next start, under the host of the line that carries it. A clearance the site
+     * no longer accepts is refused the next time that site is asked, and solved then: nothing here
+     * decides that a saved clearance is still good.
      */
     fun cloudflareSavedClearance() =
         preferenceStore.getString("pref_feature_cloudflare_clearance", "")

@@ -1289,5 +1289,4 @@
     <string name="clear_queue_confirm_action">Drop them</string>
     <string name="social_download_saved_no_library">Saved to the «Aniyomi videos» folder as %1$s, but it could not be added to your library</string>
     <string name="videos_folder_cannot_leave_library">The videos folder is part of your library and cannot be removed</string>
-    <string name="pref_cloudflare_result_cleared">cleared, left alone</string>
 </resources>
