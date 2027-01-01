@@ -2,6 +2,7 @@ package eu.kanade.presentation.entries.anime
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -221,6 +222,33 @@ fun momentAgreesWithDay(moment: Long, day: java.time.LocalDate?): Boolean {
 }
 
 /**
+ * The screen's one clock, read by every countdown on it.
+ *
+ * The bar ticks its own copy, but the card's line and the season lines were built once with the clock
+ * read at composition, so with the strip open for an hour they sat an hour behind the bar. This is the
+ * value the screen provides and all of them read.
+ */
+val LocalAiringClock = compositionLocalOf { 0L }
+
+/**
+ * The clock itself, ticking every half minute like the bar's own.
+ *
+ * One state for the whole page: the card, its line and the season lines all read it through
+ * [LocalAiringClock], so none of them can sit behind the bar.
+ */
+@Composable
+fun rememberAiringClock(): Long {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(30_000L)
+        }
+    }
+    return now
+}
+
+/**
  * The target from a date a catalogue or a tracker wrote. One that carries a time counts to that moment;
  * a bare day counts in days. Null when it cannot be read at all.
  */
@@ -256,11 +284,13 @@ fun airingTargetOf(date: String, airMillis: Long? = null): AiringTarget? {
  * «باقي» in front of it. Null when there is nothing left to count.
  */
 @Composable
-fun waitText(target: AiringTarget, nowMs: Long = System.currentTimeMillis()): String? {
+fun waitText(target: AiringTarget, nowMs: Long = -1L): String? {
+    // The screen's clock when there is one, so every line on the page counts from the same moment.
+    val now = if (nowMs >= 0L) nowMs else LocalAiringClock.current.let { if (it > 0L) it else System.currentTimeMillis() }
     val zone = ZoneId.systemDefault()
     if (target.dateOnly) {
         val airingDay = Instant.ofEpochMilli(target.atMillis).atZone(zone).toLocalDate()
-        val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val days = java.time.temporal.ChronoUnit.DAYS.between(today, airingDay)
         if (days < 0L) return null
         if (days == 0L) return stringResource(AYMR.strings.next_episode_countdown_soon)
@@ -269,7 +299,7 @@ fun waitText(target: AiringTarget, nowMs: Long = System.currentTimeMillis()): St
         // page is open instead of standing still from morning to night. A week out the hours stop being
         // useful and the day alone is the answer.
         if (days < 7L) {
-            val hoursLeftToday = 23L - Instant.ofEpochMilli(nowMs).atZone(zone).toLocalTime().hour.toLong()
+            val hoursLeftToday = 23L - Instant.ofEpochMilli(now).atZone(zone).toLocalTime().hour.toLong()
             if (hoursLeftToday > 0L) {
                 val joined = stringResource(
                     AYMR.strings.parts_wait_and,
@@ -281,7 +311,7 @@ fun waitText(target: AiringTarget, nowMs: Long = System.currentTimeMillis()): St
         }
         return stringResource(AYMR.strings.parts_wait_left, countPhrase(days, days = true))
     }
-    val left = target.atMillis - nowMs
+    val left = target.atMillis - now
     if (left <= 0L) return null
     return waitText(Duration.ofMillis(left))
 }
@@ -322,8 +352,10 @@ fun waitText(left: Duration): String {
  * never promise a moment it cannot name. What the count says depends on how far away the episode is,
  * because the same unit is not useful at every distance: under a day it counts hours and minutes like a
  * timer, under a week days and hours, and further out whole days - an episode eleven days away does not
- * need its hours. A source that states a day and no time counts whole days only: the hour it would count
- * to is an hour nobody stated.
+ * need its hours. A source that states a day and no time counts the same way: the days to that day, and
+ * under a week the hours left in today beside them, so the line moves while the page is open instead of
+ * standing still from morning to night. The day it counts to is the day the source stated, never an hour
+ * invented for it.
  *
  * [nowMs] is passed in so the caller can tick it; the line goes down on its own while the page is open.
  */

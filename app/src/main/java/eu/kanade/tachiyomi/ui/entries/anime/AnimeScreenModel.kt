@@ -128,6 +128,9 @@ import uy.kohesive.injekt.api.get
 import java.util.Calendar
 import kotlin.math.floor
 
+/** A stored airing moment further out than this is a broken value, not a next episode. */
+private const val FARTHEST_STORED_AIRING_SECONDS = 400L * 24L * 60L * 60L
+
 class AnimeScreenModel(
     private val context: Context,
     private val lifecycle: Lifecycle,
@@ -2200,9 +2203,14 @@ class AnimeScreenModel(
             val dialog: Dialog? = null,
             val hasPromptedToAddBefore: Boolean = false,
             val trackItems: List<AnimeTrackItem> = emptyList(),
+            // The stored moment is carried only when it can be a next episode at all. Until the airing
+            // lookup lands - and for ever if it never does - a value that wrapped would otherwise be
+            // printed as a date in the next century by every surface that reads the state.
             val nextAiringEpisode: Pair<Int, Long> = Pair(
                 anime.nextEpisodeToAir,
-                anime.nextEpisodeAiringAt,
+                anime.nextEpisodeAiringAt.takeIf { at ->
+                    at > 0L && at - System.currentTimeMillis() / 1000L <= FARTHEST_STORED_AIRING_SECONDS
+                } ?: 0L,
             ),
             /** True when only the air date is known (TMDB), so the row shows a date, not a clock. */
             val nextAiringDateOnly: Boolean = false,

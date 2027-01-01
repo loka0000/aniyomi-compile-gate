@@ -35,6 +35,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -717,50 +718,55 @@ private fun AnimeScreenSmallImpl(
                                 animeId = state.anime.id,
                                 names = guideSourceNamesOf(state.trackItems),
                             )
-                            EpisodeAvailabilityCard(
-                                animeId = state.anime.id,
-                                availableEpisodes = availableEpisodesForCard(sourceEpisodeCount, card),
-                                totals = card.totals,
-                                note = if (card.needsSeason && card.totals.isEmpty()) {
-                                    stringResource(AYMR.strings.episode_count_pick_season)
-                                } else {
-                                    null
-                                },
-                                seasons = pickable.map { it.seasonAnime.anime.seasonNumber },
-                                currentSeason = currentSeason,
-                                onSeasonPick = { index ->
-                                    pickable.getOrNull(index)?.let { onSeasonClicked(it.seasonAnime) }
-                                },
-                                guideLines = guide.asPartLines(),
-                                // The episode and its day read as one phrase instead of two pieces
-                                // joined by a dot: «الحلقة الجاية 31 · الأحد 27/12».
-                                nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
-                                // The bar is the same fact the box carries, so it is behind the same switch:
-                                // with the next-episode setting off the page shows nothing here, as before.
-                                nextAiring = if (showAiring) nextAiringNow else null,
-                                nextEpisodeDay = if (showAiring) nextEpisodeCountdown(state, card) else null,
-                                // The bar already says the date and the count, so the box does not say it a second
-                                // time underneath it.
-                                scheduleLine = if (showAiring || state.airingTime > 0L) {
-                                    null
-                                } else {
-                                    trackerNextEpisodeLine(state, card)
-                                },
-                                seasonLines = seasonLines(
-                                    from = card,
-                                    linked = ExtraTrackLink.get(state.anime.id),
-                                    seriesSeasonNumber = state.anime.seasonNumber.toInt(),
-                                    availableHere = availableEpisodesForCard(sourceEpisodeCount, card),
-                                    nextAiringDay = if (state.airingTime > 0L) {
-                                        formatAirDate(state.airingAtMillis)
+                            // One clock for the card, its line and the season lines under it: built once at
+                            // composition they sat an hour behind the bar while the strip was open.
+                            val airingClock = rememberAiringClock()
+                            CompositionLocalProvider(LocalAiringClock provides airingClock) {
+                                EpisodeAvailabilityCard(
+                                    animeId = state.anime.id,
+                                    availableEpisodes = availableEpisodesForCard(sourceEpisodeCount, card),
+                                    totals = card.totals,
+                                    note = if (card.needsSeason && card.totals.isEmpty()) {
+                                        stringResource(AYMR.strings.episode_count_pick_season)
                                     } else {
                                         null
                                     },
-                                    today = remember { java.time.LocalDate.now().toString() },
-                                    libraryMaxEpisode = state.episodes.maxOfOrNull { it.episode.episodeNumber },
-                                ),
-                                modifier = Modifier.ignorePadding(offsetGridPaddingPx),
-                            )
+                                    seasons = pickable.map { it.seasonAnime.anime.seasonNumber },
+                                    currentSeason = currentSeason,
+                                    onSeasonPick = { index ->
+                                        pickable.getOrNull(index)?.let { onSeasonClicked(it.seasonAnime) }
+                                    },
+                                    guideLines = guide.asPartLines(),
+                                    // The episode and its day read as one phrase instead of two pieces
+                                    // joined by a dot: «الحلقة الجاية 31 · الأحد 27/12».
+                                    nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
+                                    // The bar is the same fact the box carries, so it is behind the same switch:
+                                    // with the next-episode setting off the page shows nothing here, as before.
+                                    nextAiring = if (showAiring) nextAiringNow else null,
+                                    nextEpisodeDay = if (showAiring) nextEpisodeCountdown(state, card) else null,
+                                    // The bar already says the date and the count, so the box does not say it a second
+                                    // time underneath it.
+                                    scheduleLine = if (showAiring || state.airingTime > 0L) {
+                                        null
+                                    } else {
+                                        trackerNextEpisodeLine(state, card)
+                                    },
+                                    seasonLines = seasonLines(
+                                        from = card,
+                                        linked = ExtraTrackLink.get(state.anime.id),
+                                        seriesSeasonNumber = state.anime.seasonNumber.toInt(),
+                                        availableHere = availableEpisodesForCard(sourceEpisodeCount, card),
+                                        nextAiringDay = if (state.airingTime > 0L) {
+                                            formatAirDate(state.airingAtMillis)
+                                        } else {
+                                            null
+                                        },
+                                        today = remember { java.time.LocalDate.now().toString() },
+                                        libraryMaxEpisode = state.episodes.maxOfOrNull { it.episode.episodeNumber },
+                                    ),
+                                    modifier = Modifier.ignorePadding(offsetGridPaddingPx),
+                                )
+                            }
                             SignedOutTrackerNotice(state.signedOutTrackers)
                         }
                     }
@@ -1137,45 +1143,50 @@ fun AnimeScreenLargeImpl(
                                     animeId = state.anime.id,
                                     names = guideSourceNamesOf(state.trackItems),
                                 )
-                                EpisodeAvailabilityCard(
-                                    animeId = state.anime.id,
-                                    availableEpisodes = availableEpisodesForCard(sourceEpisodeCount, card),
-                                    totals = card.totals,
-                                    note = if (card.needsSeason && card.totals.isEmpty()) {
-                                        stringResource(AYMR.strings.episode_count_pick_season)
-                                    } else {
-                                        null
-                                    },
-                                    seasons = pickable.map { it.seasonAnime.anime.seasonNumber },
-                                    currentSeason = currentSeason,
-                                    onSeasonPick = { index ->
-                                        pickable.getOrNull(index)?.let { onSeasonClicked(it.seasonAnime) }
-                                    },
-                                    guideLines = guide.asPartLines(),
-                                    nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
-                                    // The bar is the same fact the box carries, so it is behind the same switch:
-                                    // with the next-episode setting off the page shows nothing here, as before.
-                                    nextAiring = if (showAiring) nextAiringNow else null,
-                                    nextEpisodeDay = if (showAiring) nextEpisodeCountdown(state, card) else null,
-                                    scheduleLine = if (showAiring || state.airingTime > 0L) {
-                                        null
-                                    } else {
-                                        trackerNextEpisodeLine(state, card)
-                                    },
-                                    seasonLines = seasonLines(
-                                        from = card,
-                                        linked = ExtraTrackLink.get(state.anime.id),
-                                        seriesSeasonNumber = state.anime.seasonNumber.toInt(),
-                                        availableHere = availableEpisodesForCard(sourceEpisodeCount, card),
-                                        nextAiringDay = if (state.airingTime > 0L) {
-                                            formatAirDate(state.airingAtMillis)
+                                // One clock for the card, its line and the season lines under it: built once at
+                                // composition they sat an hour behind the bar while the strip was open.
+                                val airingClock = rememberAiringClock()
+                                CompositionLocalProvider(LocalAiringClock provides airingClock) {
+                                    EpisodeAvailabilityCard(
+                                        animeId = state.anime.id,
+                                        availableEpisodes = availableEpisodesForCard(sourceEpisodeCount, card),
+                                        totals = card.totals,
+                                        note = if (card.needsSeason && card.totals.isEmpty()) {
+                                            stringResource(AYMR.strings.episode_count_pick_season)
                                         } else {
                                             null
                                         },
-                                        today = remember { java.time.LocalDate.now().toString() },
-                                        libraryMaxEpisode = state.episodes.maxOfOrNull { it.episode.episodeNumber },
-                                    ),
-                                )
+                                        seasons = pickable.map { it.seasonAnime.anime.seasonNumber },
+                                        currentSeason = currentSeason,
+                                        onSeasonPick = { index ->
+                                            pickable.getOrNull(index)?.let { onSeasonClicked(it.seasonAnime) }
+                                        },
+                                        guideLines = guide.asPartLines(),
+                                        nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
+                                        // The bar is the same fact the box carries, so it is behind the same switch:
+                                        // with the next-episode setting off the page shows nothing here, as before.
+                                        nextAiring = if (showAiring) nextAiringNow else null,
+                                        nextEpisodeDay = if (showAiring) nextEpisodeCountdown(state, card) else null,
+                                        scheduleLine = if (showAiring || state.airingTime > 0L) {
+                                            null
+                                        } else {
+                                            trackerNextEpisodeLine(state, card)
+                                        },
+                                        seasonLines = seasonLines(
+                                            from = card,
+                                            linked = ExtraTrackLink.get(state.anime.id),
+                                            seriesSeasonNumber = state.anime.seasonNumber.toInt(),
+                                            availableHere = availableEpisodesForCard(sourceEpisodeCount, card),
+                                            nextAiringDay = if (state.airingTime > 0L) {
+                                                formatAirDate(state.airingAtMillis)
+                                            } else {
+                                                null
+                                            },
+                                            today = remember { java.time.LocalDate.now().toString() },
+                                            libraryMaxEpisode = state.episodes.maxOfOrNull { it.episode.episodeNumber },
+                                        ),
+                                    )
+                                }
                                 SignedOutTrackerNotice(state.signedOutTrackers)
                             }
                         }
@@ -2040,10 +2051,15 @@ private fun trackerNextEpisodeLine(
         .minByOrNull { part -> part.nextAirDate.orEmpty() }
     if (part != null) {
         val day = part.nextAirDate.orEmpty()
-        val millis = part.nextAirMillis ?: dateOnlyMillis(day)
+        // The same rule the bar uses: the part's moment is taken only when it names the day the part
+        // states and is near enough to be a next episode. With the air-time switch off the bar is not
+        // drawn and this line is the only thing on the page, so a broken moment printed 2106 here.
+        val moment = part.nextAirMillis
+            ?.takeIf { nextEpisodeIsPlausible(it) && momentAgreesWithDay(it, parseDay(day)) }
+        val millis = moment ?: dateOnlyMillis(day)
         if (millis != null) {
-            val count = if (part.nextAirMillis != null) {
-                waitText(AiringTarget(part.nextAirMillis, dateOnly = false))
+            val count = if (moment != null) {
+                waitText(AiringTarget(moment, dateOnly = false))
             } else {
                 waitText(AiringTarget(millis, dateOnly = true))
             }
