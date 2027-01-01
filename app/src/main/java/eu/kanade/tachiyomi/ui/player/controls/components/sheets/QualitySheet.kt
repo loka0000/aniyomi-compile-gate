@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -132,23 +133,24 @@ fun QualitySheet(
         val allServerOrder by allServerOrderPreference.collectAsState()
         val serverOrder = siteServerOrder.ifEmpty { allServerOrder }
         // Qualities are the same in every extension, so their order is one for all of them unless he
-        // chose to keep it to this one - then it is this site's own key that is read and written.
-        val qualitiesLocalPreference = remember(sourceId) { playerPreferences.qualityOrderLocal(sourceId) }
-        val qualitiesLocal by qualitiesLocalPreference.collectAsState()
+        // chose, when saving, to keep it to this one.
         val siteQualityOrderPreference = remember(network, sourceId) {
             playerPreferences.qualityOrderAt(network, sourceId)
         }
         val allQualityOrderPreference = remember(network) { playerPreferences.qualityOrder(network) }
+        val qualitiesLocalPreference = remember(sourceId) { playerPreferences.qualityOrderLocal(sourceId) }
         val siteQualityOrder by siteQualityOrderPreference.collectAsState()
         val allQualityOrder by allQualityOrderPreference.collectAsState()
-        val qualityOrder = siteQualityOrder.ifEmpty { allQualityOrder }
-        val qualityOrderPreference = if (qualitiesLocal) {
-            siteQualityOrderPreference
-        } else {
-            allQualityOrderPreference
-        }
+        val qualitiesLocal by qualitiesLocalPreference.collectAsState()
         var movingServers by remember { mutableStateOf(false) }
         var movingQualities by remember { mutableStateOf(false) }
+        // While the qualities are being arranged the order lives here, and where it is saved is the
+        // question «تم» asks: qualities are the same in every extension, so he chooses between all of
+        // them and this one only. Servers are this extension's own and are written as they move.
+        var workingQualityOrder by remember { mutableStateOf<String?>(null) }
+        var askingQualityScope by remember { mutableStateOf(false) }
+        val qualityOrder = workingQualityOrder
+            ?: (if (qualitiesLocal) siteQualityOrder.ifEmpty { allQualityOrder } else allQualityOrder)
         val serverNames = hosterState.inSavedOrder(serverOrder) { it.name }.map { it.name }
 
         Column {
@@ -171,8 +173,13 @@ fun QualitySheet(
                 if (movingServers || movingQualities) {
                     TextButton(
                         onClick = {
-                            movingServers = false
-                            movingQualities = false
+                            if (movingQualities) {
+                                // Saving qualities is the one place the scope is asked for.
+                                askingQualityScope = true
+                            } else {
+                                movingServers = false
+                                movingQualities = false
+                            }
                         },
                     ) {
                         Text(text = stringResource(AYMR.strings.player_order_done))
@@ -201,30 +208,6 @@ fun QualitySheet(
                     }
                 }
             }
-            // Qualities are the same in every extension, so an order set here is for all of them
-            // unless he says otherwise; this is the only place that says it.
-            if (movingQualities && sourceId != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = MaterialTheme.padding.medium),
-                    horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
-                ) {
-                    TextButton(onClick = { qualitiesLocalPreference.set(false) }) {
-                        Text(
-                            text = stringResource(AYMR.strings.player_order_qualities_all),
-                            fontWeight = if (qualitiesLocal) FontWeight.Normal else FontWeight.Bold,
-                        )
-                    }
-                    TextButton(onClick = { qualitiesLocalPreference.set(true) }) {
-                        Text(
-                            text = stringResource(AYMR.strings.player_order_qualities_this),
-                            fontWeight = if (qualitiesLocal) FontWeight.Bold else FontWeight.Normal,
-                        )
-                    }
-                }
-            }
-
             AnimatedVisibility(
                 visible = isLoadingHosters,
                 enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
@@ -275,8 +258,7 @@ fun QualitySheet(
                             val names = (hosterState.first() as HosterState.Ready).videoList
                                 .inSavedOrder(qualityOrder) { it.videoTitle }
                                 .map { it.videoTitle }
-                            playerPreferences.lastOrderNetwork().set(network)
-                            qualityOrderPreference.set(moved(qualityOrder, names, name, delta))
+                            workingQualityOrder = moved(qualityOrder, names, name, delta)
                         },
                     )
                 } else {
@@ -301,12 +283,46 @@ fun QualitySheet(
                         onLongPressQuality = { movingQualities = true },
                         onMoveQuality = { name, delta, videos ->
                             val names = videos.inSavedOrder(qualityOrder) { it.videoTitle }.map { it.videoTitle }
-                            playerPreferences.lastOrderNetwork().set(network)
-                            qualityOrderPreference.set(moved(qualityOrder, names, name, delta))
+                            workingQualityOrder = moved(qualityOrder, names, name, delta)
                         },
                     )
                 }
             }
+        }
+
+        if (askingQualityScope) {
+            AlertDialog(
+                onDismissRequest = { askingQualityScope = false },
+                title = { Text(text = stringResource(AYMR.strings.player_order_qualities_where)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            allQualityOrderPreference.set(qualityOrder)
+                            qualitiesLocalPreference.set(false)
+                            askingQualityScope = false
+                            workingQualityOrder = null
+                            movingQualities = false
+                            movingServers = false
+                        },
+                    ) {
+                        Text(text = stringResource(AYMR.strings.player_order_qualities_all))
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            siteQualityOrderPreference.set(qualityOrder)
+                            qualitiesLocalPreference.set(true)
+                            askingQualityScope = false
+                            workingQualityOrder = null
+                            movingQualities = false
+                            movingServers = false
+                        },
+                    ) {
+                        Text(text = stringResource(AYMR.strings.player_order_qualities_this))
+                    }
+                },
+            )
         }
     }
 }

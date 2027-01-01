@@ -830,6 +830,7 @@
     <string name="permission_network_summary">ممنوح وقت تثبيت التطبيق</string>
     <string name="permission_request">اطلب</string>
     <string name="permission_page_note">اللي التطبيق محتاجه فعلًا بيطلبه لوحده أول مرة يفتح. الصفحة دي بترجّع أي إذن اترفض.</string>
+    <string name="player_order_qualities_where">تحفظ الترتيب لإيه؟</string>
     <string name="player_order_qualities">ترتيب الجودات</string>
     <string name="player_order_servers">ترتيب السيرفرات</string>
     <string name="player_order_qualities_all">كل الإضافات</string>
