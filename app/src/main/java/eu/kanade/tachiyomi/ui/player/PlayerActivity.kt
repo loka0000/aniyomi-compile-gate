@@ -810,14 +810,25 @@ class PlayerActivity : BaseActivity() {
     /** Whether he was watching when the player left the screen, so a return puts it back. */
     private var wasPlayingWhenLeaving = false
 
+    /** Whether the video was paused because the window lost focus, so the focus coming back resumes it. */
+    private var pausedByFocusLoss = false
+
+    /** Whether it was playing when that focus was lost: a video he had paused stays paused. */
+    private var wasPlayingOnFocusLoss = false
+
     /** Whether the player went with the activity itself, rather than losing focus to another window. */
     private var leftTheApp = false
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            // Focus is back and he is still here: nothing is waiting to be put back on a return.
+            // Focus is back and he is still here: the shade was closed or the floating window went
+            // away, and the video picks up where it was - if it was playing when the focus left.
+            val resume = pausedByFocusLoss && wasPlayingOnFocusLoss
+            pausedByFocusLoss = false
+            wasPlayingOnFocusLoss = false
             wasPlayingWhenLeaving = false
+            if (resume && !CastController.isCastingFromPlayer()) viewModel.unpause()
             return
         }
         // The notifications shade and another app's floating window both take the window's focus
@@ -829,8 +840,11 @@ class PlayerActivity : BaseActivity() {
         // not the phone asking for attention, and pausing for it would pause on every dialog.
         if (PlayerOwnWindows.open > 0) return
         if (viewModel.dialogShown.value != Dialogs.None) return
+        // A video he paused himself is left alone: only one that was playing is paused here, and
+        // only one that was playing is put back when the focus returns.
         if (!viewModel.isPlaying) return
-        wasPlayingWhenLeaving = true
+        pausedByFocusLoss = true
+        wasPlayingOnFocusLoss = true
         viewModel.pause()
     }
 
@@ -850,9 +864,12 @@ class PlayerActivity : BaseActivity() {
             // He left the app: what was playing is put back when he returns, and what was paused
             // stays paused. Nothing here is a foreground service, so the video does not keep playing
             // behind another app.
-            // The real state, not one carried over from an earlier focus loss: a video he paused by
-            // pulling the shade is paused, and coming back must not start it.
-            wasPlayingWhenLeaving = viewModel.isPlaying
+            // What he left watching: the focus loss a moment earlier may have paused it already, and
+            // that pause is this leaving one, so it is counted here and consumed - the focus coming
+            // back on a return must not resume a second time.
+            wasPlayingWhenLeaving = viewModel.isPlaying || pausedByFocusLoss
+            pausedByFocusLoss = false
+            wasPlayingOnFocusLoss = false
             leftTheApp = true
             viewModel.pause()
         }
