@@ -41,6 +41,7 @@ import tachiyomi.domain.items.episode.interactor.GetEpisodesByAnimeId
 import tachiyomi.domain.items.episode.interactor.UpdateEpisode
 import tachiyomi.domain.items.episode.model.Episode
 import tachiyomi.domain.items.episode.model.EpisodeUpdate
+import tachiyomi.domain.items.episode.model.reachedEnd
 import tachiyomi.domain.items.episode.service.getEpisodeSort
 import tachiyomi.domain.source.anime.service.AnimeSourceManager
 import tachiyomi.i18n.aniyomi.AYMR
@@ -505,8 +506,13 @@ class ExternalIntents {
         val currEp = currentEpisode ?: return
 
         if (totalSeconds > 0L) {
-            val progress = playerPreferences.progressPreference().get()
-            val seen = if (!currEp.seen) lastSecondSeen >= totalSeconds * progress else true
+            // The series' own mark first, the app-wide one after it - the same two steps every other
+            // reader of the mark uses. This path read only the app-wide value, so a series set to 50%
+            // played to 60% in an external player was not marked, and one set to 95% played to 86%
+            // was marked and its file deleted nine percent early.
+            val progress = playerPreferences.seriesProgress(anime.id)
+                ?: playerPreferences.progressPreference().get()
+            val seen = if (!currEp.seen) reachedEnd(lastSecondSeen, totalSeconds, progress) else true
             updateEpisode.await(
                 EpisodeUpdate(
                     id = currEp.id,
