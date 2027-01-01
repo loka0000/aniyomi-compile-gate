@@ -2517,20 +2517,22 @@ object CastController : SessionManagerListener<CastSession> {
         }
     }
 
+    /**
+     * The position a cast is at, written while it plays. The seen flag is not written here: whether
+     * an episode counts as watched is decided when the cast ends, from the position it ended on, the
+     * same way the phone decides it when he leaves the player. Written here it marked an episode
+     * watched while the TV was still playing, so a cast that passed the mark and was then rewound or
+     * abandoned stayed watched and the library and the continue-watching row moved on without him.
+     */
     private suspend fun saveCastProgress(current: CastItem, positionMs: Long, durationMs: Long): Boolean {
         if (positionMs <= 0L) return false
         // Incognito keeps nothing, exactly like the player.
         if (basePreferences.incognitoMode().get()) return false
-        // The same question the player asks, for the series being cast.
-        val threshold = playerPreferences.watchedFraction(current.animeId)
-        // The player's own rule: past the threshold the episode counts as watched. Nothing is
-        // written when the TV never reported a length, and a flag that is already set is left alone.
-        val watched = durationMs > 0L && positionMs >= (durationMs * threshold).toLong()
         runCatching {
             updateEpisode.await(
                 EpisodeUpdate(
                     id = current.episodeId,
-                    seen = if (watched) true else null,
+                    seen = null,
                     // The player stores both of these in milliseconds, and the stats screen, the
                     // progress line and the resume all read them that way: a cast writes the same
                     // unit, not a thousandth of it.
@@ -2540,7 +2542,7 @@ object CastController : SessionManagerListener<CastSession> {
             )
         }.onFailure { logcat(LogPriority.ERROR, it) { "Cast could not save the episode position" } }
         runCatching { upsertHistory.await(AnimeHistoryUpdate(current.episodeId, Date())) }
-        return watched
+        return true
     }
 
     /**
@@ -2562,8 +2564,14 @@ object CastController : SessionManagerListener<CastSession> {
         resumeRequested: Boolean,
         castOver: Boolean,
     ) {
-        val watched = saveCastProgress(current, positionMs, durationMs)
-        if (!watched) return
+        // The position it ended on, written once more.
+        if (!saveCastProgress(current, positionMs, durationMs)) return
+        // Then the question the player asks as he leaves it, asked of that position: past the
+        // series' own mark, or the app-wide one when the series has none. Nothing is decided while
+        // the cast is still playing.
+        val threshold = playerPreferences.watchedFraction(current.animeId)
+        val passed = durationMs > 0L && positionMs >= (durationMs * threshold).toLong()
+        if (!passed) return
         // The phone picks the episode up where the TV left it only when the player is still there and
         // still on that episode. Anything else - the player closed, the app killed, the player moved
         // on to another episode - delivers no resume at all, and then the end has to be delivered
