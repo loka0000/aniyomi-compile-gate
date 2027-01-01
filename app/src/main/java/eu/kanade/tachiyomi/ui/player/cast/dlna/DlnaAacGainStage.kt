@@ -308,32 +308,66 @@ internal class DlnaAacGainStage {
         deadline: Long,
     ): Boolean {
         val encoder = encoder ?: return false
-        pcm.clear()
-        if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
-            val bytes = DlnaAudioGain.attenuateFloats(buffer, info.offset, info.size, gain, pcm)
-            pcm.position(0)
-            pcm.limit(bytes)
-        } else {
-            DlnaAudioGain.attenuate(buffer, info.offset, info.size, gain)
-            buffer.position(info.offset)
-            buffer.limit(info.offset + info.size)
-            pcm.put(buffer)
-            pcm.flip()
+        // The decoder can answer with more than one buffer's worth - a 7.1 stream, or a decoder that
+        // hands back more than a frame - so what it gives is fed in as many buffers as it needs,
+        // whole samples at a time. Copying it into one buffer threw BufferOverflowException, which
+        // the outer catch turned into fail() - the permanent kind, every later segment served as it
+        // came - and clamping it instead would have dropped the tail of the sound. The float path
+        // and this one now do the same thing.
+        val perSample = if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2
+        val end = info.offset + info.size
+        var offset = info.offset
+        do {
+            val chunk = ((minOf(PCM_BYTES, end - offset)) / perSample) * perSample
+            // Not even one whole sample left: there is nothing to queue and nothing to advance by.
+            if (chunk <= 0) break
+            pcm.clear()
+            if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
+                val bytes = DlnaAudioGain.attenuateFloats(buffer, offset, chunk, gain, pcm)
+                pcm.position(0)
+                pcm.limit(bytes)
+            } else {
+                DlnaAudioGain.attenuate(buffer, offset, chunk, gain)
+                // A view, so the decoder's own buffer keeps its position and limit: attenuate reads
+                // it from the start, and a limit left behind by this loop would cut the next chunk.
+                val view = buffer.duplicate()
+                view.position(offset)
+                view.limit(offset + chunk)
+                pcm.put(view)
+                pcm.flip()
+            }
+            if (!queueOne(encoder, pcm, encInfo, out, deadline)) return false
+            offset += chunk
+        } while (offset < end)
+        return true
+    }
+
+    /** Queues everything [pcm] holds, across as many of the encoder's own buffers as it takes. */
+    private fun queueOne(
+        encoder: MediaCodec,
+        pcm: ByteBuffer,
+        encInfo: MediaCodec.BufferInfo,
+        out: MutableList<ByteArray>,
+        deadline: Long,
+    ): Boolean {
+        while (pcm.hasRemaining()) {
+            var index = encoder.dequeueInputBuffer(INPUT_TIMEOUT_US)
+            while (index < 0 && System.currentTimeMillis() < deadline) {
+                drainInto(encoder, encInfo, out)
+                index = encoder.dequeueInputBuffer(INPUT_TIMEOUT_US)
+            }
+            if (index < 0) return false
+            val input = encoder.getInputBuffer(index) ?: return false
+            input.clear()
+            // The encoder's own buffer is the bound, whatever this stage prepared: writing past it
+            // throws, and the exception took the level down for the rest of the cast.
+            val size = minOf(pcm.remaining(), input.remaining())
+            val view = pcm.duplicate()
+            view.limit(pcm.position() + size)
+            input.put(view)
+            pcm.position(pcm.position() + size)
+            encoder.queueInputBuffer(index, 0, size, 0, 0)
         }
-        var index = encoder.dequeueInputBuffer(INPUT_TIMEOUT_US)
-        while (index < 0 && System.currentTimeMillis() < deadline) {
-            drainInto(encoder, encInfo, out)
-            index = encoder.dequeueInputBuffer(INPUT_TIMEOUT_US)
-        }
-        if (index < 0) return false
-        val input = encoder.getInputBuffer(index) ?: return false
-        input.clear()
-        // The encoder's own buffer is the bound, whatever this stage prepared: writing past it
-        // throws, and the exception took the level down for the rest of the cast.
-        val size = minOf(pcm.remaining(), input.remaining())
-        if (pcm.remaining() > size) pcm.limit(pcm.position() + size)
-        input.put(pcm)
-        encoder.queueInputBuffer(index, 0, size, 0, 0)
         return true
     }
 
