@@ -158,7 +158,7 @@ object CloudflareBypass {
     data class Site(val name: String, val host: String)
 
     /** What the last check found on a site, so the settings screen can say it out loud. */
-    enum class Result { NORMAL, CHALLENGE, SOLVED, FAILED, UNKNOWN }
+    enum class Result { NORMAL, CLEARED, CHALLENGE, SOLVED, FAILED, UNKNOWN }
 
     data class SiteStatus(val name: String, val host: String, val result: Result, val at: Long)
 
@@ -366,18 +366,18 @@ object CloudflareBypass {
         logcat { "cloudflare: ${targets.size} extension sites to check" }
         for (target in targets) {
             if (!shouldRunOn(target.host)) continue
-            // Every site is asked on every pass, «check now» and app open alike. A site that answered
-            // normally six hours ago is not evidence that it answers normally now: a clearance runs
-            // out, a challenge starts, and the pass would then end having checked nothing while
-            // «آخر فحص» showed a fresh time. He asked for every site on every launch, so there is no
-            // remembered-quiet list to skip them by.
+            // «Check now» asks every site; the pass on app open leaves alone the ones cleared inside
+            // the window below. Past the window a site is asked again, because a clearance that
+            // outlived what the site gave it looks alive here and is dead there.
             if (failedAt[target.host]?.let { now() - it < FAILED_RETRY_MS } == true) continue
             // A site cleared inside the window is not asked again: the clearance it earned is
             // restored before this pass, so it is already the one every request presents. Asking it
             // anyway is what put him through the same skip on every return and every restart.
             if (!force && clearedAt(target.url)?.let { now() - it < CLEARANCE_QUIET_MS } == true) {
                 logcat { "cloudflare: ${target.host} was cleared and is left alone" }
-                record(target, Result.NORMAL)
+                // Not NORMAL: this site was never asked, and saying «بيرد عادي» about a site nothing
+                // asked is a claim the pass cannot make.
+                record(target, Result.CLEARED)
                 continue
             }
             // A clearance in the store is not a reason to skip the site: a cookie that outlived what
@@ -615,12 +615,25 @@ object CloudflareBypass {
      * "it was cleared" mean something a pass can trust instead of asking the site again.
      */
     private fun clearedAt(url: String): Long? = runCatching {
+        val host = hostOf(url) ?: return@runCatching null
         features.cloudflareSavedClearance().get()
             .split('\n')
-            .firstOrNull { it.startsWith("$url\t") }
+            .firstOrNull { line -> hostOf(line.substringBefore('\t')) == host }
             ?.split('\t')
             ?.getOrNull(3)
             ?.toLongOrNull()
+    }.getOrNull()
+
+    /**
+     * The host a stored line or a request belongs to.
+     *
+     * The window is the site's, not one address's: a clearance earned on the page he was reading is
+     * the same site's as one earned on its base address, and a dead clearance is dead for the whole
+     * host. Matching whole URLs missed the first case - a site solved while he used the app had no
+     * base-address line, so the next pass asked it again - and kept the second alive.
+     */
+    private fun hostOf(url: String): String? = runCatching {
+        url.toHttpUrlOrNull()?.host ?: java.net.URI(url).host
     }.getOrNull()
 
     private fun clearance(url: String): String? = runCatching {
@@ -645,9 +658,12 @@ object CloudflareBypass {
     /** Drops the app's own copy of a clearance the site has refused. */
     private fun forgetClearance(url: String) {
         runCatching {
+            val host = hostOf(url)
             val kept = features.cloudflareSavedClearance().get()
                 .split('\n')
-                .filter { it.isNotBlank() && !it.startsWith("$url\t") }
+                .filter { line ->
+                    line.isNotBlank() && (host == null || hostOf(line.substringBefore('\t')) != host)
+                }
             features.cloudflareSavedClearance().set(kept.joinToString("\n"))
         }
     }

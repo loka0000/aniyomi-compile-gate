@@ -227,9 +227,9 @@ class CloudflarePanel {
         if (solved) return true
 
         // Nothing that looked like a challenge ever appeared: some sites want their main page first
-        // and only then let the page the app asked for through. Off by default - a reload while a
-        // challenge is running is what makes Turnstile fail with error 600010, and the probe can miss
-        // a challenge that is drawn a moment later.
+        // and only then let the page the app asked for through. On by default, and the setting is
+        // there to turn it off - a reload while a challenge is running is what makes Turnstile fail
+        // with error 600010, and the probe can miss a challenge that is drawn a moment later.
         if (!challengeSeen && features.cloudflareMainPageFirst().get()) {
             load(web, originOf(url))
             delay(1_500)

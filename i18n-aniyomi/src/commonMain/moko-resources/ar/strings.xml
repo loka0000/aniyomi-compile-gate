@@ -1246,4 +1246,5 @@
     <string name="clear_queue_confirm_action">شيلهم</string>
     <string name="social_download_saved_no_library">اتحفظ في مجلد «فيديوهات أنيومي» باسم %1$s، بس ما قدرتش أضيفه للمكتبة</string>
     <string name="videos_folder_cannot_leave_library">مجلد الفيديوهات جزء من مكتبتك ومينفعش يتشال</string>
+    <string name="pref_cloudflare_result_cleared">متخطّي، مش محتاج فحص</string>
 </resources>

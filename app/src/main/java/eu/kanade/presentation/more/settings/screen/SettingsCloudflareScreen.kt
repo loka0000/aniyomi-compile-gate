@@ -94,6 +94,7 @@ object SettingsCloudflareScreen : SearchableSettings {
     private fun resultLabel(result: CloudflareBypass.Result): String = stringResource(
         when (result) {
             CloudflareBypass.Result.NORMAL -> AYMR.strings.pref_cloudflare_result_normal
+            CloudflareBypass.Result.CLEARED -> AYMR.strings.pref_cloudflare_result_cleared
             CloudflareBypass.Result.CHALLENGE -> AYMR.strings.pref_cloudflare_result_challenge
             CloudflareBypass.Result.SOLVED -> AYMR.strings.pref_cloudflare_result_solved
             CloudflareBypass.Result.FAILED -> AYMR.strings.pref_cloudflare_result_failed
