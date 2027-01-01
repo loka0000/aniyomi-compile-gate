@@ -130,7 +130,6 @@ fun PlayerSheets(
     speedBoostActive: Boolean = false,
     engineType: PlayerEngineType = PlayerEngineType.MEDIA3,
     qualityChoiceAvailable: Boolean = true,
-    subtitleDelaySupported: Boolean = true,
     isPipAvailable: Boolean = true,
     engineSwitchAvailable: Boolean = true,
     onRunPlayerAction: (PlayerAction) -> Unit = {},

@@ -2216,6 +2216,9 @@ private fun resolveNextAiring(
     state: AnimeScreenModel.State.Success,
     card: Availability?,
 ): Pair<String?, String?> {
+    // One reading of the clock, used for both questions asked of the series' own value below:
+    // plausibility and "still ahead" must not be judged a moment apart.
+    val nowMs = System.currentTimeMillis()
     // 1. the airing part the season lines draw.
     val part = card?.parts
         ?.flatMap { season -> season.parts }
@@ -2249,8 +2252,8 @@ private fun resolveNextAiring(
     // still ahead. Asking only the first here drew a next-episode date on the card for an episode
     // that had already aired, with no countdown beside the site name to match it.
     if (state.airingAtMillis > 0L &&
-        nextEpisodeIsPlausible(state.airingAtMillis) &&
-        airingStillAhead(state.airingAtMillis, state.nextAiringDateOnly)
+        nextEpisodeIsPlausible(state.airingAtMillis, nowMs) &&
+        airingStillAhead(state.airingAtMillis, state.nextAiringDateOnly, nowMs)
     ) {
         return formatAirDate(state.airingAtMillis) to
             waitText(AiringTarget(state.airingAtMillis, state.nextAiringDateOnly))

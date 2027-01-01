@@ -678,16 +678,9 @@ fun PlayerControls(
                 // qualities sheet opened with a single row and no quality in it. The button is only
                 // offered when there is a choice to make.
                 val qualityHosterState by viewModel.hosterState.collectAsState()
-                val playingFromFile = currentVideo?.videoUrl?.let { url ->
-                    url.startsWith("content://") || url.startsWith("file://") || url.startsWith("/")
-                } == true
+                val playingFromFile = isLocalVideo(currentVideo?.videoUrl)
                 val qualityChoiceAvailable = remember(qualityHosterState, playingFromFile) {
-                    val readyVideos = qualityHosterState.filterIsInstance<HosterState.Ready>()
-                    !playingFromFile ||
-                        qualityHosterState.isEmpty() ||
-                        qualityHosterState.any { it is HosterState.Idle || it is HosterState.Loading } ||
-                        readyVideos.sumOf { it.videoList.size } > 1 ||
-                        readyVideos.count { it.videoList.isNotEmpty() } > 1
+                    qualityChoiceIsAvailable(qualityHosterState, playingFromFile)
                 }
                 val activity = LocalContext.current as PlayerActivity
                 AnimatedVisibility(
@@ -806,6 +799,11 @@ fun PlayerControls(
         val showFailedHosters by playerPreferences.showFailedHosters().collectAsState()
         val emptyHosters by playerPreferences.showEmptyHosters().collectAsState()
 
+        // The list's own rows read the answers the strip's buttons read: a ticked row must never
+        // promise a button this video cannot have.
+        val sheetVideo by viewModel.currentVideo.collectAsState()
+        val qualityChoiceForSheet = qualityChoiceIsAvailable(hosterState, isLocalVideo(sheetVideo?.videoUrl))
+        val sheetActivity = LocalContext.current as PlayerActivity
         PlayerSheets(
             sheetShown = sheetShown,
             subtitleDelaySupported = true,
@@ -886,9 +884,8 @@ fun PlayerControls(
             coverBarEnabled = coverBarEnabled,
             speedBoostActive = speedBoostActive,
             engineType = engineType,
-            qualityChoiceAvailable = qualityChoiceAvailable,
-            subtitleDelaySupported = true,
-            isPipAvailable = activity.isPipSupportedAndEnabled,
+            qualityChoiceAvailable = qualityChoiceForSheet,
+            isPipAvailable = sheetActivity.isPipSupportedAndEnabled,
             engineSwitchAvailable = onSwitchEngine != null,
             onRunPlayerAction = runPlayerAction,
             onToggleShownAction = toggleShownAction,
@@ -1004,6 +1001,25 @@ fun PlayerControls(
         )
     }
 }
+
+/**
+ * Whether the qualities sheet has anything to offer: a video file on this phone has one version and
+ * nothing to choose. The strip's button and the list's own row read this one rule, so a ticked row can
+ * never promise a button the strip refuses to draw.
+ */
+fun qualityChoiceIsAvailable(hosterState: List<HosterState>, playingFromFile: Boolean): Boolean {
+    val readyVideos = hosterState.filterIsInstance<HosterState.Ready>()
+    return !playingFromFile ||
+        hosterState.isEmpty() ||
+        hosterState.any { it is HosterState.Idle || it is HosterState.Loading } ||
+        readyVideos.sumOf { it.videoList.size } > 1 ||
+        readyVideos.count { it.videoList.isNotEmpty() } > 1
+}
+
+/** A file on this phone, as opposed to a stream from a site. */
+fun isLocalVideo(url: String?): Boolean = url?.let {
+    it.startsWith("content://") || it.startsWith("file://") || it.startsWith("/")
+} == true
 
 /**
  * The resize mode a single tap on the resize button walks to: every mode, in the order the enum
