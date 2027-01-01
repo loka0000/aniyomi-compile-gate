@@ -185,7 +185,15 @@ object CloudflareBypass {
         // A bridge provider's challenge never reaches the app's interceptor: its requests go through
         // CloudStream's own stack. Its killer asks this pass instead, so the bridge and the extension
         // sources share one clearance store and one browser per site.
-        CloudStreamCloudflare.solve = { url -> url.toHttpUrlOrNull()?.let { solveBlocking(it, null) } == true }
+        // It answers the browser that earned the clearance, not only whether it was earned: the
+        // killer has to present the same one, or the site hands a stranger with a stolen cookie a
+        // fresh challenge.
+        CloudStreamCloudflare.solve = { url ->
+            url.toHttpUrlOrNull()
+                ?.takeIf { solveBlocking(it, null) }
+                ?.let { browserUserAgent(it.host) ?: defaultUserAgent() }
+        }
+        CloudStreamCloudflare.isChallenge = { response -> isChallenge(response) }
         // A site he solved by hand in the manual window is kept exactly like one solved here.
         AutoInterceptors.afterManualBypass = { url, userAgent -> saveManualClearance(url, userAgent) }
         // The window earns its clearance with the same browser every request after it presents, so

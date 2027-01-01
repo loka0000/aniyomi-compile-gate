@@ -70,11 +70,28 @@ class CloudflareKiller : Interceptor {
                     // The app's own pass first: one clearance store, one browser per site and the panel
                     // he has already seen. CloudStream's own WebView is what is left when that fails.
                     // The retry goes through this class's own client, because a chain may be proceeded
-                    // exactly once.
-                    if (CloudStreamCloudflare.solve?.invoke(request.url.toString()) == true) {
-                        runCatching { proceed(request, emptyMap()) }.getOrNull()?.let {
-                            Log.d(TAG, "The app's pass solved cloudflare: ${request.url}")
-                            return@runBlocking it
+                    // exactly once, and it presents what the pass earned: the clearance from the
+                    // cookie store and the browser that earned it. Re-sending with an empty cookie jar
+                    // and the app's own agent asked the site a question it had already answered, and
+                    // what came back was the challenge page, which then looked like the page.
+                    val solvedAgent = CloudStreamCloudflare.solve?.invoke(request.url.toString())
+                    if (solvedAgent != null) {
+                        val clearance = getWebViewCookie(request.url.toString())
+                        if (clearance != null && clearance.contains("cf_clearance")) {
+                            val retried = runCatching {
+                                client.newCall(
+                                    request.newBuilder()
+                                        .header("User-Agent", solvedAgent)
+                                        .header("Cookie", clearance)
+                                        .build(),
+                                ).await()
+                            }.getOrNull()
+                            // A challenge is not an answer: it falls through to the fallback below.
+                            if (retried != null && CloudStreamCloudflare.isChallenge?.invoke(retried) == false) {
+                                Log.d(TAG, "The app's pass solved cloudflare: ${request.url}")
+                                return@runBlocking retried
+                            }
+                            retried?.close()
                         }
                     }
                     response.close()

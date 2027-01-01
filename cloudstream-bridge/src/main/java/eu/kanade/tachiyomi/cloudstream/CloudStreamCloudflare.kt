@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.cloudstream
 
+import okhttp3.Response
+
 /**
  * The way a bridge provider's challenge reaches the app's own Cloudflare pass.
  *
@@ -11,7 +13,16 @@ package eu.kanade.tachiyomi.cloudstream
  */
 object CloudStreamCloudflare {
 
-    /** Answers whether the app's own pass solved the challenge for this address. */
+    /**
+     * Answers the browser the app's own pass earned the clearance with for this address, or null
+     * when it did not solve it. The caller presents that browser and the clearance it left in the
+     * cookie store: a site ties a clearance to the browser that earned it, so the app's own agent
+     * with that cookie is a stranger and gets a fresh challenge instead of the page.
+     */
     @Volatile
-    var solve: ((url: String) -> Boolean)? = null
+    var solve: ((url: String) -> String?)? = null
+
+    /** Whether a response is the challenge page rather than the page that was asked for. */
+    @Volatile
+    var isChallenge: ((response: Response) -> Boolean)? = null
 }
