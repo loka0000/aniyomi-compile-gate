@@ -130,7 +130,10 @@ fun QualitySheet(
         val allServerOrderPreference = remember(network) { playerPreferences.serverOrder(network) }
         val siteServerOrder by serverOrderPreference.collectAsState()
         val allServerOrder by allServerOrderPreference.collectAsState()
-        val serverOrder = siteServerOrder.ifEmpty { allServerOrder }
+        // Arranging is committed by «تم»: an arrangement he gave up on used to be written on every
+        // chevron press, so closing the sheet left the order half moved.
+        var workingServerOrder by remember { mutableStateOf<String?>(null) }
+        val serverOrder = workingServerOrder ?: siteServerOrder.ifEmpty { allServerOrder }
         // Qualities are the same in every extension, so their order is one for all of them unless he
         // chose, when saving, to keep it to this one.
         val siteQualityOrderPreference = remember(network, sourceId) {
@@ -176,6 +179,13 @@ fun QualitySheet(
                                 // Saving qualities is the one place the scope is asked for.
                                 askingQualityScope = true
                             } else {
+                                // Servers are this extension own, so they are committed here and
+                                // nothing is asked.
+                                workingServerOrder?.let {
+                                    playerPreferences.lastOrderNetwork().set(network)
+                                    serverOrderPreference.set(it)
+                                }
+                                workingServerOrder = null
                                 movingServers = false
                                 movingQualities = false
                             }
@@ -321,8 +331,7 @@ fun QualitySheet(
                         movingQualities = movingQualities,
                         onLongPressServer = { movingServers = true },
                         onMoveServer = { name, delta ->
-                            playerPreferences.lastOrderNetwork().set(network)
-                            serverOrderPreference.set(moved(serverOrder, serverNames, name, delta))
+                            workingServerOrder = moved(serverOrder, serverNames, name, delta)
                         },
                         onLongPressQuality = { movingQualities = true },
                         onMoveQuality = { name, delta, videos ->
