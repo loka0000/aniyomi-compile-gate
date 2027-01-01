@@ -89,11 +89,23 @@ class AnimeRestorer(
                 val anime = bs.getAnimeImpl().copy(
                     parentId = restoredAnime.id,
                 )
-                if (dbAnime == null) {
+                val restoredSeason = if (dbAnime == null) {
                     restoreNewAnime(anime)
                 } else {
                     restoreExistingAnime(anime, dbAnime)
                 }
+                // A season is a whole entry in the file, not a row: its own episodes, categories,
+                // history and tracker links. Only the row was written here, so a season he had
+                // watched came back as an empty shell - no watched marks, no resume positions, no
+                // history - and the next library update fetched its episodes again as unseen.
+                restoreAnimeDetails(
+                    anime = restoredSeason,
+                    episodes = bs.episodes,
+                    categories = bs.categories,
+                    backupCategories = backupCategories,
+                    history = bs.history,
+                    tracks = bs.tracking,
+                )
             }
 
             restoreAnimeDetails(
