@@ -112,6 +112,7 @@ import eu.kanade.tachiyomi.ui.entries.anime.EpisodeList
 import eu.kanade.tachiyomi.ui.entries.anime.track.AnimeTrackItem
 import eu.kanade.tachiyomi.ui.player.cast.CastController
 import eu.kanade.tachiyomi.ui.player.controls.CastStatusHolder
+import eu.kanade.tachiyomi.util.AppLocale
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -2282,7 +2283,7 @@ private fun airTimeText(state: AnimeScreenModel.State.Success): String? =
                 .format(
                     java.time.format.DateTimeFormatter.ofPattern(
                         "HH:mm",
-                        java.util.Locale.getDefault(),
+                        AppLocale.current(),
                     ),
                 )
         }

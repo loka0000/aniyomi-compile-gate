@@ -42,6 +42,7 @@ import eu.kanade.presentation.track.components.TrackLogoIcon
 import eu.kanade.tachiyomi.data.anime.AnimeGuide
 import eu.kanade.tachiyomi.data.anime.AnimeParts
 import eu.kanade.tachiyomi.data.track.Tracker
+import eu.kanade.tachiyomi.util.AppLocale
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -795,7 +796,7 @@ private fun GuideResultRow(
 /** The day a row's next episode lands, short enough for a search row. */
 private fun prettyShort(date: String): String = runCatching {
     java.time.LocalDate.parse(date.take(10))
-        .format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.getDefault()))
+        .format(java.time.format.DateTimeFormatter.ofPattern("d MMM", AppLocale.current()))
 }.getOrDefault(date)
 
 /** What the entry is, in the app's own words: a season, a film, a special, an OVA and the like. */

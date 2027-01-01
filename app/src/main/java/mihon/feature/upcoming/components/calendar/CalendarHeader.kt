@@ -24,6 +24,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import eu.kanade.tachiyomi.util.AppLocale
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import java.time.YearMonth
@@ -89,7 +90,7 @@ private fun AnimatedContentTransitionScope<YearMonth>.getAnimation(): ContentTra
 @Composable
 @ReadOnlyComposable
 private fun getTitleText(monthYear: YearMonth): String {
-    val formatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
+    val formatter = DateTimeFormatter.ofPattern("MMMM yyyy", AppLocale.current())
     return formatter.format(monthYear)
 }
 

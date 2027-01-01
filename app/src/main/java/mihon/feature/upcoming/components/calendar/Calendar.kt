@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEach
+import eu.kanade.tachiyomi.util.AppLocale
 import io.woong.compose.grid.SimpleGridCells
 import io.woong.compose.grid.VerticalGrid
 import kotlinx.collections.immutable.ImmutableMap
@@ -70,7 +71,7 @@ private fun CalendarGrid(
     events: ImmutableMap<LocalDate, Int>,
     onClickDay: (day: LocalDate) -> Unit,
 ) {
-    val localeFirstDayOfWeek = WeekFields.of(Locale.getDefault()).firstDayOfWeek.value
+    val localeFirstDayOfWeek = WeekFields.of(AppLocale.current()).firstDayOfWeek.value
     val weekDays = remember {
         (0 until DAYS_OF_WEEK)
             .map { DayOfWeek.of((localeFirstDayOfWeek - 1 + it) % DAYS_OF_WEEK + 1) }
@@ -92,7 +93,7 @@ private fun CalendarGrid(
             Text(
                 text = item.getDisplayName(
                     TextStyle.NARROW,
-                    Locale.getDefault(),
+                    AppLocale.current(),
                 ),
                 textAlign = TextAlign.Center,
                 fontWeight = FontWeight.SemiBold,

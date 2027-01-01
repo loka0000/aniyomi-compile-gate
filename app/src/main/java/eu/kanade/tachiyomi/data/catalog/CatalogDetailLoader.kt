@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.data.tmdb.TmdbClient
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.data.track.simkl.SimklApi
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.util.AppLocale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -154,7 +155,7 @@ object CatalogDetailLoader {
         val key = Injekt.get<TmdbPreferences>().apiKey().get()
         if (key.isBlank()) throw MissingTmdbKey()
         val path = if (item.kind == CatalogKind.FILM) "movie" else "tv"
-        val language = Locale.getDefault().language.ifBlank { "en" }
+        val language = AppLocale.language()
         var root = JSONObject(
             get(
                 "$TMDB/$path/${item.remoteId}?${keyParam(key)}language=$language&append_to_response=videos",

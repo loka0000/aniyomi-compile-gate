@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.data.tmdb.TmdbClient
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.util.AppLocale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -164,7 +165,7 @@ class CatalogSource : AnimeCatalogueSource {
         Injekt.get<TmdbPreferences>().apiKey().get().trim().takeIf { it.isNotBlank() }
     }.getOrNull()
 
-    private fun language(): String = java.util.Locale.getDefault().language.ifBlank { "en" }
+    private fun language(): String = AppLocale.language()
 
     private suspend fun searchTmdb(key: String, title: String): Long? {
         val query = URLEncoder.encode(title, "UTF-8")

@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.catalog
 
 import eu.kanade.tachiyomi.data.tmdb.TmdbClient
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.util.AppLocale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -527,7 +528,7 @@ object CatalogFeeds {
      * descriptions where TMDB has them. A field TMDB has no translation for comes back empty, and
      * the detail page asks again in English for that one title.
      */
-    private fun appLanguage(): String = Locale.getDefault().language.ifBlank { "en" }
+    private fun appLanguage(): String = AppLocale.language()
 
     private val TAG = Regex("<[^>]*>")
     private val BREAK = Regex("\\s+")

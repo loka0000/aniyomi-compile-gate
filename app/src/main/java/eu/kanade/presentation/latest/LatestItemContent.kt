@@ -37,6 +37,7 @@ import eu.kanade.tachiyomi.data.catalog.CatalogFailure
 import eu.kanade.tachiyomi.data.catalog.CatalogItem
 import eu.kanade.tachiyomi.data.catalog.CatalogPlayback
 import eu.kanade.tachiyomi.ui.latest.LatestItemScreenModel
+import eu.kanade.tachiyomi.util.AppLocale
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
@@ -346,6 +347,6 @@ private fun SectionLabel(text: String) {
 private fun writeDate(raw: String): String {
     if (raw.length != 10) return raw
     return runCatching {
-        LocalDate.parse(raw).format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.getDefault()))
+        LocalDate.parse(raw).format(DateTimeFormatter.ofPattern("d MMMM yyyy", AppLocale.current()))
     }.getOrDefault(raw)
 }

@@ -40,6 +40,7 @@ import eu.kanade.tachiyomi.data.catalog.CatalogFailure
 import eu.kanade.tachiyomi.data.catalog.CatalogItem
 import eu.kanade.tachiyomi.data.catalog.CatalogSection
 import eu.kanade.tachiyomi.ui.latest.LatestSeriesScreenModel
+import eu.kanade.tachiyomi.util.AppLocale
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
@@ -259,7 +260,7 @@ private fun dateLine(entry: CatalogItem): String? {
     val raw = entry.airDate ?: entry.year ?: return null
     if (raw.length != 10) return raw
     return runCatching {
-        LocalDate.parse(raw).format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault()))
+        LocalDate.parse(raw).format(DateTimeFormatter.ofPattern("d MMM yyyy", AppLocale.current()))
     }.getOrDefault(raw)
 }
 

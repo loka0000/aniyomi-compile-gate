@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import dev.icerock.moko.resources.StringResource
+import eu.kanade.tachiyomi.util.AppLocale
 import eu.kanade.tachiyomi.util.size
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.system.toast
@@ -133,7 +134,7 @@ class PlayerSettingsEditorScreenModel(
         val directory = storageManager.getMPVConfigDirectory()?.createDirectory(type.directoryName)
             ?: return emptyList()
 
-        val dateFormat = SimpleDateFormat("MMMM d, yyyy HH:mm", Locale.getDefault())
+        val dateFormat = SimpleDateFormat("MMMM d, yyyy HH:mm", AppLocale.current())
 
         return directory.listFiles()?.mapNotNull { file ->
             if (file.isDirectory) {
