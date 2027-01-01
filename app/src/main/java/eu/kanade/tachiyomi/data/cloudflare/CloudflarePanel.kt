@@ -423,8 +423,12 @@ class CloudflarePanel {
                 "if(b&&!b.checked){var q=b.getBoundingClientRect();" +
                 "if(q.width>10&&q.height>10){return 'pt:'+(q.left+q.width/2)+','+(q.top+q.height/2)}}" +
                 "var t=document.title||'';" +
-                "if(/moment|Attention Required|Verifying|security verification|Checking your browser" +
-                "|Just a moment|cf-browser-verification/i.test(t))return 'page';" +
+                // Anchored to the interstitials' own wording: a bare «moment» or «Verifying» also
+                // matches a real page, and a page matched here is never taken as clean, so the
+                // attempt would wait out its timeout and lose a good clearance.
+                "if(/Just a moment|Attention Required|Verifying you are human" +
+                "|security verification|Checking your browser|cf-browser-verification/i.test(t))" +
+                "return 'page';" +
                 "if(document.querySelector('#challenge-form,#cf-challenge-running,.cf-browser-verification'))" +
                 "return 'page';" +
                 "return 'no'}catch(e){return 'no'}})()"
