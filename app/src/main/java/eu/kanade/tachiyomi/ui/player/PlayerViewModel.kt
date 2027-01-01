@@ -1938,6 +1938,9 @@ class PlayerViewModel @JvmOverloads constructor(
     private var seekCircleJob: Job? = null
 
     /** The second a seek asked for, held on the bar until playback actually passes it. */
+    /** The second the episode just opened starts at, handed to the player with its first video. */
+    private var pendingStartPositionMs: Long? = null
+
     private var pendingSeekTarget: Float? = null
     private var pendingSeekAt = 0L
 
@@ -3858,7 +3861,13 @@ class PlayerViewModel @JvmOverloads constructor(
         // playing player and rebuilding it for a re-buffer a second into the episode. It is told
         // which item it is for, because it outlives it when he changes episode while it runs.
         fetchArabicSubtitle(playable, loadToken)
-        activity.setVideo(playable)
+        // The episode that was just opened starts at its own second, named here rather than left to
+        // the player to work out from the position it is showing: that position is stamped with the
+        // current episode id on every engine emission, so the first one after a load made the old
+        // episode's minute look like this episode's.
+        val startAt = pendingStartPositionMs
+        pendingStartPositionMs = null
+        activity.setVideo(playable, startAt)
         // Recorded here, at the line that hands the video to the player, and nowhere earlier: a
         // video that was resolved and then failed never reaches this line, so the download row can
         // never learn a quality that did not play. Names rather than indices, because the indices
@@ -4063,6 +4072,8 @@ class PlayerViewModel @JvmOverloads constructor(
             playerPreferences.preserveWatchingPosition().get(),
         )
         _posEpisodeId.update { null }
+        // What the player is told to start at, before anything else can speak for this episode.
+        pendingStartPositionMs = episodePosition
         updateEpisode(chosenEpisode)
 
         return withIOContext {
