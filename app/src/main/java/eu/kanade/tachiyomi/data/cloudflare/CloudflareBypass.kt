@@ -79,20 +79,6 @@ object CloudflareBypass {
     private const val MAX_SAVED_CLEARANCES = 100
     private const val CLEARANCE_COOKIE = "cf_clearance"
 
-    /**
-     * How long a clearance that was earned is left alone.
-     *
-     * A site that was cleared stays cleared: the pass does not ask it again inside this window, and
-     * no panel is opened for it, so leaving the app, coming back or restarting it does not put him
-     * through the same site again. The cookie itself is the site's to expire - this is only the
-     * window in which the app trusts what it already earned instead of asking again.
-     *
-     * This supersedes the December decision to ask every site on every launch: he said on 1 January
-     * that the skip runs again on every return and that it used to stay cleared for hours, and that
-     * is newer than the note that asked for a check on every launch.
-     */
-    private const val CLEARANCE_QUIET_MS = 11L * 60L * 60L * 1000L
-
     private val CHROME_VERSION = Regex("""Chrome/([\d.]+)""")
 
     /** A site whose attempt just failed is not attempted again at once, so a dead site is not a loop. */
@@ -356,7 +342,15 @@ object CloudflareBypass {
         return false
     }
 
-    private suspend fun warmUp(force: Boolean = false) {
+    /**
+     * One pass over every site an extension lives on.
+     *
+     * Every site is asked, every time: a saved clearance is not evidence that the site still accepts
+     * it. It used to skip a site cleared in the last eleven hours and record it as cleared without
+     * asking anything - and a clearance earned from a challenge does not live eleven hours, so the
+     * site answered the extension with a challenge while the pass said it was fine.
+     */
+    private suspend fun warmUp() {
         // Put back before every pass, not only from onCreate: that first call is the app's first
         // touch of the cookie store, before any WebView exists, and a store that was not ready then
         // left nothing restored for the whole run.
@@ -366,20 +360,9 @@ object CloudflareBypass {
         logcat { "cloudflare: ${targets.size} extension sites to check" }
         for (target in targets) {
             if (!shouldRunOn(target.host)) continue
-            // «Check now» asks every site; the pass on app open leaves alone the ones cleared inside
-            // the window below. Past the window a site is asked again, because a clearance that
-            // outlived what the site gave it looks alive here and is dead there.
+            // A site whose attempt just failed is left for a moment, so a dead site is not a loop.
+            // That is the only skip: everything else is asked, every time.
             if (failedAt[target.host]?.let { now() - it < FAILED_RETRY_MS } == true) continue
-            // A site cleared inside the window is not asked again: the clearance it earned is
-            // restored before this pass, so it is already the one every request presents. Asking it
-            // anyway is what put him through the same skip on every return and every restart.
-            if (!force && clearedAt(target.url)?.let { now() - it < CLEARANCE_QUIET_MS } == true) {
-                logcat { "cloudflare: ${target.host} was cleared and is left alone" }
-                // Not NORMAL: this site was never asked, and saying «بيرد عادي» about a site nothing
-                // asked is a claim the pass cannot make.
-                record(target, Result.CLEARED)
-                continue
-            }
             // A clearance in the store is not a reason to skip the site: a cookie that outlived what
             // the site gave it looks alive here and is dead there, and the only way to know is to ask.
             when (needsChallenge(target.url, browserUserAgent(target.host) ?: target.userAgent)) {
@@ -429,7 +412,7 @@ object CloudflareBypass {
                 batch++
                 try {
                     // A press is him asking for every site to be asked, window or no window.
-                    warmUp(force = true)
+                    warmUp()
                 } finally {
                     batch--
                     if (activeSolves.get() <= 0) hidePanel()
@@ -607,22 +590,6 @@ object CloudflareBypass {
             false
         }
     }
-
-    /**
-     * When the clearance stored for [url] was earned, or null when there is none.
-     *
-     * The stored line is url, value, browser and the moment it was kept - the moment is what makes
-     * "it was cleared" mean something a pass can trust instead of asking the site again.
-     */
-    private fun clearedAt(url: String): Long? = runCatching {
-        val host = hostOf(url) ?: return@runCatching null
-        features.cloudflareSavedClearance().get()
-            .split('\n')
-            .firstOrNull { line -> hostOf(line.substringBefore('\t')) == host }
-            ?.split('\t')
-            ?.getOrNull(3)
-            ?.toLongOrNull()
-    }.getOrNull()
 
     /**
      * The host a stored line or a request belongs to.
