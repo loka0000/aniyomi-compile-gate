@@ -254,7 +254,7 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
                     // stay off for this session, the same video is opened again and he is told in
                     // one line. A player he cannot undo is the failure he ruled out.
                     if (error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSOR_INIT_FAILED ||
-                        error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSOR_PROCESSING_FAILED
+                        error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED
                     ) {
                         pictureEffectsFailed = true
                         detachPictureControls()
@@ -1255,7 +1255,7 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
             if (brightness != 0) add(androidx.media3.effect.Brightness(brightness / 100f))
             if (contrast != 0) add(androidx.media3.effect.Contrast(contrast / 100f))
             if (saturation != 0) {
-                add(androidx.media3.effect.HslAdjustment.Builder().setSaturation(saturation).build())
+                add(androidx.media3.effect.HslAdjustment.Builder().adjustSaturation(saturation.toFloat()).build())
             }
         }
         runCatching { player.setVideoEffects(effects) }

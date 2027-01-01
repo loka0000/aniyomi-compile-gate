@@ -260,6 +260,7 @@ fun TopRightPlayerControls(
                 // These live in the list and are pressed there; they are not buttons of the strip.
                 PlayerAction.RotateScope,
                 PlayerAction.AspectScope,
+                PlayerAction.Picture,
                 PlayerAction.CoverBarSettings,
                 PlayerAction.SpeedBoost,
                 PlayerAction.More,
