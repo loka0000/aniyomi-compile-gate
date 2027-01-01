@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import eu.kanade.tachiyomi.cloudstream.CloudStreamBridge
 import eu.kanade.tachiyomi.cloudstream.CloudStreamCloudflare
 import eu.kanade.tachiyomi.cloudstream.CloudStreamSource
 import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
@@ -210,6 +211,12 @@ object CloudflareBypass {
             .launchIn(scope)
         Injekt.get<MangaExtensionManager>().installedExtensionsFlow
             .onEach { extensions -> managedHosts.addAll(mangaHostsOf(extensions)) }
+            .launchIn(scope)
+        // A bridge provider's site is a site this pass looks after, and its list fills in later than
+        // the installed extension lists do - so it is watched as well. A provider that appeared after
+        // the app-open pass was never asked, and every request to its site met the challenge again.
+        CloudStreamBridge.sources
+            .onEach { sources -> managedHosts.addAll(bridgeHostsOf(sources)) }
             .launchIn(scope)
         // A fingerprint switch that changes takes effect on the next attempt, not on the next run.
         features.cloudflareRealBrowser().changes()
@@ -546,6 +553,14 @@ object CloudflareBypass {
                 (source as? AnimeHttpSource)?.baseUrl?.toHttpUrlOrNull()?.host
                     ?: (source as? CloudStreamSource)?.siteUrl?.toHttpUrlOrNull()?.host
             }
+        }.toSet()
+
+    /** The sites of the bridge providers, which are sources the extension lists never name. */
+    private fun bridgeHostsOf(
+        sources: List<eu.kanade.tachiyomi.animesource.AnimeSource>,
+    ): Set<String> =
+        sources.mapNotNull { source ->
+            (source as? CloudStreamSource)?.siteUrl?.toHttpUrlOrNull()?.host
         }.toSet()
 
     /** The same for the manga extensions: the pass looks after their sites too. */
