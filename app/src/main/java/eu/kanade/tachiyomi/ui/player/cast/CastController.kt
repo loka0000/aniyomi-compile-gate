@@ -1663,7 +1663,8 @@ object CastController : SessionManagerListener<CastSession> {
         // The watched threshold is where an episode counts as watched, not where it ends. Using it
         // here handed the TV the next episode with the last stretch of this one never watched; on
         // the phone the same number only sets the flag. The cast's own end decides, and the flag is
-        // still written at his threshold by saveCastProgress.
+        // written there and only there: saveCastProgress keeps the position and leaves seen alone,
+        // and settleCastEnd asks the threshold of the position the cast ended on.
         if (positionMs >= durationMs - END_TOLERANCE_MS) advance()
     }
 
