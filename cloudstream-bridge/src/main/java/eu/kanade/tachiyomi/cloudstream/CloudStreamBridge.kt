@@ -98,8 +98,18 @@ object CloudStreamBridge {
 
     private var started = false
 
-    /** Repositories already asked for their icons in this run, so a dead one is asked once. */
-    private val iconRepositoriesTried = mutableSetOf<String>()
+    /**
+     * Repositories already asked for their icons in this run, so a dead one is asked once. Two reloads
+     * can run at the same time, and a plain set let both of them ask the same repository.
+     */
+    private val iconRepositoriesTried: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /**
+     * Held while the installed plugins are read, changed and written back. An install, a removal and
+     * the icon backfill all rewrite the same list, and a write built on a stale read loses whatever
+     * the other one added.
+     */
+    private val pluginsLock = Any()
 
     val isEnabled: Boolean get() = preferences.enabled().get()
 
@@ -264,24 +274,28 @@ object CloudStreamBridge {
                 path = file.absolutePath,
                 iconUrl = info.iconUrl,
             )
-            val plugins = InstalledCloudStreamPlugin.parseList(preferences.plugins().get())
-                .filterNot { it.internalName == plugin.internalName } +
-                plugin
-            savePlugins(plugins)
+            synchronized(pluginsLock) {
+                val plugins = InstalledCloudStreamPlugin.parseList(preferences.plugins().get())
+                    .filterNot { it.internalName == plugin.internalName } +
+                    plugin
+                savePlugins(plugins)
+            }
             reload()
             InstallResult.Installed(plugin)
         }
 
     fun remove(internalName: String) {
-        val plugins = InstalledCloudStreamPlugin.parseList(preferences.plugins().get())
-        val removed = plugins.firstOrNull { it.internalName == internalName }
-        removed?.let {
-            runCatching { File(it.path).delete() }
-            // The reload only forgets the plugins that are still installed, so the removed one's
-            // providers stayed registered in CloudStream's holder and kept answering.
-            forgetLoaded(setOf(it.path))
+        synchronized(pluginsLock) {
+            val plugins = InstalledCloudStreamPlugin.parseList(preferences.plugins().get())
+            val removed = plugins.firstOrNull { it.internalName == internalName }
+            removed?.let {
+                runCatching { File(it.path).delete() }
+                // The reload only forgets the plugins that are still installed, so the removed one's
+                // providers stayed registered in CloudStream's holder and kept answering.
+                forgetLoaded(setOf(it.path))
+            }
+            savePlugins(plugins.filterNot { it.internalName == internalName })
         }
-        savePlugins(plugins.filterNot { it.internalName == internalName })
         scope.launch { reload() }
     }
 
@@ -355,6 +369,8 @@ object CloudStreamBridge {
      * @return whether anything was written down, so the caller can publish the providers again.
      */
     private fun fillMissingIcons(): Boolean {
+        // A bridge that is off asks nothing of anybody: reload is called whether it is on or not.
+        if (!isEnabled) return false
         val plugins = InstalledCloudStreamPlugin.parseList(preferences.plugins().get())
         val missing = plugins.filter { it.iconUrl.isNullOrBlank() }
         if (missing.isEmpty()) return false
@@ -375,15 +391,23 @@ object CloudStreamBridge {
             }
         }
         if (found.isEmpty()) return false
-        val updated = plugins.map { plugin ->
-            if (!plugin.iconUrl.isNullOrBlank()) {
-                plugin
-            } else {
-                found[plugin.internalName]?.let { url -> plugin.copy(iconUrl = url) } ?: plugin
+        // The list is read again here, after the network has taken its time, and the icons are merged
+        // into what is on record now: writing back the list read before the fetch would drop the
+        // record of a plugin he installed while it was running - its files on disk, and gone from the
+        // store with nothing to explain it. The same lock the install and the removal take, so no
+        // write is built on a read another one has already replaced.
+        synchronized(pluginsLock) {
+            val current = InstalledCloudStreamPlugin.parseList(preferences.plugins().get())
+            val updated = current.map { plugin ->
+                if (!plugin.iconUrl.isNullOrBlank()) {
+                    plugin
+                } else {
+                    found[plugin.internalName]?.let { url -> plugin.copy(iconUrl = url) } ?: plugin
+                }
             }
+            if (updated == current) return false
+            savePlugins(updated)
         }
-        if (updated == plugins) return false
-        savePlugins(updated)
         return true
     }
 
