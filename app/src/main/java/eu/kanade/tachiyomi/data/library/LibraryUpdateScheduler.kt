@@ -30,6 +30,13 @@ object LibraryUpdateScheduler {
     /** Called once at app start: a missed update runs now, and the alarm is armed again. */
     fun onStart(context: Context) {
         val preferences = Injekt.get<LibraryPreferences>()
+        // The anime side has its own stamp now, and a phone that has not finished an anime run since
+        // this build draws «آخر تحديث» on آخر التحديثات from 0, which reads as a 1970 date - and with
+        // updates off, or a run that keeps failing, it would stay that way. The shared stamp is what
+        // the old build wrote for both sides, so it is the answer for the anime side until one runs.
+        if (preferences.animeLastUpdatedTimestamp().get() <= 0L) {
+            preferences.animeLastUpdatedTimestamp().set(preferences.lastUpdatedTimestamp().get())
+        }
         val interval = preferences.autoUpdateInterval().get()
         if (interval <= 0) {
             cancel(context)
