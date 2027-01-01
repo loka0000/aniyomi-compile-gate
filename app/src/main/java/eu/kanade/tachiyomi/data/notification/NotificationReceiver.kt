@@ -324,14 +324,13 @@ class NotificationReceiver : BroadcastReceiver() {
             val toUpdate = episodeUrls.mapNotNull { getEpisode.await(it, animeId) }
                 .map {
                     val episode = it.copy(seen = true)
-                    // A notification cannot ask anything, and this tap is a hand action the
-                    // confirmation switch promises to cover: with the switch on, the tap marks and
-                    // the file stays. The deletion is what the question is about, and there is
-                    // nowhere here to ask it.
-                    if (
-                        downloadPreferences.removeAfterMarkedAsRead().get() &&
-                        !downloadPreferences.confirmBeforeDeleteDownloads().get()
-                    ) {
+                    // His rule, stated for this app: deleting a download asks for confirmation, and
+                    // the paths that delete as he watches - the player and this notification - keep
+                    // deleting without asking. A notification cannot ask anything, and it is not a
+                    // place to; the switch covers the list and the swipe, not this tap. So the file
+                    // goes when «delete after marked as read» is on, whatever the confirmation
+                    // switch says.
+                    if (downloadPreferences.removeAfterMarkedAsRead().get()) {
                         val anime = getAnime.await(animeId)
                         if (anime != null) {
                             val source = sourceManager.get(anime.source)

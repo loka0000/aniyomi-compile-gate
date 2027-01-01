@@ -1056,7 +1056,10 @@ class AnimeDownloader(
                 }
             }
 
-            video.videoUrl = file.uri.path ?: ""
+            // The same address the download's own reader builds (AnimeDownloadManager.buildVideo
+            // uses uri.toString()): one of the two being a path and the other a URI was a trap for
+            // whoever read this next, even though the player only ever sees the other one.
+            video.videoUrl = file.uri.toString()
             download.progress = 100
             video.status = Video.State.READY
             download.waiting = false
