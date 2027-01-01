@@ -832,8 +832,9 @@ class PlayerActivity : BaseActivity() {
             return
         }
         // The notifications shade and another app's floating window both take the window's focus
-        // without taking the screen. The player pauses for either, and stays paused until he presses
-        // play himself - and the next one pauses it again.
+        // without taking the screen. A video that was playing is paused for either, and it is put
+        // back when the focus returns - a video he had paused himself is never touched, and neither
+        // is one that is casting.
         if (isInPictureInPictureMode) return
         if (CastController.isCastingFromPlayer()) return
         // Any window of the player's own is a window of its own and takes the focus with it: that is
