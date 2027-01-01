@@ -30,10 +30,10 @@ import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CropLandscape
 import androidx.compose.material.icons.filled.Forward
 import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PictureInPictureAlt
-import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.DropdownMenu
@@ -269,13 +269,14 @@ fun TopRightPlayerControls(
             }
         }
         // The one display button: the ratio, the screen rotation and the way into the list, which
-        // were three buttons he never asked for. A tap cycles the rotation as the rotation button
-        // did; a long press opens the list, where the rotation types, the ratio options, the pin and
-        // everything else live. It is always on the screen, because it is the only way into the
-        // list - a long press of a button that is not there is a list nothing opens.
+        // were three buttons he never asked for. A tap is the display change - the resize mode, which
+        // is what he calls the main display button - and a long press opens the list, where the
+        // rotation, the rotation types, the ratio options, the pin and everything else live. It is
+        // always on the screen, because it is the only way into the list: a long press of a button
+        // that is not there is a list nothing opens.
         ControlsButton(
-            icon = Icons.Default.ScreenRotation,
-            onClick = { onRunAction(PlayerAction.Rotate) },
+            icon = Icons.Default.AspectRatio,
+            onClick = { onRunAction(PlayerAction.Aspect) },
             onLongClick = onOpenActions,
         )
     }
