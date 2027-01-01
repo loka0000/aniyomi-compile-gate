@@ -341,6 +341,7 @@ private const val SEVEN_DAYS_IN_HOURS = 7L * 24L
  * The weekday and the date, in the form the rest of the page writes a date in: the weekday first as a
  * word, then the day and the month. No year while it is this year - a next episode is never that far.
  */
+@Composable
 private fun besideSiteDate(airing: java.time.ZonedDateTime): String {
     val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0]
         ?: java.util.Locale.getDefault()
