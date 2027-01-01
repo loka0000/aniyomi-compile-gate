@@ -4053,6 +4053,15 @@ class PlayerViewModel @JvmOverloads constructor(
         val chosenEpisode = currentPlaylist.value.firstOrNull { ep -> ep.id == episodeId } ?: return null
 
         _currentEpisode.update { _ -> chosenEpisode }
+        // Every episode starts from its own saved position, and from the beginning when it has none.
+        // This field is the player's live position and the next episode inherited it: pressing next
+        // at minute 20 loaded the new episode and then started it at minute 20 as well, instead of at
+        // its own second. The rule is the one the phone, the cast and the external players share.
+        episodePosition = EpisodeResume.positionMs(
+            chosenEpisode.last_second_seen,
+            chosenEpisode.total_seconds,
+            playerPreferences.preserveWatchingPosition().get(),
+        )
         _posEpisodeId.update { null }
         updateEpisode(chosenEpisode)
 

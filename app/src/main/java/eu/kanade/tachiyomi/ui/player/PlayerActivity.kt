@@ -1672,10 +1672,21 @@ class PlayerActivity : BaseActivity() {
             // A caller that names a position means it: the engine switch hands over the second the
             // other engine had reached, and the engine taking over has nothing loaded to read one
             // from, so without this the episode went back to the start.
-            val currentPositionMs = position ?: if (viewModel.isMedia3Engine) {
-                (viewModel.pos.value * 1000L).toLong()
-            } else {
-                (player.timePos ?: 0) * 1000L
+            // A position that belongs to another episode is not this episode's. The load flag can be
+            // down by the time the new item is set, and pos then still held the episode he left, so
+            // pressing next started the new episode at the old episode's minute instead of at its
+            // own second. The same rule the branch above uses answers for the episode being opened.
+            val episode = viewModel.currentEpisode.value
+            val posIsThisEpisode = episode != null && viewModel.posEpisodeId.value == episode.id
+            val currentPositionMs = position ?: when {
+                posIsThisEpisode && viewModel.isMedia3Engine -> (viewModel.pos.value * 1000L).toLong()
+                posIsThisEpisode -> (player.timePos ?: 0) * 1000L
+                episode != null -> EpisodeResume.positionMs(
+                    episode.last_second_seen,
+                    episode.total_seconds,
+                    playerPreferences.preserveWatchingPosition().get(),
+                )
+                else -> 0L
             }
             if (currentPositionMs > 0L) {
                 startPositionMs = currentPositionMs
