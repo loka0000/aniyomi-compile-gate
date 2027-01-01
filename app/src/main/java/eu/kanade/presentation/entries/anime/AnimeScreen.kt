@@ -2148,12 +2148,31 @@ private fun nextAiringTarget(
         ?.minByOrNull { part -> part.nextAirDate.orEmpty() }
     part?.nextAirMillis?.takeIf { it > nowMs }?.let { return AiringTarget(it, dateOnly = false) }
     part?.nextAirDate?.let { dateOnlyMillis(it) }?.let { return AiringTarget(it, dateOnly = true) }
-    if (state.airingAtMillis > 0L) {
+    // A moment that has already gone by is not a next episode here either, and these two branches
+    // used to return one: the bar draws nothing for a past target, while the page had already
+    // suppressed the gold box's own date line on the strength of it, so a finished series whose only
+    // next-episode fact was a past date lost its date from both places.
+    if (state.airingAtMillis > 0L && airingStillAhead(state.airingAtMillis, state.nextAiringDateOnly, nowMs)) {
         return AiringTarget(state.airingAtMillis, state.nextAiringDateOnly)
     }
-    card?.nextEpisodeAirDate?.takeIf { it.isNotBlank() }?.let { dateOnlyMillis(it) }
+    card?.nextEpisodeAirDate
+        ?.takeIf { it.isNotBlank() && !isPastDay(it) }
+        ?.let { dateOnlyMillis(it) }
         ?.let { return AiringTarget(it, dateOnly = true) }
     return null
+}
+
+/**
+ * Whether an airing moment is still ahead: a timed one has not passed, and a date-only one is not an
+ * earlier day. The bar's own text makes the same two decisions, so a target this refuses is one the
+ * bar would have drawn nothing for.
+ */
+private fun airingStillAhead(atMillis: Long, dateOnly: Boolean, nowMs: Long): Boolean {
+    if (!dateOnly) return atMillis > nowMs
+    val zone = java.time.ZoneId.systemDefault()
+    val airingDay = java.time.Instant.ofEpochMilli(atMillis).atZone(zone).toLocalDate()
+    val today = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+    return !airingDay.isBefore(today)
 }
 
 /**
