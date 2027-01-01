@@ -649,7 +649,10 @@ fun PlayerControls(
                         absoluteRight.linkTo(topRightControls.absoluteLeft)
                     },
                 ) {
-                    CompositionLocalProvider(LocalLayoutDirection provides appLayoutDirection) {
+                    // Left to right whatever the interface direction is: the block is the physical
+                    // left corner in every language, and packing it at the layout direction end put
+                    // it there only under an Arabic interface.
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         TopLeftPlayerControls(
                             animeTitle = animeTitle,
                             mediaTitle = mediaTitle,
