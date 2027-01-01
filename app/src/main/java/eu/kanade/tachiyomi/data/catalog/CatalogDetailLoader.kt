@@ -337,6 +337,19 @@ object CatalogDetailLoader {
     /** The same key as the header a read token goes in, or null for an ordinary one. */
     private fun bearerOf(key: String): String? = key.takeIf { TmdbClient.isReadToken(it) }
 
+    /**
+     * Which source a request was for, as the name the page prints when it fails.
+     *
+     * The failure used to carry the request URL, and a TMDB or Simkl request carries his key in it:
+     * the key was printed in the middle of an Arabic sentence, and in any screenshot he sent. The rows
+     * above the page already name their source; the item page names it the same way.
+     */
+    private fun sourceName(url: String): String = when {
+        url.startsWith(ANILIST) -> "anilist"
+        url.startsWith(SIMKL_API) -> "simkl"
+        else -> "tmdb"
+    }
+
     private suspend fun get(
         url: String,
         withSimklToken: Boolean = false,
@@ -366,7 +379,7 @@ object CatalogDetailLoader {
             when {
                 response.isSuccessful -> response.body.string()
                 response.code == 401 || response.code == 403 -> null
-                else -> throw HttpStatus(url, response.code)
+                else -> throw HttpStatus(sourceName(url), response.code)
             }
         }
     }
@@ -380,7 +393,7 @@ object CatalogDetailLoader {
         val call = Injekt.get<NetworkHelper>().client.newCall(request)
         call.timeout().timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
         call.execute().use { response ->
-            if (!response.isSuccessful) throw HttpStatus(url, response.code)
+            if (!response.isSuccessful) throw HttpStatus(sourceName(url), response.code)
             response.body.string()
         }
     }

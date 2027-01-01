@@ -14,6 +14,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 fun sourceLabel(source: String): String = when (source.lowercase()) {
     "tmdb" -> "TMDB"
     "simkl" -> "Simkl"
+    "anilist" -> "AniList"
     "extensions" -> stringResource(AYMR.strings.latest_source_extensions)
     else -> source
 }
