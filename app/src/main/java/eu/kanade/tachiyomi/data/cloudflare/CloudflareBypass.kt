@@ -23,6 +23,9 @@ import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -90,6 +93,18 @@ object CloudflareBypass {
     /** A site whose attempt just failed is not attempted again at once, so a dead site is not a loop. */
     private const val FAILED_RETRY_MS = 10_000L
 
+    /**
+     * A site that could not be reached at all is left alone for longer. It costs a probe's whole
+     * timeout every time it is asked, and asking it on every open spent that on a site that was down.
+     */
+    private const val UNREACHABLE_RETRY_MS = 30L * 60L * 1000L
+
+    /** How many sites the pass asks at once: one after another took minutes on every open. */
+    private const val PROBES_AT_ONCE = 3
+
+    /** An attempt started by the pass is given less time than one a request is waiting on. */
+    private const val WALK_SOLVE_TIMEOUT_MS = 8_000L
+
     private lateinit var app: Application
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val solverLock = Mutex()
@@ -104,7 +119,12 @@ object CloudflareBypass {
     @Volatile private var resumed: WeakReference<Activity>? = null
 
     private var panel: CloudflarePanel? = null
-    private var batch = 0
+
+    /** A request he is waiting on, so the pass stops before it opens the next window. */
+    @Volatile private var requestWaiting = false
+
+    /** When a site could not be reached at all, so a dead site is not probed on every open. */
+    private val unreachableAt = ConcurrentHashMap<String, Long>()
     /**
      * When an attempt on a site failed, so a site that cannot be solved is not attempted again on
      * every request behind it. A site that was solved has no entry: the moment it challenges again
@@ -250,11 +270,12 @@ object CloudflareBypass {
         scope.launch {
             try {
                 if (hasInternet()) {
-                    batch++
+                    // The panel is not held up for the pass: it is shown by an attempt and taken away
+                    // when the last one is done. A pass that ran for minutes with nothing being solved
+                    // kept it in front of him for all of them.
                     try {
                         warmUp()
                     } finally {
-                        batch--
                         if (activeSolves.get() <= 0) hidePanel()
                     }
                 }
@@ -320,12 +341,17 @@ object CloudflareBypass {
         val pending = solving.putIfAbsent(url.host, future)
         if (pending != null) return await(pending)
 
+        // This one is a request he is waiting on, so the pass stands aside for it: it reads this
+        // before it opens the next window, instead of queueing him behind every site it has left.
+        requestWaiting = true
         scope.launch {
             val solved = try {
                 solve(target)
             } catch (e: Exception) {
                 logcat(LogPriority.WARN, e) { "cloudflare: ${target.host} could not be opened" }
                 false
+            } finally {
+                requestWaiting = false
             }
             future.complete(solved)
             solving.remove(url.host, future)
@@ -412,29 +438,58 @@ object CloudflareBypass {
         val targets = (awaitTargets() + learnedTargets.values).distinctBy { it.host }
         targets.forEach { managedHosts.add(it.host) }
         logcat { "cloudflare: ${targets.size} extension sites to check" }
-        for (target in targets) {
-            if (!shouldRunOn(target.host)) continue
+        val due = targets.filter { target ->
+            if (!shouldRunOn(target.host)) return@filter false
             // A site whose attempt just failed is left for a moment, so a dead site is not a loop.
             // That is the only skip: everything else is asked, every time.
-            if (failedAt[target.host]?.let { now() - it < FAILED_RETRY_MS } == true) continue
-            // A clearance in the store is not a reason to skip the site: a cookie that outlived what
-            // the site gave it looks alive here and is dead there, and the only way to know is to ask.
-            when (needsChallenge(target.url, browserUserAgent(target.host) ?: target.userAgent)) {
-                null -> {
-                    logcat { "cloudflare: ${target.host} could not be asked" }
-                    record(target, Result.UNKNOWN)
+            if (failedAt[target.host]?.let { now() - it < FAILED_RETRY_MS } == true) return@filter false
+            // A site that could not be reached at all is asked far less often: it answers nothing and
+            // costs the probe's whole timeout, and it was costing it on every single open.
+            if (unreachableAt[target.host]?.let { now() - it < UNREACHABLE_RETRY_MS } == true) return@filter false
+            true
+        }
+        // A few at a time rather than strictly one after another: a pass over twenty extensions was
+        // minutes of the app being open, and nothing it does needs the sites asked in order.
+        for (chunk in due.chunked(PROBES_AT_ONCE)) {
+            val asked = coroutineScope {
+                chunk.map { target ->
+                    async {
+                        target to needsChallenge(
+                            target.url,
+                            browserUserAgent(target.host) ?: target.userAgent,
+                        )
+                    }
+                }.awaitAll()
+            }
+            for ((target, verdict) in asked) {
+                // A request he is waiting on is not queued behind the rest of the pass: what is left
+                // of it is asked on the next open.
+                if (requestWaiting) {
+                    logcat { "cloudflare: a request is waiting, the rest of the pass is left for the next open" }
+                    _lastRunAt.update { now() }
+                    return
                 }
-                false -> {
-                    logcat { "cloudflare: ${target.host} answers normally" }
-                    record(target, Result.NORMAL)
-                }
-                true -> {
-                    logcat { "cloudflare: ${target.host} answers with a check" }
-                    record(target, Result.CHALLENGE)
-                    solve(target)
+                when (verdict) {
+                    null -> {
+                        logcat { "cloudflare: ${target.host} could not be asked" }
+                        unreachableAt[target.host] = now()
+                        record(target, Result.UNKNOWN)
+                    }
+                    false -> {
+                        logcat { "cloudflare: ${target.host} answers normally" }
+                        unreachableAt.remove(target.host)
+                        record(target, Result.NORMAL)
+                    }
+                    true -> {
+                        logcat { "cloudflare: ${target.host} answers with a check" }
+                        unreachableAt.remove(target.host)
+                        record(target, Result.CHALLENGE)
+                        // Shorter than an attempt a request waits on: a site that will not solve in
+                        // a few seconds is a site for the next open, not one to hold the pass on.
+                        solve(target, WALK_SOLVE_TIMEOUT_MS)
+                    }
                 }
             }
-            delay(250)
         }
         _lastRunAt.update { now() }
     }
@@ -463,12 +518,10 @@ object CloudflareBypass {
                     }
                     return@launch
                 }
-                batch++
                 try {
                     // A press is him asking for every site to be asked, window or no window.
                     warmUp()
                 } finally {
-                    batch--
                     if (activeSolves.get() <= 0) hidePanel()
                 }
             } catch (e: Exception) {
@@ -588,7 +641,7 @@ object CloudflareBypass {
         }
     }
 
-    private suspend fun solve(target: Target): Boolean = solverLock.withLock {
+    private suspend fun solve(target: Target, timeoutMs: Long = SOLVE_TIMEOUT_MS): Boolean = solverLock.withLock {
         if (resumed?.get() == null) {
             logcat { "cloudflare: ${target.host} waits, there is no screen to open a window on" }
             return@withLock false
@@ -617,7 +670,7 @@ object CloudflareBypass {
                 if (!window.isShown()) {
                     logcat(LogPriority.WARN) { "cloudflare: ${target.host} has no window to show" }
                 }
-                window.solve(target.url, userAgent, before, target.name, SOLVE_TIMEOUT_MS)
+                window.solve(target.url, userAgent, before, target.name, timeoutMs)
             }
         } catch (e: Exception) {
             logcat(LogPriority.WARN, e) { "cloudflare: ${target.host} could not be opened" }
@@ -648,7 +701,7 @@ object CloudflareBypass {
         // The window stays up while another attempt is still using it: a check of every site runs
         // beside the request that brought the app here, and one of them finishing is no reason to
         // take the window away from the other.
-        if (activeSolves.get() <= 0 && batch <= 0) hidePanel()
+        if (activeSolves.get() <= 0) hidePanel()
         solved
     }
 
