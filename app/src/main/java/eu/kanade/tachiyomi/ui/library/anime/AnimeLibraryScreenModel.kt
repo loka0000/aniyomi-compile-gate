@@ -35,6 +35,7 @@ import eu.kanade.tachiyomi.source.anime.isVideosFolder
 import eu.kanade.tachiyomi.util.episode.getEpisodeHeIsOn
 import eu.kanade.tachiyomi.util.removeBackgrounds
 import eu.kanade.tachiyomi.util.removeCovers
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.mutate
@@ -78,6 +79,7 @@ import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.source.anime.service.AnimeSourceManager
 import tachiyomi.domain.track.anime.interactor.GetTracksPerAnime
 import tachiyomi.domain.track.anime.model.AnimeTrack
+import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.source.local.entries.anime.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -616,6 +618,13 @@ class AnimeLibraryScreenModel(
             val animeToDelete = animeList.distinctBy { it.id }
 
             if (deleteFromLibrary) {
+                // The folder stays, and a removal that quietly does nothing reads as a press that
+                // missed: the same word the series page gives when its heart is pressed.
+                if (animeToDelete.any { it.isVideosFolder() }) {
+                    withUIContext {
+                        Injekt.get<Application>().toast(AYMR.strings.videos_folder_cannot_leave_library)
+                    }
+                }
                 // The folder is filtered out before anything is taken from it: its cover and its
                 // background were being deleted here and the update that would have removed the entry
                 // was refused afterwards, so the entry stayed with no poster and no backdrop.
