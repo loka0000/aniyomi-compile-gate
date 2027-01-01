@@ -7,6 +7,7 @@ import com.lagradost.cloudstream3.mvvm.debugWarning
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.nicehttp.Requests.Companion.await
 import com.lagradost.nicehttp.cookies
+import eu.kanade.tachiyomi.cloudstream.CloudStreamCloudflare
 import kotlinx.coroutines.runBlocking
 import okhttp3.Headers
 import okhttp3.Interceptor
@@ -38,14 +39,6 @@ class CloudflareKiller : Interceptor {
         }
     }
 
-    init {
-        // Needs to clear cookies between sessions to generate new cookies.
-        safe {
-            // This can throw an exception on unsupported devices :(
-            CookieManager.getInstance().removeAllCookies(null)
-        }
-    }
-
     val savedCookies: MutableMap<String, Map<String, String>> = mutableMapOf()
 
     /** The client the re-sent request goes through, where CloudStream would have used its shared one. */
@@ -74,6 +67,16 @@ class CloudflareKiller : Interceptor {
                 if (!(response.header("Server") in CLOUDFLARE_SERVERS && response.code in ERROR_CODES)) {
                     return@runBlocking response
                 } else {
+                    // The app's own pass first: one clearance store, one browser per site and the panel
+                    // he has already seen. CloudStream's own WebView is what is left when that fails.
+                    // The retry goes through this class's own client, because a chain may be proceeded
+                    // exactly once.
+                    if (CloudStreamCloudflare.solve?.invoke(request.url.toString()) == true) {
+                        runCatching { proceed(request, emptyMap()) }.getOrNull()?.let {
+                            Log.d(TAG, "The app's pass solved cloudflare: ${request.url}")
+                            return@runBlocking it
+                        }
+                    }
                     response.close()
                     bypassCloudflare(request)?.let {
                         Log.d(TAG, "Succeeded bypassing cloudflare: ${request.url}")

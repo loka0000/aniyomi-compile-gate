@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
+import eu.kanade.tachiyomi.cloudstream.CloudStreamCloudflare
 import eu.kanade.tachiyomi.cloudstream.CloudStreamSource
 import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
 import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
@@ -181,6 +182,10 @@ object CloudflareBypass {
     fun init(application: Application) {
         app = application
         AutoInterceptors.beforeCloudflare = AutoCloudflareInterceptor()
+        // A bridge provider's challenge never reaches the app's interceptor: its requests go through
+        // CloudStream's own stack. Its killer asks this pass instead, so the bridge and the extension
+        // sources share one clearance store and one browser per site.
+        CloudStreamCloudflare.solve = { url -> url.toHttpUrlOrNull()?.let { solveBlocking(it, null) } == true }
         // A site he solved by hand in the manual window is kept exactly like one solved here.
         AutoInterceptors.afterManualBypass = { url, userAgent -> saveManualClearance(url, userAgent) }
         // The window earns its clearance with the same browser every request after it presents, so
