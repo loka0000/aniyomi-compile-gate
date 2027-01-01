@@ -807,6 +807,28 @@ class PlayerActivity : BaseActivity() {
         super.onDestroy()
     }
 
+    /** Whether he was watching when the player left the screen, so a return puts it back. */
+    private var wasPlayingWhenLeaving = false
+
+    /** Whether the player went with the activity itself, rather than losing focus to another window. */
+    private var leftTheApp = false
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) return
+        // The notifications shade and another app's floating window both take the window's focus
+        // without taking the screen. The player pauses for either, and stays paused until he presses
+        // play himself - and the next one pauses it again.
+        if (isInPictureInPictureMode) return
+        if (CastController.isCastingFromPlayer()) return
+        // One of the player's own dialogs is a window of its own and takes the focus with it: that is
+        // not the phone asking for attention, and pausing for it would pause on every dialog.
+        if (viewModel.dialogShown.value != Dialogs.None) return
+        if (!viewModel.isPlaying) return
+        wasPlayingWhenLeaving = true
+        viewModel.pause()
+    }
+
     override fun onPause() {
         viewModel.saveCurrentEpisodeWatchingProgress()
 
@@ -820,6 +842,11 @@ class PlayerActivity : BaseActivity() {
             viewModel.deletePendingEpisodes()
             MPVLib.command(arrayOf("stop"))
         } else {
+            // He left the app: what was playing is put back when he returns, and what was paused
+            // stays paused. Nothing here is a foreground service, so the video does not keep playing
+            // behind another app.
+            wasPlayingWhenLeaving = wasPlayingWhenLeaving || viewModel.isPlaying
+            leftTheApp = true
             viewModel.pause()
         }
 
@@ -1174,6 +1201,14 @@ class PlayerActivity : BaseActivity() {
                 if (it < viewModel.maxVolume) viewModel.changeMPVVolumeTo(100)
             }
         }
+
+        // Back from home: exactly what he left. Only a player that was playing starts again, and a
+        // cast keeps its own state - the phone's return is not the TV's.
+        if (leftTheApp && wasPlayingWhenLeaving && !CastController.isCastingFromPlayer()) {
+            viewModel.unpause()
+        }
+        leftTheApp = false
+        wasPlayingWhenLeaving = false
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
