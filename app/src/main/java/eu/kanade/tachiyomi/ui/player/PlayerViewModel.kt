@@ -123,6 +123,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -283,9 +284,21 @@ class PlayerViewModel @JvmOverloads constructor(
      *
      * viewModelScope is closed before onCleared runs, so anything launched there as the player goes
      * away never ran at all - the leaving decision among them, which is why nothing was marked
-     * watched on the phone. This scope is the player's own and is never cancelled.
+     * watched on the phone. Each piece of that work gets a scope of its own, closed as soon as its
+     * own work is done: one scope kept for the life of the process held every closed player's view
+     * model and activity reachable, and cancelling a shared one as onCleared returned would cut the
+     * work it had just launched.
      */
-    private val leavingScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private fun launchLeaving(block: suspend () -> Unit) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope.launch {
+            try {
+                block()
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
 
     private val _subtitleDelayMs = MutableStateFlow(0)
     val subtitleDelayMs = _subtitleDelayMs.asStateFlow()
@@ -2844,7 +2857,7 @@ class PlayerViewModel @JvmOverloads constructor(
         // pressing next was never marked watched.
         currentEpisode.value?.let { leaving ->
             livePositionMs()?.let { leaving.last_second_seen = it }
-            leavingScope.launch { decideWatchedOnLeave(leaving) }
+            launchLeaving { decideWatchedOnLeave(leaving) }
         }
         activity.changeEpisode(episodeId = episodeId, autoPlay = autoPlay)
     }
@@ -2955,7 +2968,7 @@ class PlayerViewModel @JvmOverloads constructor(
                 leaving.last_second_seen = position
                 episodePosition = position
             }
-            leavingScope.launch {
+            launchLeaving {
                 saveEpisodeProgress(leaving)
                 saveEpisodeHistory(leaving)
                 decideWatchedOnLeave(leaving)
@@ -4125,7 +4138,7 @@ class PlayerViewModel @JvmOverloads constructor(
         if (completed && completedEpisodeId.getAndSet(currentEp.id) != currentEp.id) {
             val shouldTrack = !incognitoMode || hasTrackers
             if (shouldTrack) {
-                leavingScope.launch {
+                launchLeaving {
                     updateEpisodeProgressOnComplete(currentEp)
                 }
             }
