@@ -39,7 +39,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -119,11 +118,6 @@ fun SeekbarWithTimers(
 
     val clickEvent = LocalPlayerButtonsClickEvent.current
     val haptic = LocalHapticFeedback.current
-    // The length is read through a holder rather than used as a key: the engine re-emits it several
-    // times a second, and keying the gesture on it tore the pointer input down and rebuilt it under
-    // his finger - which cancelled the hold, cleared the dragged mark (the mark shaking) and handed
-    // the moves to the seeker (the bar following his finger instead of the mark).
-    val currentDuration by rememberUpdatedState(duration)
     val playedColor = MaterialTheme.colorScheme.primary
     // The mark being dragged, or null when it is where it is set. A long press on the bar starts a
     // drag only when it lands on the mark itself: the rest of the bar keeps its own gestures.
