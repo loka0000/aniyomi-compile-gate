@@ -15,6 +15,19 @@ fun Episode.isFinished(threshold: Float): Boolean {
     if (seen) return true
     // An episode whose length was never learned has no end to be near, so its position alone cannot
     // say it is over; it stays in the row until the engine reports a length or he marks it watched.
+    return reachedEnd(lastSecondSeen, totalSeconds, threshold)
+}
+
+/**
+ * Whether a position has reached the end of an episode for [threshold] - the one rule every reader
+ * uses, so the screens and the player cannot disagree about the same episode.
+ *
+ * Within a few seconds of the end is the end, whatever the threshold says: the save lands where the
+ * player was when he left, and that can be a second or two short of the mark. At a threshold of 100%
+ * that difference is the whole thing - the cards said the episode was finished while the player
+ * needed the literal last millisecond and never marked it.
+ */
+fun reachedEnd(lastSecondSeen: Long, totalSeconds: Long, threshold: Float): Boolean {
     if (totalSeconds <= 0L) return false
     val point = totalSeconds * threshold.coerceIn(0f, 1f)
     // Within a few seconds of the end is the end, whatever the threshold says. The save lands where

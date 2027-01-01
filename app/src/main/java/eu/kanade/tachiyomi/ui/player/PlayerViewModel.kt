@@ -160,6 +160,7 @@ import tachiyomi.domain.history.anime.model.AnimeHistoryUpdate
 import tachiyomi.domain.items.episode.interactor.GetEpisodesByAnimeId
 import tachiyomi.domain.items.episode.interactor.UpdateEpisode
 import tachiyomi.domain.items.episode.model.EpisodeUpdate
+import tachiyomi.domain.items.episode.model.reachedEnd
 import tachiyomi.domain.items.episode.repository.EpisodeRepository
 import tachiyomi.domain.items.episode.service.getEpisodeSort
 import tachiyomi.domain.source.anime.service.AnimeSourceManager
@@ -4217,7 +4218,10 @@ class PlayerViewModel @JvmOverloads constructor(
             liveDurationMs()?.also { episode.total_seconds = it } ?: 0L
         }
         if (total <= 0L) return
-        if (episode.last_second_seen < total * watchedFraction()) return
+        // The same rule the cards read: the threshold, or within a few seconds of the end. At a 100%
+        // threshold the literal last millisecond was required here while every screen already called
+        // the episode finished, so it was never marked and its file never went.
+        if (!reachedEnd(episode.last_second_seen, total, watchedFraction())) return
         if (completedEpisodeId.getAndSet(episode.id) == episode.id) return
         updateEpisodeProgressOnComplete(episode)
         // His rule: the file goes as soon as he leaves the player. The queue is emptied here, after
