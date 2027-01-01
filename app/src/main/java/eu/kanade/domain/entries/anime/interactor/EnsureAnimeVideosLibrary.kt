@@ -134,7 +134,11 @@ class EnsureAnimeVideosLibrary(
             // every video downloaded afterwards. There is no such flag any more. An entry that is
             // not a favourite goes back as one, rather than being inserted a second time, so its
             // episodes, its history and its place stay the ones it already had.
-            animeRepository.updateAnime(AnimeUpdate(id = existing.id, favorite = true))
+            // A real date, not zero: the entry goes back into the library, and an entry added with
+            // no date sorts as the oldest thing there and shows nothing under «أضيف».
+            animeRepository.updateAnime(
+                AnimeUpdate(id = existing.id, favorite = true, dateAdded = Instant.now().toEpochMilli()),
+            )
             return animeRepository.getAnimeById(existing.id)
         }
         return existing

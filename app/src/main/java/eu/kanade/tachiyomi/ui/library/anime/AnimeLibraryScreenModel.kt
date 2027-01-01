@@ -616,15 +616,20 @@ class AnimeLibraryScreenModel(
             val animeToDelete = animeList.distinctBy { it.id }
 
             if (deleteFromLibrary) {
-                val toDelete = animeToDelete.map {
-                    it.removeCovers(coverCache)
-                    it.removeBackgrounds(backgroundCache)
-                    AnimeUpdate(
-                        favorite = false,
-                        id = it.id,
-                    )
-                }
-                updateAnime.awaitAll(toDelete)
+                // The folder is filtered out before anything is taken from it: its cover and its
+                // background were being deleted here and the update that would have removed the entry
+                // was refused afterwards, so the entry stayed with no poster and no backdrop.
+                val toDelete = animeToDelete
+                    .filterNot { it.isVideosFolder() }
+                    .map {
+                        it.removeCovers(coverCache)
+                        it.removeBackgrounds(backgroundCache)
+                        AnimeUpdate(
+                            favorite = false,
+                            id = it.id,
+                        )
+                    }
+                if (toDelete.isNotEmpty()) updateAnime.awaitAll(toDelete)
             }
 
             if (deleteEpisodes) {

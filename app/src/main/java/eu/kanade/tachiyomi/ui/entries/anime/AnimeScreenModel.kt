@@ -448,6 +448,12 @@ class AnimeScreenModel(
             val anime = state.anime
 
             if (isFavorited) {
+                // The folder is a permanent entry: the removal is refused below, and a press that
+                // did nothing in silence reads as a press that missed, so it says why.
+                if (anime.isVideosFolder()) {
+                    withUIContext { context.toast(AYMR.strings.videos_folder_cannot_leave_library) }
+                    return@launchIO
+                }
                 // Remove from library
                 if (updateAnime.awaitUpdateFavorite(anime.id, false)) {
                     // Remove covers and update last modified in db
