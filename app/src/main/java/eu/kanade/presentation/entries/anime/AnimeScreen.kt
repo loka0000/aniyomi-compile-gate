@@ -744,7 +744,9 @@ private fun AnimeScreenSmallImpl(
                                 // The episode and its day read as one phrase instead of two pieces
                                 // joined by a dot: «الحلقة الجاية 31 · الأحد 27/12».
                                 nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
-                                nextAiring = nextAiringTarget(state, card),
+                                // The bar is the same fact the box carries, so it is behind the same switch: with the
+                                // next-episode setting off the page shows nothing here, exactly as it did before.
+                                nextAiring = if (showAiring) nextAiringTarget(state, card) else null,
                                 nextEpisodeDay = if (showAiring) nextEpisodeCountdown(state, card) else null,
                                 scheduleLine = if (state.airingTime > 0L) null else trackerNextEpisodeLine(state, card),
                                 seasonLines = seasonLines(
@@ -1164,7 +1166,9 @@ fun AnimeScreenLargeImpl(
                                     },
                                     guideLines = guide.asPartLines(),
                                     nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
-                                    nextAiring = nextAiringTarget(state, card),
+                                    // The bar is the same fact the box carries, so it is behind the same switch: with the
+                                    // next-episode setting off the page shows nothing here, exactly as it did before.
+                                    nextAiring = if (showAiring) nextAiringTarget(state, card) else null,
                                     nextEpisodeDay = if (showAiring) nextEpisodeCountdown(state, card) else null,
                                     scheduleLine = if (state.airingTime > 0L) null else trackerNextEpisodeLine(state, card),
                                     seasonLines = seasonLines(

@@ -298,7 +298,15 @@ fun nextEpisodeBesideSiteText(target: AiringTarget, nowMs: Long): String? {
             stringResource(AYMR.strings.parts_wait_left, countPhrase(days, days = true))
     }
     val left = target.atMillis - nowMs
-    if (left <= 0L) return null
+    if (left <= 0L) {
+        // A moment that has passed is still today's episode until the day turns: the box above says
+        // its day, so the bar says the same instead of vanishing under a box that still names it.
+        val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        if (airing.toLocalDate() == today) {
+            return dateText + FACT_SEPARATOR + stringResource(AYMR.strings.next_episode_countdown_soon)
+        }
+        return null
+    }
     val totalMinutes = left / 60_000L
     if (totalMinutes <= 0L) {
         return dateText + FACT_SEPARATOR + stringResource(AYMR.strings.next_episode_countdown_soon)
