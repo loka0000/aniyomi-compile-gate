@@ -96,7 +96,6 @@ import eu.kanade.presentation.theme.InstinctColors
 import eu.kanade.presentation.util.formatEpisodeNumber
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.FetchType
-import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.data.anime.AnimeParts
 import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
 import eu.kanade.tachiyomi.data.episode.EpisodeFrameCache
@@ -704,9 +703,13 @@ private fun AnimeScreenSmallImpl(
                             val pickable = seasonsOfSource
                                 .filter { it.seasonAnime.anime.seasonNumber > 0 }
                             val currentSeason = pickable.indexOfFirst { it.seasonAnime.anime.id == state.anime.id }
-                            val showAiring = state.airingTime > 0L &&
-                                showNextEpisodeAirTime &&
-                                state.anime.status.toInt() != SAnime.COMPLETED
+                            // The bar is the page's own fact, so it is drawn whenever the series has a next
+                            // episode at all - from the parts, the series' own airing value or the tracker. It used
+                            // to need a future airing time and a series the source had not marked completed, so a
+                            // series the site calls «مكتملة» whose next episode still has a date from TMDB drew no
+                            // bar at all: the date sat in a gold box and the countdown did not exist.
+                            val nextAiringNow = nextAiringTarget(state, card)
+                            val showAiring = showNextEpisodeAirTime && nextAiringNow != null
                             // What he picked in the guide, drawn here the same way the tracking
                             // sheet draws it: one source for the lines, two places they show. The
                             // picks also decide which tracker lines are drawn twice.
@@ -734,9 +737,15 @@ private fun AnimeScreenSmallImpl(
                                 nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
                                 // The bar is the same fact the box carries, so it is behind the same switch:
                                 // with the next-episode setting off the page shows nothing here, as before.
-                                nextAiring = if (showAiring) nextAiringTarget(state, card) else null,
+                                nextAiring = if (showAiring) nextAiringNow else null,
                                 nextEpisodeDay = if (showAiring) nextEpisodeCountdown(state, card) else null,
-                                scheduleLine = if (state.airingTime > 0L) null else trackerNextEpisodeLine(state, card),
+                                // The bar already says the date and the count, so the box does not say it a second
+                                // time underneath it.
+                                scheduleLine = if (showAiring || state.airingTime > 0L) {
+                                    null
+                                } else {
+                                    trackerNextEpisodeLine(state, card)
+                                },
                                 seasonLines = seasonLines(
                                     from = card,
                                     linked = ExtraTrackLink.get(state.anime.id),
@@ -1120,9 +1129,10 @@ fun AnimeScreenLargeImpl(
                                 val pickable = seasonsOfSource
                                     .filter { it.seasonAnime.anime.seasonNumber > 0 }
                                 val currentSeason = pickable.indexOfFirst { it.seasonAnime.anime.id == state.anime.id }
-                                val showAiring = state.airingTime > 0L &&
-                                    showNextEpisodeAirTime &&
-                                    state.anime.status.toInt() != SAnime.COMPLETED
+                                // The same rule the page above follows: a next episode is a next episode, whatever
+                                // the source calls the series' status.
+                                val nextAiringNow = nextAiringTarget(state, card)
+                                val showAiring = showNextEpisodeAirTime && nextAiringNow != null
                                 val guide = rememberGuidePartLines(
                                     animeId = state.anime.id,
                                     names = guideSourceNamesOf(state.trackItems),
@@ -1145,9 +1155,13 @@ fun AnimeScreenLargeImpl(
                                     nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
                                     // The bar is the same fact the box carries, so it is behind the same switch:
                                     // with the next-episode setting off the page shows nothing here, as before.
-                                    nextAiring = if (showAiring) nextAiringTarget(state, card) else null,
+                                    nextAiring = if (showAiring) nextAiringNow else null,
                                     nextEpisodeDay = if (showAiring) nextEpisodeCountdown(state, card) else null,
-                                    scheduleLine = if (state.airingTime > 0L) null else trackerNextEpisodeLine(state, card),
+                                    scheduleLine = if (showAiring || state.airingTime > 0L) {
+                                        null
+                                    } else {
+                                        trackerNextEpisodeLine(state, card)
+                                    },
                                     seasonLines = seasonLines(
                                         from = card,
                                         linked = ExtraTrackLink.get(state.anime.id),
