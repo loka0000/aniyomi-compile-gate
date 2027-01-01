@@ -9,10 +9,14 @@ import android.os.Build
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebSettings
+import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
 import eu.kanade.tachiyomi.cloudstream.CloudStreamSource
+import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
+import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
 import eu.kanade.tachiyomi.network.AutoInterceptors
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.NetworkPreferences
+import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -125,6 +129,16 @@ object CloudflareBypass {
      */
     private val managedHosts = ConcurrentHashMap.newKeySet<String>()
 
+    /**
+     * The addresses that actually challenged the app, by host.
+     *
+     * The pass used to ask only each extension's base page, so a site that fronts its homepage and
+     * challenges its API - or its api. subdomain - was recorded NORMAL and never solved, while every
+     * request the extension made was challenged. Whatever address is challenged is kept here and
+     * asked on the next pass.
+     */
+    private val learnedTargets = ConcurrentHashMap<String, Target>()
+
     private val solving = ConcurrentHashMap<String, CompletableFuture<Boolean>>()
 
     private val features by lazy { Injekt.get<FeaturePreferences>() }
@@ -174,6 +188,16 @@ object CloudflareBypass {
         AutoInterceptors.browserUserAgent = { url -> browserUserAgent(url?.host) }
         // Before anything can make a request: put back the clearances the last run earned.
         restoreClearance()
+        // An extension installed after the last pass is a site nothing knows: its requests present the
+        // app's own browser while the window earns the clearance with the browser's, so the site
+        // challenges again. The installed lists are watched, so a site is known the moment its
+        // extension is - the pass on app open may have run minutes before he installed it.
+        Injekt.get<AnimeExtensionManager>().installedExtensionsFlow
+            .onEach { extensions -> managedHosts.addAll(animeHostsOf(extensions)) }
+            .launchIn(scope)
+        Injekt.get<MangaExtensionManager>().installedExtensionsFlow
+            .onEach { extensions -> managedHosts.addAll(mangaHostsOf(extensions)) }
+            .launchIn(scope)
         // A fingerprint switch that changes takes effect on the next attempt, not on the next run.
         features.cloudflareRealBrowser().changes()
             .onEach { cachedUserAgent = null }
@@ -244,6 +268,16 @@ object CloudflareBypass {
      */
     fun solveBlocking(url: HttpUrl, userAgent: String?): Boolean {
         if (!shouldRunOn(url.host)) return false
+        // This address challenged us, so it is a site this bypass looks after from now on: the retried
+        // request presents the browser the window earns the clearance with, and the next pass asks
+        // this address rather than only the extension's base page.
+        managedHosts.add(url.host)
+        learnedTargets[url.host] = Target(
+            name = url.host,
+            url = url.toString(),
+            host = url.host,
+            userAgent = userAgent?.takeIf { it.isNotBlank() } ?: defaultUserAgent(),
+        )
         // What a window needs is a screen, not the app being in front: a library update runs while
         // the app is open and its requests have to be able to open the window too. A job with no
         // screen at all is remembered, so the next time there is one the site is solved.
@@ -355,7 +389,7 @@ object CloudflareBypass {
         // touch of the cookie store, before any WebView exists, and a store that was not ready then
         // left nothing restored for the whole run.
         restoreClearance()
-        val targets = awaitTargets()
+        val targets = (awaitTargets() + learnedTargets.values).distinctBy { it.host }
         targets.forEach { managedHosts.add(it.host) }
         logcat { "cloudflare: ${targets.size} extension sites to check" }
         for (target in targets) {
@@ -489,6 +523,27 @@ object CloudflareBypass {
         }
         return targets.distinctBy { it.host }
     }
+
+    /** The sites the installed anime extensions live on, so a new one is managed the moment it exists. */
+    private fun animeHostsOf(
+        extensions: List<eu.kanade.tachiyomi.extension.anime.model.AnimeExtension.Installed>,
+    ): Set<String> =
+        extensions.flatMap { extension ->
+            extension.sources.mapNotNull { source ->
+                (source as? AnimeCatalogueSource)?.baseUrl?.toHttpUrlOrNull()?.host
+                    ?: (source as? CloudStreamSource)?.siteUrl?.toHttpUrlOrNull()?.host
+            }
+        }.toSet()
+
+    /** The same for the manga extensions: the pass looks after their sites too. */
+    private fun mangaHostsOf(
+        extensions: List<eu.kanade.tachiyomi.extension.manga.model.MangaExtension.Installed>,
+    ): Set<String> =
+        extensions.flatMap { extension ->
+            extension.sources.mapNotNull { source ->
+                (source as? CatalogueSource)?.baseUrl?.toHttpUrlOrNull()?.host
+            }
+        }.toSet()
 
     /** Null when the site could not be asked at all, so it is not remembered either way. */
     private fun needsChallenge(url: String, userAgent: String): Boolean? {
