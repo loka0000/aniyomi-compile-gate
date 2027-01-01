@@ -27,8 +27,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import eu.kanade.presentation.util.formatEpisodeNumber
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import eu.kanade.tachiyomi.util.episode.episodeHeIsOn
+import tachiyomi.domain.entries.anime.model.Anime
 import tachiyomi.domain.items.episode.model.Episode
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
@@ -50,6 +52,7 @@ import uy.kohesive.injekt.api.get
 fun CastEpisodeDialog(
     episodes: List<Episode>,
     playingEpisodeId: Long?,
+    displayMode: Long?,
     onDismiss: () -> Unit,
     onPick: (Episode) -> Unit,
 ) {
@@ -74,13 +77,14 @@ fun CastEpisodeDialog(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
                     turn?.let { episode ->
-                        TurnBar(episode = episode, onPick = { onPick(episode) })
+                        TurnBar(episode = episode, displayMode = displayMode, onPick = { onPick(episode) })
                     }
                     LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
                         items(episodes, key = { it.id }) { episode ->
                             EpisodeRow(
                                 episode = episode,
                                 isTurn = episode.id == turn?.id,
+                                displayMode = displayMode,
                                 onPick = { onPick(episode) },
                             )
                         }
@@ -97,8 +101,26 @@ fun CastEpisodeDialog(
 }
 
 /** The coloured bar above the list: the episode that has the turn, started on the TV in one tap. */
+/**
+ * How the series names an episode: «الحلقة ١٢» under the number mode, the source's own name
+ * otherwise - the same two steps the episode list, the player's own episode dialog and the season
+ * dialog use. On a provider whose name is its own title or just the number, this sheet said
+ * "Episode 12" for the row the list behind it called «الحلقة ١٢».
+ */
 @Composable
-private fun TurnBar(episode: Episode, onPick: () -> Unit) {
+private fun episodeLabel(episode: Episode, displayMode: Long?): String =
+    if (displayMode == Anime.EPISODE_DISPLAY_NUMBER) {
+        stringResource(AYMR.strings.display_mode_episode, formatEpisodeNumber(episode.episodeNumber))
+    } else {
+        episode.name
+    }
+
+/** The source's own name, for the second line under the number - null when it is the number. */
+private fun episodeSubtitle(episode: Episode, displayMode: Long?): String? =
+    episode.name.takeIf { displayMode == Anime.EPISODE_DISPLAY_NUMBER && it.isNotBlank() }
+
+@Composable
+private fun TurnBar(episode: Episode, displayMode: Long?, onPick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -114,17 +136,26 @@ private fun TurnBar(episode: Episode, onPick: () -> Unit) {
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
         )
-        Text(
-            text = episode.name,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        Column {
+            Text(
+                text = episodeLabel(episode, displayMode),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            episodeSubtitle(episode, displayMode)?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                )
+            }
+        }
     }
 }
 
 /** One episode: a watched one is checked and faded, and only the turn carries a progress bar. */
 @Composable
-private fun EpisodeRow(episode: Episode, isTurn: Boolean, onPick: () -> Unit) {
+private fun EpisodeRow(episode: Episode, isTurn: Boolean, displayMode: Long?, onPick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -145,10 +176,19 @@ private fun EpisodeRow(episode: Episode, isTurn: Boolean, onPick: () -> Unit) {
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
-            Text(
-                text = episode.name,
-                style = MaterialTheme.typography.bodyLarge,
-            )
+            Column {
+                Text(
+                    text = episodeLabel(episode, displayMode),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                episodeSubtitle(episode, displayMode)?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
         if (isTurn) {
             val fraction = remember(episode.lastSecondSeen, episode.totalSeconds) {

@@ -367,6 +367,9 @@ class AnimeScreen(
                 },
                 // The episode on the TV has the turn; with nothing casting it is the first unwatched.
                 playingEpisodeId = CastController.itemOnTv()?.episodeId,
+                // The sheet names episodes the way the list behind it does, so a provider whose
+                // name is its own title does not read "Episode 12" here and «الحلقة ١٢» there.
+                displayMode = successState.anime.displayMode,
                 onDismiss = { castPickerOpen = false },
                 onPick = { episode ->
                     castPickerOpen = false
