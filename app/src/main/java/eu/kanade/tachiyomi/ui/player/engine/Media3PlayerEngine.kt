@@ -249,6 +249,19 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
                 override fun onEvents(p: Player, events: Player.Events) = refreshState()
 
                 override fun onPlayerError(error: PlaybackException) {
+                    // The picture controls are the only thing this player does that can fail on its
+                    // own: when the frame processor cannot start or process, the effects come off,
+                    // stay off for this session, the same video is opened again and he is told in
+                    // one line. A player he cannot undo is the failure he ruled out.
+                    if (error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSOR_INIT_FAILED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSOR_PROCESSING_FAILED
+                    ) {
+                        pictureEffectsFailed = true
+                        detachPictureControls()
+                        appContext.toast(AYMR.strings.picture_controls_unavailable)
+                        runCatching { player.prepare() }
+                        return
+                    }
                     // A partial stream that fails is not the episode failing: the same item is
                     // opened again from the stream it came from, at the second it stopped at,
                     // and only a second failure is reported.
@@ -702,6 +715,8 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
 
             // A new video is a new session, so the error of the last one no longer applies.
             _state.update { it.copy(errorMessage = null) }
+            // The pipeline has to be told before the item is prepared; the list can change later.
+            applyPictureControls()
 
             httpDataSourceFactory.setDefaultRequestProperties(headers)
             currentUri = uri
@@ -1191,6 +1206,75 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
         canvas.translate(dx.toFloat(), dy.toFloat())
         view.draw(canvas)
         canvas.restore()
+    }
+
+    /**
+     * Whether the picture controls are on the pipeline right now, and whether they have already
+     * failed on this device.
+     *
+     * Once they have failed they stay off for the session: the controls then do nothing rather than
+     * take a second video down with them.
+     */
+    private var pictureEffectsOn = false
+    private var pictureEffectsFailed = false
+
+    /** Whether the video track playing now is HDR, where the colour controls are refused. */
+    fun isHdrContent(): Boolean = runCatching {
+        player.currentTracks.groups
+            .filter { it.type == C.TRACK_TYPE_VIDEO }
+            .any { group ->
+                val transfer = group.getTrackFormat(0).colorInfo?.colorTransfer
+                transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG
+            }
+    }.getOrDefault(false)
+
+    /** Whether the picture controls can be used on what is playing: not HDR, and not failed here. */
+    fun pictureControlsAvailable(): Boolean = !pictureEffectsFailed && !isHdrContent()
+
+    /**
+     * Puts the picture controls on the pipeline, or takes them off.
+     *
+     * Nothing is attached while all three are neutral: the video then plays from the decoder exactly
+     * as it does without this feature. HDR is left alone - the colour effects refuse it, and
+     * attaching them would fail the video rather than change it - so the controls are shown as
+     * unavailable there instead.
+     */
+    fun applyPictureControls() {
+        if (pictureEffectsFailed) {
+            detachPictureControls()
+            return
+        }
+        val brightness = playerPreferences.pictureBrightness().get()
+        val contrast = playerPreferences.pictureContrast().get()
+        val saturation = playerPreferences.pictureSaturation().get()
+        if ((brightness == 0 && contrast == 0 && saturation == 0) || isHdrContent()) {
+            detachPictureControls()
+            return
+        }
+        val effects = buildList<androidx.media3.common.Effect> {
+            if (brightness != 0) add(androidx.media3.effect.Brightness(brightness / 100f))
+            if (contrast != 0) add(androidx.media3.effect.Contrast(contrast / 100f))
+            if (saturation != 0) {
+                add(androidx.media3.effect.HslAdjustment.Builder().setSaturation(saturation).build())
+            }
+        }
+        runCatching { player.setVideoEffects(effects) }
+            .onSuccess { pictureEffectsOn = true }
+            .onFailure { error ->
+                // The pipeline could not be set up: the video goes on without the controls rather
+                // than failing, and they stay off for the rest of the session.
+                pictureEffectsFailed = true
+                logcat(LogPriority.WARN, error) { "picture controls: could not be applied" }
+                detachPictureControls()
+                appContext.toast(AYMR.strings.picture_controls_unavailable)
+            }
+    }
+
+    /** Takes the effects off the pipeline, if they were ever put on it. */
+    private fun detachPictureControls() {
+        if (!pictureEffectsOn) return
+        runCatching { player.setVideoEffects(emptyList()) }
+        pictureEffectsOn = false
     }
 
     override fun release() {
