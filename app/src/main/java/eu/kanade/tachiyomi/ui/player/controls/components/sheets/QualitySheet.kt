@@ -233,7 +233,7 @@ fun QualitySheet(
                         TextButton(
                             onClick = {
                                 if (qualityOrder.isEmpty()) return@TextButton
-                                allQualityOrderPreference.set(qualityOrder)
+                                allQualityOrderPreference.set(mergedOrder(allQualityOrder, qualityOrder))
                                 // The site's own arrangement goes with the choice: left behind, it
                                 // would come back the moment the flag was set again.
                                 siteQualityOrderPreference.set("")
@@ -250,7 +250,7 @@ fun QualitySheet(
                         TextButton(
                             onClick = {
                                 if (qualityOrder.isEmpty()) return@TextButton
-                                siteQualityOrderPreference.set(qualityOrder)
+                                siteQualityOrderPreference.set(mergedOrder(siteQualityOrder, qualityOrder))
                                 qualitiesLocalPreference.set(true)
                                 commitServers()
                                 askingQualityScope = false
@@ -418,11 +418,13 @@ fun QualityOrderContent(
     onMove: (name: String, delta: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val names = hosterState.filterIsInstance<HosterState.Ready>()
+    // Keyed by the name a quality is stored under, drawn with the same label every other row uses:
+    // a link with no title said nothing here while the row under it said its resolution.
+    val qualities = hosterState.filterIsInstance<HosterState.Ready>()
         .flatMap { it.videoList }
-        .map { it.videoTitle }
-        .distinct()
-        .inSavedOrder(qualityOrder) { it }
+        .distinctBy { VideoRowLabel.key(it) }
+    val names = qualities.map { VideoRowLabel.key(it) }.inSavedOrder(qualityOrder) { it }
+    val labelOf = qualities.associate { VideoRowLabel.key(it) to VideoRowLabel.name(it) }
     LazyColumn(modifier = modifier.fillMaxWidth()) {
         itemsIndexed(names) { position, name ->
             Row(
@@ -435,7 +437,7 @@ fun QualityOrderContent(
                 // The same eye the quality rows carry, so hiding is where it always was.
                 VisibilityButton(name = name, kind = Visibility.QUALITIES)
                 Text(
-                    text = name,
+                    text = labelOf[name] ?: name,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier
                         .weight(1f)
@@ -467,7 +469,7 @@ fun QualitySheetVideoContent(
 ) {
     // Only what is drawn changes: the index handed to onClickVideo is the one the player knows, so a
     // tap still plays the quality it names however the list is arranged on screen.
-    val order = videoList.indices.toList().inSavedOrder(qualityOrder) { videoList[it].videoTitle }
+    val order = videoList.indices.toList().inSavedOrder(qualityOrder) { VideoRowLabel.key(videoList[it]) }
     LazyColumn(modifier = modifier.fillMaxWidth()) {
         itemsIndexed(order) { _, videoIdx ->
             VideoTrack(
@@ -482,8 +484,8 @@ fun QualitySheetVideoContent(
                 canMoveUp = videoIdx != order.firstOrNull(),
                 canMoveDown = videoIdx != order.lastOrNull(),
                 onLongClick = onLongPress,
-                onMoveUp = { onMove(videoList[videoIdx].videoTitle, -1) },
-                onMoveDown = { onMove(videoList[videoIdx].videoTitle, 1) },
+                onMoveUp = { onMove(VideoRowLabel.key(videoList[videoIdx]), -1) },
+                onMoveDown = { onMove(VideoRowLabel.key(videoList[videoIdx]), 1) },
             )
         }
     }
@@ -537,7 +539,9 @@ fun QualitySheetHosterContent(
             onMoveQuality = onMoveQuality,
         )
 
-        if (displayHosters.first) {
+        // While he is arranging servers every one of them is drawn, failed and empty included: a
+        // move that swapped a visible row with a hidden one changed the order and nothing on screen.
+        if (displayHosters.first || movingServers) {
             hosterContent(
                 hosters = failedHosters.inSavedOrder(serverOrder) { it.value.name },
                 expandedState = expandedState,
@@ -558,7 +562,7 @@ fun QualitySheetHosterContent(
         item { HiddenItemsRow(kind = Visibility.SERVERS) }
         item { HiddenItemsRow(kind = Visibility.QUALITIES) }
 
-        if (displayHosters.second) {
+        if (displayHosters.second || movingServers) {
             hosterContent(
                 hosters = emptyHosters.inSavedOrder(serverOrder) { it.value.name },
                 expandedState = expandedState,
@@ -805,7 +809,7 @@ fun VideoTrack(
         // every series, so hiding it wrote a rule that hid the downloaded episode of the whole
         // series - and, chosen at the global level, of every series.
         if (video.videoTitle != DOWNLOADED_TITLE) {
-            VisibilityButton(name = video.videoTitle, kind = Visibility.QUALITIES)
+            VisibilityButton(name = VideoRowLabel.key(video), kind = Visibility.QUALITIES)
         }
         if (noHoster) {
             VideoText(
@@ -937,6 +941,20 @@ internal fun moved(saved: String, names: List<String>, name: String, delta: Int)
     if (to !in current.indices) return saved
     current.add(to, current.removeAt(from))
     return current.joinToString("\n")
+}
+
+/**
+ * The arrangement to store, with the names this episode did not show kept after the ones he ordered.
+ *
+ * Qualities are arranged by name and one order serves every series, but the list on screen is one
+ * episode's. Writing only what he saw dropped every quality this episode did not carry out of the
+ * arrangement, and the next series read its own as if he had never ordered anything.
+ */
+internal fun mergedOrder(stored: String, ordered: String): String {
+    val mine = savedNames(ordered)
+    val seen = mine.toSet()
+    val kept = savedNames(stored).filterNot { it in seen }
+    return (mine + kept).joinToString("\n")
 }
 
 /** The title a downloaded episode's video carries; the player draws it as the word itself. */
