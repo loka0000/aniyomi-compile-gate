@@ -988,7 +988,7 @@
     <string name="pref_player_decoder">فك الترميز</string>
     <string name="pref_player_decoder_summary">فك ترميز الأجهزة، وتنسيق البكسل، وإزالة التشفير</string>
     <string name="pref_media3_decoder">مُفكِّك Media3</string>
-    <string name="pref_media3_decoder_summary">على محرك Media3 فقط. السوفتوير أبطأ ويرسم اللي بيقوله الفيديو بالظبط - استخدمه لو الصورة باهتة أو مكسّرة. بيتطبّق من الفيديو اللي بعده.</string>
+    <string name="pref_media3_decoder_summary">على محرك Media3 فقط. السوفتوير أبطأ ويرسم اللي بيقوله الفيديو بالظبط - استخدمه لو الصورة باهتة أو مكسّرة. وممكن فيديو ميفتحش خالص في وضع السوفتوير، لأن مفكك الجهاز ممكن يكون مش بيدعم ترميزه (HEVC 10-bit مثلاً)؛ لو حصل ده، «تلقائي» هو الرجوع. بيتطبّق من الفيديو اللي بعده.</string>
     <string name="player_decoder_automatic">تلقائي</string>
     <string name="player_decoder_hardware">هاردوير</string>
     <string name="player_decoder_software">سوفتوير</string>

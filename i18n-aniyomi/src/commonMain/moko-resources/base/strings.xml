@@ -1098,7 +1098,7 @@
     <string name="pref_player_decoder">Decoder</string>
     <string name="pref_player_decoder_summary">Hardware decoding, pixel format, debanding</string>
     <string name="pref_media3_decoder">Media3 decoder</string>
-    <string name="pref_media3_decoder_summary">Media3 only. Software decoding is slower and draws exactly what the stream says - use it when the picture looks washed out or broken. Applies from the next video you open.</string>
+    <string name="pref_media3_decoder_summary">Media3 only. Software decoding is slower and draws exactly what the stream says - use it when the picture looks washed out or broken. A video can also fail to open in software mode, when the phone's decoder cannot handle its format (10-bit HEVC, for example); if that happens, Automatic is the way back. Applies from the next video you open.</string>
     <string name="player_decoder_automatic">Automatic</string>
     <string name="player_decoder_hardware">Hardware</string>
     <string name="player_decoder_software">Software</string>
