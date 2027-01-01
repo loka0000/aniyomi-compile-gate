@@ -69,6 +69,7 @@ import tachiyomi.domain.items.episode.interactor.GetEpisodesByAnimeId
 import tachiyomi.domain.items.episode.interactor.UpdateEpisode
 import tachiyomi.domain.items.episode.model.Episode
 import tachiyomi.domain.items.episode.model.EpisodeUpdate
+import tachiyomi.domain.items.episode.model.reachedEnd
 import tachiyomi.i18n.aniyomi.AYMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -2571,7 +2572,8 @@ object CastController : SessionManagerListener<CastSession> {
         // series' own mark, or the app-wide one when the series has none. Nothing is decided while
         // the cast is still playing.
         val threshold = playerPreferences.watchedFraction(current.animeId)
-        val passed = durationMs > 0L && positionMs >= (durationMs * threshold).toLong()
+        // The one end rule, so the TV and the phone agree: the threshold, or within the grace of it.
+        val passed = reachedEnd(positionMs, durationMs, threshold)
         if (!passed) return
         // The phone picks the episode up where the TV left it only when the player is still there and
         // still on that episode. Anything else - the player closed, the app killed, the player moved

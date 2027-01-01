@@ -4240,7 +4240,9 @@ class PlayerViewModel @JvmOverloads constructor(
         // paused while it casts, so reading it said the episode had barely started and a cast that
         // played to the end delivered nothing at all.
         val tvPosition = maxOf((_pos.value * 1000f).toLong(), episode.last_second_seen)
-        if (total <= 0L || tvPosition < total * watchedFraction()) return
+        // The same rule the phone and the cards use, so a cast stopped inside the last few seconds
+        // is finished here too instead of being the one reader that says otherwise.
+        if (!reachedEnd(tvPosition, total, watchedFraction())) return
         afterTheSecond(tvPosition, total, completed = true)
     }
 
