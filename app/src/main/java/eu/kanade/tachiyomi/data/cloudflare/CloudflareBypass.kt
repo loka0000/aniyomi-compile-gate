@@ -86,6 +86,10 @@ object CloudflareBypass {
      * no panel is opened for it, so leaving the app, coming back or restarting it does not put him
      * through the same site again. The cookie itself is the site's to expire - this is only the
      * window in which the app trusts what it already earned instead of asking again.
+     *
+     * This supersedes the December decision to ask every site on every launch: he said on 1 January
+     * that the skip runs again on every return and that it used to stay cleared for hours, and that
+     * is newer than the note that asked for a check on every launch.
      */
     private const val CLEARANCE_QUIET_MS = 11L * 60L * 60L * 1000L
 
