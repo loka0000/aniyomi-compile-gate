@@ -89,6 +89,7 @@ internal class SocialDownloadNotifier(private val context: Context) {
         fileName: String,
         animeId: Long?,
         id: Int = Notifications.ID_SOCIAL_DOWNLOAD_PROGRESS,
+        libraryMissing: Boolean = false,
     ) {
         context.notificationManager.cancel(id)
         val notification = context.notificationBuilder(Notifications.CHANNEL_DOWNLOADER_PROGRESS) {
@@ -105,7 +106,19 @@ internal class SocialDownloadNotifier(private val context: Context) {
             )
             setContentTitle(titleOf(title))
             if (!hidden) {
-                setContentText(context.stringResource(AYMR.strings.social_download_done, fileName.chop(40)))
+                // The file is saved either way; what the card must not do is say "done" and leave
+                // him with a video he cannot find, so a download whose entry could not be made says
+                // exactly that.
+                setContentText(
+                    context.stringResource(
+                        if (libraryMissing) {
+                            AYMR.strings.social_download_saved_no_library
+                        } else {
+                            AYMR.strings.social_download_done
+                        },
+                        fileName.chop(40),
+                    ),
+                )
             }
             setProgress(0, 0, false)
         }.build()

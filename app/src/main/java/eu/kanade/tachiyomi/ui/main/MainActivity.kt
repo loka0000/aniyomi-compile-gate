@@ -328,6 +328,9 @@ class MainActivity : BaseActivity() {
         // unconditionally.
         if (isLaunch && featurePreferences.animeVideosFolder().get()) {
             lifecycleScope.launchIO {
+                // The entry is permanent, so a start that finds it missing or un-favourited puts it
+                // back: that is what rescues the video already in the folder with nothing to see it
+                // in. The switch above still decides whether the entry exists at all.
                 ensureAnimeVideosLibrary.await()
             }
         }

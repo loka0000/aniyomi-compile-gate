@@ -38,15 +38,11 @@ class EnsureAnimeVideosLibrary(
      * source is not available at all.
      */
     suspend fun await(): Anime? = withNonCancellableContext {
-        // The folder entry is a feature with its own switch. Off means the app makes no entry for
-        // it and leaves the videos already in the folder exactly where they are.
+        // The folder entry is a feature with its own switch, and that switch is his choice: off means
+        // the app makes no entry for it and leaves the videos already in the folder exactly where
+        // they are.
         val features = Injekt.get<FeaturePreferences>()
         if (!features.animeVideosFolder().get()) {
-            return@withNonCancellableContext null
-        }
-        // He removed the entry from his library: it stays removed. The switch above is how he asks
-        // for it back.
-        if (features.animeVideosLibraryRemoved().get()) {
             return@withNonCancellableContext null
         }
         try {
@@ -133,10 +129,13 @@ class EnsureAnimeVideosLibrary(
         }
 
         if (!existing.favorite) {
-            // It was removed from the library. Putting it back on every launch is what made the
-            // removal impossible, so the removal is written down and the entry is left out.
-            Injekt.get<FeaturePreferences>().animeVideosLibraryRemoved().set(true)
-            return null
+            // The folder is permanent: it is never out of the library. It used to be removable, and
+            // the removal was written down so it would stay removed - which is how one removal hid
+            // every video downloaded afterwards. There is no such flag any more. An entry that is
+            // not a favourite goes back as one, rather than being inserted a second time, so its
+            // episodes, its history and its place stay the ones it already had.
+            animeRepository.updateAnime(AnimeUpdate(id = existing.id, favorite = true))
+            return animeRepository.getAnimeById(existing.id)
         }
         return existing
     }

@@ -24,6 +24,7 @@ import logcat.LogPriority
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.source.anime.service.AnimeSourceManager
+import tachiyomi.domain.feature.service.FeaturePreferences
 import tachiyomi.i18n.aniyomi.AYMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -165,8 +166,17 @@ class SocialDownloadService : Service() {
             // lands in is what the finished card opens.
             // The file is saved whether or not the shelf can be read back: a refresh that throws
             // used to report a finished download as a failure, and the card never appeared.
-            val anime = runCatching { Injekt.get<EnsureAnimeVideosLibrary>().awaitWithRefresh() }.getOrNull()
-            notifier.complete(title, name, anime?.id, cardIdFor(url))
+            // A finished download is a deliberate act: the latch that hid the folder after one
+            // removal is forgotten here, and the entry goes back, so the video he just fetched is
+            // findable. The switch is not touched - with it off there is no entry to make, and the
+            // card is not told the entry failed when he is the one who turned it off.
+            val folderWanted = Injekt.get<FeaturePreferences>().animeVideosFolder().get()
+            val anime = runCatching {
+                Injekt.get<EnsureAnimeVideosLibrary>().awaitWithRefresh()
+            }
+                .onFailure { logcat(LogPriority.ERROR, it) { "The videos folder entry could not be made" } }
+                .getOrNull()
+            notifier.complete(title, name, anime?.id, cardIdFor(url), libraryMissing = folderWanted && anime == null)
         } catch (e: CancellationException) {
             // He stopped it from the card; that is not a failure to report.
             throw e
