@@ -527,7 +527,7 @@ fun QualitySheetHosterContent(
     // sheet shows A, B, F, so pressing down on A swapped it with F and nothing on screen moved, and
     // the next press jumped. Nothing is written now that he cannot see happen.
     val groups: List<List<IndexedValue<HosterState>>> = if (movingServers) {
-        listOf(hosterState.withIndex().inSavedOrder(serverOrder) { it.value.name })
+        listOf(hosterState.withIndex().toList().inSavedOrder(serverOrder) { it.value.name })
     } else {
         buildList {
             add(validHosters.inSavedOrder(serverOrder) { it.value.name })
