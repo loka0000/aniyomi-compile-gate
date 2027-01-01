@@ -253,24 +253,42 @@ fun SeekbarWithTimers(
                         // really moves: setting it when the hold completed made the label jump to
                         // the snapped value before he had dragged anything.
                         var raw = watchedFraction
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            event.changes.forEach { it.consume() }
-                            keepControlsAlive()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (change.changedToUpIgnoreConsumed()) break
-                            val step = change.positionChange().x
-                            if (step != 0f) {
-                                raw = (raw + step / size.width).coerceIn(0f, 1f)
-                                draggedMark = snapMark(raw)
+                        // The mark moves over the seeker's own track, so a finger's travel is a
+                        // fraction of that width and not of the whole bar.
+                        val trackWidthPx = (size.width - 2 * inset).coerceAtLeast(1f)
+                        var released = false
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (change.changedToUpIgnoreConsumed()) {
+                                    event.changes.forEach { it.consume() }
+                                    released = true
+                                    break
+                                }
+                                // Read before the consume: Compose reports a consumed change's
+                                // movement as zero, so consuming first made every step 0 and the
+                                // mark never moved at all.
+                                val step = change.positionChange().x
+                                event.changes.forEach { it.consume() }
+                                keepControlsAlive()
+                                if (step != 0f) {
+                                    raw = (raw + step / trackWidthPx).coerceIn(0f, 1f)
+                                    draggedMark = snapMark(raw)
+                                }
+                            }
+                        } finally {
+                            // Only a hold that moved writes, and only when it lands on a different
+                            // mark: a press released in place stores nothing, and what is compared is
+                            // the snapped mark, because the mark in force is not always on the grid -
+                            // an 87% app-wide mark snaps to 85%, and the 100% option to 95%. A pointer
+                            // that was cancelled writes nothing and leaves nothing drawn.
+                            val moved = draggedMark
+                            draggedMark = null
+                            if (released) {
+                                moved?.let { if (it != snapMark(watchedFraction)) onWatchedMarkChange(it) }
                             }
                         }
-                        // Only a hold that moved writes, and only when it lands on a different mark:
-                        // a press released in place stores nothing, and what is compared is the
-                        // snapped mark, because the mark in force is not always on the grid - an 87%
-                        // app-wide mark snaps to 85%, and the 100% option to 95%.
-                        draggedMark?.let { if (it != snapMark(watchedFraction)) onWatchedMarkChange(it) }
-                        draggedMark = null
                     }
                 },
         ) {
@@ -304,15 +322,22 @@ fun SeekbarWithTimers(
                     // the part already played kept in the play colour on top of it, so both stay
                     // readable. Nothing at all when there is no download of it.
                     if (downloadedFraction > 0.001f && duration > 0f) {
-                        val edge = size.width * downloadedFraction.coerceIn(0f, 1f)
+                        // On the seeker's own track, like the mark and the playhead: drawn from the
+                        // bar's edge they disagreed with both.
+                        val trackInset = MARK_TRACK_INSET.toPx()
+                        val edge = markX(downloadedFraction.coerceIn(0f, 1f), size.width, trackInset)
                         val middle = size.height / 2f
                         drawLine(
                             color = Color(0xFF2ECC71),
-                            start = Offset(0f, middle),
+                            start = Offset(trackInset, middle),
                             end = Offset(edge, middle),
                             strokeWidth = 3.dp.toPx(),
                         )
-                        val played = size.width * (position / duration).coerceIn(0f, 1f)
+                        val played = markX(
+                            (position / duration).coerceIn(0f, 1f),
+                            size.width,
+                            trackInset,
+                        )
                         if (played > 0f) {
                             drawLine(
                                 color = playedColor,
