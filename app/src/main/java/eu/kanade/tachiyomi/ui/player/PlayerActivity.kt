@@ -599,6 +599,7 @@ class PlayerActivity : BaseActivity() {
                                 viewModel.isPlaying &&
                                 playerPreferences.pipOnExit().get()
                             if (pipOnExit) {
+                                enteringPip = true
                                 enterPictureInPictureMode(createPipParams())
                             } else {
                                 finish()
@@ -819,6 +820,16 @@ class PlayerActivity : BaseActivity() {
     /** Whether the player went with the activity itself, rather than losing focus to another window. */
     private var leftTheApp = false
 
+    /**
+     * Whether the app itself asked for picture-in-picture a moment ago.
+     *
+     * onPause runs as part of entering it, and whether the framework has already flipped
+     * isInPictureInPictureMode by then is not something to rely on: without this the leaving path
+     * paused the video and the return resumed it, which is a blip on his screen for a PiP he asked
+     * for.
+     */
+    private var enteringPip = false
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
@@ -852,7 +863,7 @@ class PlayerActivity : BaseActivity() {
     override fun onPause() {
         viewModel.saveCurrentEpisodeWatchingProgress()
 
-        if (isInPictureInPictureMode) {
+        if (isInPictureInPictureMode || enteringPip) {
             super.onPause()
             return
         }
@@ -900,6 +911,7 @@ class PlayerActivity : BaseActivity() {
 
     override fun onUserLeaveHint() {
         if (isPipSupportedAndEnabled && viewModel.isPlaying && playerPreferences.pipOnExit().get()) {
+            enteringPip = true
             enterPictureInPictureMode()
         }
         super.onUserLeaveHint()
@@ -920,6 +932,7 @@ class PlayerActivity : BaseActivity() {
                 else -> viewModel.showDialog(Dialogs.None)
             }
         } else if (isPipSupportedAndEnabled && viewModel.isPlaying && playerPreferences.pipOnExit().get()) {
+            enteringPip = true
             enterPictureInPictureMode()
         } else {
             super.onBackPressed()
@@ -1422,6 +1435,8 @@ class PlayerActivity : BaseActivity() {
 
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        // Whatever the order of this callback and onPause, the question is answered by the mode now.
+        enteringPip = false
         if (!isInPictureInPictureMode) {
             pipReceiver?.let {
                 runCatching { unregisterReceiver(it) }
