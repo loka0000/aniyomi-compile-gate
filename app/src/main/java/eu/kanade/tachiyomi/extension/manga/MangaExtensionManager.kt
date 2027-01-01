@@ -121,17 +121,32 @@ class MangaExtensionManager(
     }
 
     fun getAppIconForSource(sourceId: Long): Drawable? {
+        // The installed map is the first answer, and it is not always there yet: right after an
+        // install the package is on the phone while the map has not caught up. The store's own list
+        // names the package that owns a source id as well, and it is filled from the moment the
+        // repository is read, so the row gets its real logo on the first draw instead of the generic.
         val pkgName = installedExtensionsMapFlow.value.values
             .find { ext ->
                 ext.sources.any { it.id == sourceId }
             }
             ?.pkgName
+            ?: availableExtensionsMapFlow.value.values
+                .find { ext ->
+                    ext.sources.any { it.id == sourceId }
+                }
+                ?.pkgName
             ?: return null
 
-        return iconMap[pkgName] ?: iconMap.getOrPut(pkgName) {
-            MangaExtensionLoader.getMangaExtensionPackageInfoFromPkgName(context, pkgName)!!.applicationInfo!!
-                .loadIcon(context.packageManager)
-        }
+        iconMap[pkgName]?.let { return it }
+        // A package whose information cannot be read has no icon to give. This used to force-unwrap
+        // it, so one unreadable package threw out of the manager for every row that asked.
+        val appInfo = MangaExtensionLoader.getMangaExtensionPackageInfoFromPkgName(context, pkgName)
+            ?.applicationInfo
+            ?: run {
+                logcat(LogPriority.WARN) { "manga extension $pkgName has no package info to read an icon from" }
+                return null
+            }
+        return appInfo.loadIcon(context.packageManager).also { iconMap[pkgName] = it }
     }
 
     private var availableExtensionsSourcesData: Map<Long, StubMangaSource> = emptyMap()
@@ -347,6 +362,9 @@ class MangaExtensionManager(
         // update that fixed it left the old broken row in the list, and its X uninstalled the
         // working extension.
         clearLoadFailure(extension.pkgName)
+        // A package that arrives now can bring a new logo with it, so the icon read for its name is
+        // dropped: without this the row kept the icon of whatever version was on the phone first.
+        iconMap.remove(extension.pkgName)
         installedExtensionsMapFlow.value += extension
     }
 
@@ -358,6 +376,8 @@ class MangaExtensionManager(
      */
     private fun registerUpdatedExtension(extension: MangaExtension.Installed) {
         clearLoadFailure(extension.pkgName)
+        // An update replaces the package, so it replaces the logo too.
+        iconMap.remove(extension.pkgName)
         installedExtensionsMapFlow.value += extension
     }
 
@@ -368,6 +388,7 @@ class MangaExtensionManager(
      * @param pkgName The package name of the uninstalled application.
      */
     private fun unregisterExtension(pkgName: String) {
+        iconMap.remove(pkgName)
         installedExtensionsMapFlow.value -= pkgName
         untrustedExtensionsMapFlow.value -= pkgName
         // The row goes with the package: a broken one left behind stays on the list until the next
