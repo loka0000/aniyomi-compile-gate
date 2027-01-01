@@ -32,10 +32,13 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -64,6 +67,8 @@ fun TopLeftPlayerControls(
     onRestartClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The interface's own direction, for the way back: the block is LTR, the arrow is not. */
+    layoutDirection: LayoutDirection = LocalLayoutDirection.current,
 ) {
     Row(
         modifier = modifier,
@@ -73,10 +78,14 @@ fun TopLeftPlayerControls(
         // the left only under an Arabic interface.
         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.mediumSmall),
     ) {
-        ControlsButton(
-            icon = Icons.AutoMirrored.Default.ArrowBack,
-            onClick = onBackClick,
-        )
+        // The arrow keeps the interface's direction so it points the way it does on every other
+        // screen; only where the block sits is fixed to the physical left.
+        CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+            ControlsButton(
+                icon = Icons.AutoMirrored.Default.ArrowBack,
+                onClick = onBackClick,
+            )
+        }
         Column(
             verticalArrangement = Arrangement.spacedBy(-MaterialTheme.padding.extraSmall),
             modifier = Modifier

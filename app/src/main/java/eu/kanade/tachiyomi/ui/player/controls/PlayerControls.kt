@@ -654,6 +654,9 @@ fun PlayerControls(
                     // it there only under an Arabic interface.
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         TopLeftPlayerControls(
+                            // The interface's own direction, for the way back: the block itself is
+                            // laid out LTR so it holds the physical left in every language.
+                            layoutDirection = appLayoutDirection,
                             animeTitle = animeTitle,
                             mediaTitle = mediaTitle,
                             tmdbEpisodeTitle = tmdbEpisodeTitle,
