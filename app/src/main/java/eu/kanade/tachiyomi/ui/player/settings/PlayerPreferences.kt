@@ -177,9 +177,17 @@ class PlayerPreferences(
     fun serverOrderInForce(network: String, sourceId: Long?): String =
         serverOrderAt(network, sourceId).get().ifEmpty { serverOrder(network).get() }
 
-    /** The quality order in force for a site: its own when it keeps one, the shared one otherwise. */
+    /**
+     * The quality order in force for a site: the shared one unless he saved this site's arrangement
+     * for this extension only. The flag is what decides - reading the site key whenever it happens to
+     * hold something kept playing an old arrangement after he saved one for all extensions.
+     */
     fun qualityOrderInForce(network: String, sourceId: Long?): String =
-        qualityOrderAt(network, sourceId).get().ifEmpty { qualityOrder(network).get() }
+        if (qualityOrderLocal(sourceId).get()) {
+            qualityOrderAt(network, sourceId).get().ifEmpty { qualityOrder(network).get() }
+        } else {
+            qualityOrder(network).get()
+        }
 
     /**
      * Which servers and qualities are hidden, one rule per line, at the level it was decided at.

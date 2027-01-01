@@ -208,6 +208,9 @@ fun QualitySheet(
                         TextButton(
                             onClick = {
                                 allQualityOrderPreference.set(qualityOrder)
+                                // The site's own arrangement goes with the choice: left behind, it
+                                // would come back the moment the flag was set again.
+                                siteQualityOrderPreference.set("")
                                 qualitiesLocalPreference.set(false)
                                 askingQualityScope = false
                                 workingQualityOrder = null
