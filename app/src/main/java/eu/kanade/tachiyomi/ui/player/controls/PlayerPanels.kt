@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.ui.player.Panels
 import eu.kanade.tachiyomi.ui.player.controls.components.panels.AudioDelayPanel
-import eu.kanade.tachiyomi.ui.player.controls.components.panels.PicturePanel
 import eu.kanade.tachiyomi.ui.player.controls.components.panels.SubtitleDelayPanel
 import eu.kanade.tachiyomi.ui.player.controls.components.panels.SubtitleSettingsPanel
 import eu.kanade.tachiyomi.ui.player.controls.components.panels.VideoFiltersPanel
@@ -55,9 +54,6 @@ fun PlayerPanels(
     subtitleDelayMs: Int? = null,
     onSubtitleDelayChange: (Int) -> Unit = {},
     onSubtitleScaleChange: (Float) -> Unit = {},
-    onPictureControlsChanged: () -> Unit = {},
-    pictureControlsAvailable: Boolean = false,
-    pictureControlsFailed: Boolean = false,
 ) {
     // The panel docks at the end of the row, so it has to slide in from that same side: a fixed
     // positive offset brought it in from the right in Arabic too, where it lands on the left. The
@@ -101,14 +97,6 @@ fun PlayerPanels(
             }
             Panels.VideoFilters -> {
                 VideoFiltersPanel(onDismissRequest)
-            }
-            Panels.Picture -> {
-                PicturePanel(
-                    onDismissRequest = onDismissRequest,
-                    available = pictureControlsAvailable,
-                    failed = pictureControlsFailed,
-                    onControlsChanged = onPictureControlsChanged,
-                )
             }
         }
     }

@@ -339,9 +339,6 @@ dependencies {
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.exoplayer.dash)
     implementation(libs.media3.ui)
-    // The video-effects pipeline the picture controls go through. Nothing is applied unless he
-    // moves a control away from neutral, so a video plays exactly as it does today otherwise.
-    implementation(libs.media3.effect)
     implementation(libs.cast.framework)
     implementation(libs.mediarouter)
 

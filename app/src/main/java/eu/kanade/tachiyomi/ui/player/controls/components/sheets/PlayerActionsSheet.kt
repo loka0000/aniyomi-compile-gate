@@ -40,7 +40,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import eu.kanade.presentation.player.components.PlayerSheet
 import eu.kanade.presentation.util.formatEpisodeNumber
-import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import eu.kanade.tachiyomi.ui.player.PlayerAction
 import eu.kanade.tachiyomi.ui.player.controls.CastButton
 import eu.kanade.tachiyomi.ui.player.controls.openCastPicker
@@ -96,12 +95,8 @@ fun PlayerActionsSheet(
             // With casting turned off the row is not offered at all: it opened the picker whatever
             // the switch said, while the icon beside the sheet returned early.
             val castEnabled by remember { Injekt.get<FeaturePreferences>() }.cast().collectAsState()
-            val engine by remember { Injekt.get<PlayerPreferences>() }.playerEngine().collectAsState()
             PlayerAction.entries
                 .filterNot { it == PlayerAction.Cast && !castEnabled }
-                // The picture controls belong to the Media3 engine: under libmpv the row opened a
-                // card about a pipeline that engine does not have.
-                .filterNot { it == PlayerAction.Picture && engine != PlayerEngineType.MEDIA3 }
                 .forEach { action ->
                 // The cast button is Google's own MediaRoute button: its chooser needs the button
                 // itself, so this row carries the real one instead of a stand-in that opens nothing.
@@ -214,7 +209,6 @@ fun playerActionLabel(action: PlayerAction): String = stringResource(
         PlayerAction.Subtitles -> AYMR.strings.player_action_subtitles
         PlayerAction.Audio -> AYMR.strings.player_action_audio
         PlayerAction.SubtitleDelay -> AYMR.strings.player_sheets_sub_delay_title
-        PlayerAction.Picture -> AYMR.strings.pref_player_picture
         PlayerAction.CoverBar -> AYMR.strings.player_action_cover_bar
         PlayerAction.CoverBarSettings -> AYMR.strings.player_action_cover_bar_settings
         PlayerAction.Screenshot -> AYMR.strings.player_action_screenshot
@@ -238,7 +232,6 @@ private fun PlayerAction.icon(): ImageVector = when (this) {
     PlayerAction.Subtitles -> Icons.Default.Subtitles
     PlayerAction.Audio -> Icons.Default.Audiotrack
     PlayerAction.SubtitleDelay -> Icons.Default.MoreTime
-    PlayerAction.Picture -> Icons.Default.Tune
     PlayerAction.CoverBar -> Icons.Default.CropLandscape
     PlayerAction.CoverBarSettings -> Icons.Default.Tune
     PlayerAction.Screenshot -> Icons.Default.PhotoCamera

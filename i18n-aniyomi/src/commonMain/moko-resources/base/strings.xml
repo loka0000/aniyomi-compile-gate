@@ -1090,13 +1090,6 @@
     <string name="pref_player_decoder_summary">Hardware decoding, pixel format, debanding</string>
     <string name="pref_media3_decoder">Media3 decoder</string>
     <string name="pref_media3_decoder_summary">Media3 only. Software decoding is slower and draws exactly what the stream says - use it when the picture looks washed out or broken. Applies from the next video you open.</string>
-    <string name="picture_controls_reset">Back to neutral</string>
-    <string name="picture_controls_unavailable">The picture controls could not run on this device</string>
-    <string name="pref_player_picture">Picture</string>
-    <string name="pref_player_picture_brightness">Brightness</string>
-    <string name="pref_player_picture_contrast">Contrast</string>
-    <string name="pref_player_picture_saturation">Saturation</string>
-    <string name="pref_player_picture_hdr">Not available on HDR video</string>
     <string name="player_decoder_automatic">Automatic</string>
     <string name="player_decoder_hardware">Hardware</string>
     <string name="player_decoder_software">Software</string>

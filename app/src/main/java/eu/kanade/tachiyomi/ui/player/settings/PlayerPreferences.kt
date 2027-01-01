@@ -74,18 +74,6 @@ class PlayerPreferences(
     fun decoderMode() = preferenceStore.getEnum("pref_player_decoder_mode", DecoderMode.Automatic)
 
     /**
-     * The picture controls, as percentages away from neutral: 0 is the picture as the stream says.
-     *
-     * They are applied through Media3's video-effects pipeline, and only while at least one of them
-     * is away from 0: a neutral picture is played exactly as it is today, straight from the decoder.
-     */
-    fun pictureBrightness() = preferenceStore.getInt("pref_player_picture_brightness", 0)
-
-    fun pictureContrast() = preferenceStore.getInt("pref_player_picture_contrast", 0)
-
-    fun pictureSaturation() = preferenceStore.getInt("pref_player_picture_saturation", 0)
-
-    /**
      * The watched mark kept for one series, or null when it follows the app-wide one.
      *
      * A mark set on the seek bar belongs to the series he set it on: one series can be counted as
