@@ -301,7 +301,7 @@ enum class PlayerAction {
          * so a pin that could never show anything promised something the screen did not do. They are
          * not offered a pin at all now, and a name stored from before is ignored by [pinned].
          */
-        val NOT_PINNABLE = setOf(RotateScope, AspectScope, CoverBarSettings, More)
+        val NOT_PINNABLE = setOf(Rotate, Aspect, RotateScope, AspectScope, CoverBarSettings, More)
 
         /**
          * The actions that open a sheet or a panel of their own.

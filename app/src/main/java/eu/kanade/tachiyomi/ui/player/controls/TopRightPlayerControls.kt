@@ -25,14 +25,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CropLandscape
 import androidx.compose.material.icons.filled.Forward
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.ScreenRotation
@@ -123,20 +121,12 @@ fun TopRightPlayerControls(
                         onLongClick = longPress,
                     )
                 }
-                PlayerAction.Rotate -> PinnedAction(action, onUnpinAction) { longPress ->
-                    ControlsButton(
-                        icon = Icons.Default.ScreenRotation,
-                        onClick = { onRunAction(action) },
-                        onLongClick = longPress,
-                    )
-                }
-                PlayerAction.Aspect -> PinnedAction(action, onUnpinAction) { longPress ->
-                    ControlsButton(
-                        icon = Icons.Default.AspectRatio,
-                        onClick = { onRunAction(action) },
-                        onLongClick = longPress,
-                    )
-                }
+                // The ratio, the rotation and the way into the list are one button now, drawn once
+                // below and never as a pinned option: he never wanted them split, and a long press
+                // on the one button opens the list instead of hiding a pinned row.
+                PlayerAction.Rotate,
+                PlayerAction.Aspect,
+                -> Unit
                 // The number is the speed the device reports, so it says what the episode is really
                 // playing at; on a set with no speed command the button is dimmed and dead rather
                 // than live and doing nothing.
@@ -278,11 +268,15 @@ fun TopRightPlayerControls(
                 -> Unit
             }
         }
-        // The way into the list: always on the screen and never unpinnable, because it is how
-        // everything that is not pinned is reached at all.
+        // The one display button: the ratio, the screen rotation and the way into the list, which
+        // were three buttons he never asked for. A tap cycles the rotation as the rotation button
+        // did; a long press opens the list, where the rotation types, the ratio options, the pin and
+        // everything else live. It is always on the screen, because it is the only way into the
+        // list - a long press of a button that is not there is a list nothing opens.
         ControlsButton(
-            icon = Icons.Default.MoreVert,
-            onClick = onOpenActions,
+            icon = Icons.Default.ScreenRotation,
+            onClick = { onRunAction(PlayerAction.Rotate) },
+            onLongClick = onOpenActions,
         )
     }
 }
