@@ -3987,8 +3987,11 @@ class PlayerViewModel @JvmOverloads constructor(
         val anime = currentAnime.value ?: return false
         val sourceId = currentSource.value?.id ?: anime.source
         val serverName = hosterList.value.getOrNull(hosterIndex)?.hosterName ?: return false
+        // The same name the eye writes its rule under: an untitled quality is stored as its quality
+        // or its address, so reading the raw title here found nothing and a row whose eye was closed
+        // played anyway.
         val videoTitle = (hosterState.value.getOrNull(hosterIndex) as? HosterState.Ready)
-            ?.videoList?.getOrNull(videoIndex)?.videoTitle ?: return false
+            ?.videoList?.getOrNull(videoIndex)?.let { VideoRowLabel.key(it) } ?: return false
         val rules = playerPreferences.visibilityRules().get()
         return serverName in Visibility.hiddenNames(rules, Visibility.SERVERS, anime.id, sourceId) ||
             videoTitle in Visibility.hiddenNames(rules, Visibility.QUALITIES, anime.id, sourceId)
