@@ -40,11 +40,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.tachiyomi.ui.player.PlayerChangeScope
+import eu.kanade.tachiyomi.ui.player.PlayerOwnWindow
+import kotlin.math.roundToInt
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
-import kotlin.math.roundToInt
 
 /**
  * An opaque black bar over the video, for subtitles that are burned into the picture and cannot be
