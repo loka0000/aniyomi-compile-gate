@@ -203,6 +203,7 @@ fun <T> ChoiceScopeDialog(
             )
         },
         text = {
+            PlayerOwnWindow()
             // The list scrolls, and it is only the list: the title above and the Cancel button below
             // stay where they are. Seven modes did not fit in landscape - the dialog was taller than
             // the space it had, the last two were cut, and there was no way to reach them because the
@@ -269,6 +270,7 @@ fun SubtitleCoverBarDialog(
         onDismissRequest = onDismissRequest,
         title = { Text(stringResource(AYMR.strings.player_cover_bar_title)) },
         text = {
+            PlayerOwnWindow()
             Column(modifier = Modifier.padding(horizontal = MaterialTheme.padding.small)) {
                 Text(stringResource(AYMR.strings.player_cover_bar_width))
                 Slider(

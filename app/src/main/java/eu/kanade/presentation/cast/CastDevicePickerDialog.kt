@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.ui.player.PlayerOwnWindow
 import eu.kanade.tachiyomi.ui.player.cast.CastController
 import eu.kanade.tachiyomi.ui.player.cast.CastItem
 import eu.kanade.tachiyomi.ui.player.cast.CastQueue
@@ -110,6 +111,7 @@ fun CastDevicePickerDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(AYMR.strings.cast_pick_device_title)) },
         text = {
+            PlayerOwnWindow()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
