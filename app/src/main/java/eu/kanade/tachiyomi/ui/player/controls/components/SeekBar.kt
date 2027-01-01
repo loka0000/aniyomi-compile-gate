@@ -438,9 +438,12 @@ private fun markFraction(x: Float, width: Float, inset: Float): Float =
 /**
  * A fraction as the 5% step it is nearest to: what a drag of the mark moves in.
  *
- * Dragged off the left end it is no mark at all, which is the way back to the app-wide one.
+ * Dragged off the left end it is no mark at all, which is the way back to the app-wide one. The right
+ * end is the very end: the app-wide setting offers 100%, so a series he wants counted only when the
+ * episode is over must be able to say so. Stopping at 95% marked every later episode watched early,
+ * and 95% was only ever an example, never his rule.
  */
 private fun snapMark(fraction: Float): Float {
     if (fraction < 0.05f) return 0f
-    return ((fraction * 20f).roundToInt() / 20f).coerceIn(0.05f, 0.95f)
+    return ((fraction * 20f).roundToInt() / 20f).coerceIn(0.05f, 1f)
 }

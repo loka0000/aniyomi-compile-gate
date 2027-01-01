@@ -89,8 +89,14 @@ class PlayerPreferences(
     fun watchedFraction(animeId: Long?): Float =
         animeId?.let { seriesProgress(it) } ?: progressPreference().get()
 
+    /**
+     * The mark this series counts as watched at, or null when it follows the app-wide one.
+     *
+     * The range includes the very end: 100% is one of the app's own choices, so a series set to it is
+     * a real choice and not a value to be discarded.
+     */
     fun seriesProgress(animeId: Long): Float? =
-        preferenceStore.getFloat("pref_series_progress_$animeId", -1f).get().takeIf { it in 0.01f..0.99f }
+        preferenceStore.getFloat("pref_series_progress_$animeId", -1f).get().takeIf { it in 0.01f..1f }
 
     /** The same value as a flow, so a screen that is alive when he sets it follows the change. */
     fun seriesProgressChanges(animeId: Long): kotlinx.coroutines.flow.Flow<Float> =

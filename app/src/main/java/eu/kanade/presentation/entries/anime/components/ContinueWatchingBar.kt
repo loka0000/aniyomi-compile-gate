@@ -76,7 +76,8 @@ fun ContinueWatchingBar(
     ) {
         playerPreferences.seriesProgressChanges(animeId).collect { value = it }
     }
-    val progressThreshold = seriesMark.takeIf { it in 0.01f..0.99f } ?: appWideMark
+    // 100% is a choice like any other, so it is not read as "no choice of its own".
+    val progressThreshold = seriesMark.takeIf { it in 0.01f..1f } ?: appWideMark
     var resumeEpisode by remember(animeId) { mutableStateOf<Episode?>(null) }
 
     // The row list is rebuilt whenever a download's progress changes, so keying the effect on the

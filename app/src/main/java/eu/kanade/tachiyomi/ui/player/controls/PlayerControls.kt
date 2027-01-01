@@ -961,6 +961,9 @@ fun PlayerControls(
                     rotationScopeDialogShown = false
                 },
                 onDismissRequest = { rotationScopeDialogShown = false },
+                // Marked the way the ratio picker is: he can see which rotation a series has before he
+                // changes it, instead of opening a list of two with neither of them marked.
+                selected = viewModel.currentOrientation(),
                 onReset = {
                     viewModel.changeScreenOrientation(
                         viewModel.currentOrientation(),

@@ -116,7 +116,12 @@ fun PlayerActionsSheet(
                             action.name in shownActions
                         },
                         state = null,
-                        onClick = { openCastPicker(castContext) },
+                        // The list closes behind the TV window, as the strip's own cast icon leaves
+                        // no list behind it: he came back from a cast into the list he had left.
+                        onClick = {
+                            openCastPicker(castContext)
+                            onDismissRequest()
+                        },
                         onToggleShown = if (action in PlayerAction.NOT_A_BUTTON) {
                             null
                         } else {
