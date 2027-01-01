@@ -66,12 +66,20 @@ class PreferenceRestorer(
         val animeCategoriesByName = allAnimeCategories.associateBy { it.name }
         val backupCategoriesById = backupCategories?.associateBy { it.id.toString() }.orEmpty()
 
+        // What the store holds now. A key it does not hold is absent from this map, and the checks
+        // below let a missing key through on purpose: the per-series keys this fork adds - the guide
+        // lines, a series' own mark, its strip pin - are created only the first time he uses the
+        // feature on that series, so a fresh install has none of them and a restore onto it must
+        // still bring them back. What is refused is a key the store already holds under a different
+        // type, which is a renamed or reused key. (The old form of these checks read as a guard but
+        // was not one: `prefs[key] is Int?` is true when the value is null, so a missing key always
+        // passed. It is written out here so the next reader does not have to work that out.)
         val prefs = preferenceStore.getAll()
         toRestore.forEach { (key, value) ->
             try {
                 when (value) {
                     is IntPreferenceValue -> {
-                        if (prefs[key] is Int?) {
+                        if (prefs[key] == null || prefs[key] is Int) {
                             val newValue = if (key == LibraryPreferences.DEFAULT_MANGA_CATEGORY_PREF_KEY) {
                                 backupCategoriesById[value.value.toString()]
                                     ?.let { mangaCategoriesByName[it.name]?.id?.toInt() }
@@ -86,27 +94,27 @@ class PreferenceRestorer(
                         }
                     }
                     is LongPreferenceValue -> {
-                        if (prefs[key] is Long?) {
+                        if (prefs[key] == null || prefs[key] is Long) {
                             preferenceStore.getLong(key).set(value.value)
                         }
                     }
                     is FloatPreferenceValue -> {
-                        if (prefs[key] is Float?) {
+                        if (prefs[key] == null || prefs[key] is Float) {
                             preferenceStore.getFloat(key).set(value.value)
                         }
                     }
                     is StringPreferenceValue -> {
-                        if (prefs[key] is String?) {
+                        if (prefs[key] == null || prefs[key] is String) {
                             preferenceStore.getString(key).set(value.value)
                         }
                     }
                     is BooleanPreferenceValue -> {
-                        if (prefs[key] is Boolean?) {
+                        if (prefs[key] == null || prefs[key] is Boolean) {
                             preferenceStore.getBoolean(key).set(value.value)
                         }
                     }
                     is StringSetPreferenceValue -> {
-                        if (prefs[key] is Set<*>?) {
+                        if (prefs[key] == null || prefs[key] is Set<*>) {
                             val restored = restoreCategoriesPreference(
                                 key,
                                 value.value,
