@@ -29,8 +29,8 @@ android {
 
         // Must stay above every earlier private build (custom9 was 140, so custom21 is around 152):
         // a lower number cannot install over the version already on the phone.
-        versionCode = 196
-        versionName = "1.9.26"
+        versionCode = 197
+        versionName = "1.9.27"
 
         buildConfigField("String", "COMMIT_COUNT", "\"${getCommitCount()}\"")
         buildConfigField("String", "COMMIT_SHA", "\"${getGitSha()}\"")
