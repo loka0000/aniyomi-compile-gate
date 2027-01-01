@@ -815,7 +815,11 @@ class PlayerActivity : BaseActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) return
+        if (hasFocus) {
+            // Focus is back and he is still here: nothing is waiting to be put back on a return.
+            wasPlayingWhenLeaving = false
+            return
+        }
         // The notifications shade and another app's floating window both take the window's focus
         // without taking the screen. The player pauses for either, and stays paused until he presses
         // play himself - and the next one pauses it again.
@@ -845,7 +849,9 @@ class PlayerActivity : BaseActivity() {
             // He left the app: what was playing is put back when he returns, and what was paused
             // stays paused. Nothing here is a foreground service, so the video does not keep playing
             // behind another app.
-            wasPlayingWhenLeaving = wasPlayingWhenLeaving || viewModel.isPlaying
+            // The real state, not one carried over from an earlier focus loss: a video he paused by
+            // pulling the shade is paused, and coming back must not start it.
+            wasPlayingWhenLeaving = viewModel.isPlaying
             leftTheApp = true
             viewModel.pause()
         }
