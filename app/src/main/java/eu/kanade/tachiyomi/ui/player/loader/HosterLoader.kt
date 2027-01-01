@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.Hoster
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import eu.kanade.tachiyomi.data.download.anime.VideoRowLabel
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.HosterState
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.getChangedAt
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.inSavedOrder
@@ -201,7 +202,7 @@ class HosterLoader {
             return Visibility.pick(
                 hosterNames = hosterList.map { it.hosterName },
                 videosOf = hosterStates.map { state ->
-                    (state as? HosterState.Ready)?.videoList?.map { it.videoTitle }
+                    (state as? HosterState.Ready)?.videoList?.map { VideoRowLabel.key(it) }
                 },
                 readyFlags = hosterStates.map { it is HosterState.Ready },
                 skip = skipped,
@@ -216,7 +217,7 @@ class HosterLoader {
         private fun HosterState.Ready.inSavedOrder(saved: String): HosterState.Ready {
             if (saved.isBlank()) return this
             val pairs = videoList.zip(videoState)
-            val ordered = pairs.inSavedOrder(saved) { it.first.videoTitle }
+            val ordered = pairs.inSavedOrder(saved) { VideoRowLabel.key(it.first) }
             if (ordered == pairs) return this
             return copy(videoList = ordered.map { it.first }, videoState = ordered.map { it.second })
         }

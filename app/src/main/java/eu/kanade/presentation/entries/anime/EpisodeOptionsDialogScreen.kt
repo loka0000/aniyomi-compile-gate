@@ -342,7 +342,7 @@ class EpisodeOptionsDialogScreenModel(
         return Visibility.pick(
             hosterNames = hosterStateList.map { it.name },
             videosOf = hosterStateList.map { state ->
-                (state as? HosterState.Ready)?.videoList?.map { it.videoTitle }
+                (state as? HosterState.Ready)?.videoList?.map { VideoRowLabel.key(it) }
             },
             readyFlags = hosterStateList.map { it is HosterState.Ready },
             skip = failedPairs(hosterStateList),

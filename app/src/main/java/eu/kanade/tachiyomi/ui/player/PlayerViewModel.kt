@@ -68,6 +68,7 @@ import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadManager
 import eu.kanade.tachiyomi.data.download.anime.HybridHls
 import eu.kanade.tachiyomi.data.download.anime.PartialStreamServer
 import eu.kanade.tachiyomi.data.download.anime.VideoSizeResolver
+import eu.kanade.tachiyomi.data.download.anime.VideoRowLabel
 import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
 import eu.kanade.tachiyomi.data.episode.EpisodeFrameCache
 import eu.kanade.tachiyomi.data.saver.Image
@@ -3480,7 +3481,7 @@ class PlayerViewModel @JvmOverloads constructor(
         return Visibility.pick(
             hosterNames = _hosterList.value.map { it.hosterName },
             videosOf = states.map { state ->
-                (state as? HosterState.Ready)?.videoList?.map { it.videoTitle }
+                (state as? HosterState.Ready)?.videoList?.map { VideoRowLabel.key(it) }
             },
             readyFlags = states.map { it is HosterState.Ready },
             skip = failedPairs(states),

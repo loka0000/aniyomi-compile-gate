@@ -522,28 +522,24 @@ fun QualitySheetHosterContent(
         state is HosterState.Ready && state.videoList.isEmpty()
     }
 
-    LazyColumn(modifier = modifier.fillMaxWidth()) {
-        hosterContent(
-            hosters = validHosters.inSavedOrder(serverOrder) { it.value.name },
-            expandedState = expandedState,
-            selectedVideoIndex = selectedVideoIndex,
-            onClickHoster = onClickHoster,
-            onClickVideo = onClickVideo,
-            videoSizes = videoSizes,
-            qualityOrder = qualityOrder,
-            movingServers = movingServers,
-            movingQualities = movingQualities,
-            onLongPressServer = onLongPressServer,
-            onMoveServer = onMoveServer,
-            onLongPressQuality = onLongPressQuality,
-            onMoveQuality = onMoveQuality,
-        )
+    // While he is arranging servers the sheet draws one sequence, in the order the move walks: the
+    // three groups draw a list that is not that one - with the stored order A, F, B and F failed, the
+    // sheet shows A, B, F, so pressing down on A swapped it with F and nothing on screen moved, and
+    // the next press jumped. Nothing is written now that he cannot see happen.
+    val groups: List<List<IndexedValue<HosterState>>> = if (movingServers) {
+        listOf(hosterState.withIndex().inSavedOrder(serverOrder) { it.value.name })
+    } else {
+        buildList {
+            add(validHosters.inSavedOrder(serverOrder) { it.value.name })
+            if (displayHosters.first) add(failedHosters.inSavedOrder(serverOrder) { it.value.name })
+            if (displayHosters.second) add(emptyHosters.inSavedOrder(serverOrder) { it.value.name })
+        }
+    }
 
-        // While he is arranging servers every one of them is drawn, failed and empty included: a
-        // move that swapped a visible row with a hidden one changed the order and nothing on screen.
-        if (displayHosters.first || movingServers) {
+    LazyColumn(modifier = modifier.fillMaxWidth()) {
+        groups.forEach { group ->
             hosterContent(
-                hosters = failedHosters.inSavedOrder(serverOrder) { it.value.name },
+                hosters = group,
                 expandedState = expandedState,
                 selectedVideoIndex = selectedVideoIndex,
                 onClickHoster = onClickHoster,
@@ -561,24 +557,6 @@ fun QualitySheetHosterContent(
 
         item { HiddenItemsRow(kind = Visibility.SERVERS) }
         item { HiddenItemsRow(kind = Visibility.QUALITIES) }
-
-        if (displayHosters.second || movingServers) {
-            hosterContent(
-                hosters = emptyHosters.inSavedOrder(serverOrder) { it.value.name },
-                expandedState = expandedState,
-                selectedVideoIndex = selectedVideoIndex,
-                onClickHoster = onClickHoster,
-                onClickVideo = onClickVideo,
-                videoSizes = videoSizes,
-                qualityOrder = qualityOrder,
-                movingServers = movingServers,
-                movingQualities = movingQualities,
-                onLongPressServer = onLongPressServer,
-                onMoveServer = onMoveServer,
-                onLongPressQuality = onLongPressQuality,
-                onMoveQuality = onMoveQuality,
-            )
-        }
     }
 }
 
