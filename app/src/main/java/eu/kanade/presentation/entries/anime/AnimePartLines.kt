@@ -284,7 +284,7 @@ fun waitText(left: Duration): String {
 fun nextEpisodeBesideSiteText(target: AiringTarget, nowMs: Long): String? {
     val zone = ZoneId.systemDefault()
     val airing = Instant.ofEpochMilli(target.atMillis).atZone(zone)
-    val dateText = besideSiteDate(airing)
+    val dateText = nextAirDateText(target.atMillis)
     if (target.dateOnly) {
         val days = java.time.temporal.ChronoUnit.DAYS.between(
             Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate(),
@@ -346,13 +346,18 @@ private const val ONE_DAY_MS = 24L * 60L * 60L * 1000L
 private const val SEVEN_DAYS_IN_HOURS = 7L * 24L
 
 /**
- * The weekday and the date, in the form the rest of the page writes a date in: the weekday first as a
- * word, then the day and the month. No year while it is this year - a next episode is never that far.
+ * The next episode's day, in the one form both surfaces write it: the weekday first as a word, then
+ * the day and the month, with the month and the year only when they are not the ones he is in.
+ *
+ * One function for the bar and the gold box, reading the app's own locale rather than the system's:
+ * two copies read two different places, and with the app language set apart from the phone's the two
+ * lines named different weekdays for the same episode.
  */
 @Composable
-private fun besideSiteDate(airing: java.time.ZonedDateTime): String {
+fun nextAirDateText(milliseconds: Long): String {
     val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0]
         ?: java.util.Locale.getDefault()
+    val airing = Instant.ofEpochMilli(milliseconds).atZone(ZoneId.systemDefault())
     val now = java.time.ZonedDateTime.now()
     val pattern = when {
         airing.year != now.year -> "EEEE d MMM yyyy"

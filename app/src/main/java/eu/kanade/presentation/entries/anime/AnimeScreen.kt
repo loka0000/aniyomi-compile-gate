@@ -40,7 +40,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -708,17 +707,6 @@ private fun AnimeScreenSmallImpl(
                             val showAiring = state.airingTime > 0L &&
                                 showNextEpisodeAirTime &&
                                 state.anime.status.toInt() != SAnime.COMPLETED
-                            // Keyed on the time itself: a refresh that moves the next episode left the
-                            // remembered value on the old one, so the countdown froze there.
-                            var airingTimer by remember(state.airingTime) {
-                                mutableLongStateOf(state.airingTime)
-                            }
-                            LaunchedEffect(key1 = airingTimer) {
-                                if (airingTimer > 0L) {
-                                    delay(1000L)
-                                    airingTimer -= 1000L
-                                }
-                            }
                             // What he picked in the guide, drawn here the same way the tracking
                             // sheet draws it: one source for the lines, two places they show. The
                             // picks also decide which tracker lines are drawn twice.
@@ -744,8 +732,8 @@ private fun AnimeScreenSmallImpl(
                                 // The episode and its day read as one phrase instead of two pieces
                                 // joined by a dot: «الحلقة الجاية 31 · الأحد 27/12».
                                 nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
-                                // The bar is the same fact the box carries, so it is behind the same switch: with the
-                                // next-episode setting off the page shows nothing here, exactly as it did before.
+                                // The bar is the same fact the box carries, so it is behind the same switch:
+                                // with the next-episode setting off the page shows nothing here, as before.
                                 nextAiring = if (showAiring) nextAiringTarget(state, card) else null,
                                 nextEpisodeDay = if (showAiring) nextEpisodeCountdown(state, card) else null,
                                 scheduleLine = if (state.airingTime > 0L) null else trackerNextEpisodeLine(state, card),
@@ -1135,17 +1123,6 @@ fun AnimeScreenLargeImpl(
                                 val showAiring = state.airingTime > 0L &&
                                     showNextEpisodeAirTime &&
                                     state.anime.status.toInt() != SAnime.COMPLETED
-                                // Keyed on the time itself: a refresh that moves the next episode left the
-                                // remembered value on the old one, so the countdown froze there.
-                                var airingTimer by remember(state.airingTime) {
-                                    mutableLongStateOf(state.airingTime)
-                                }
-                                LaunchedEffect(key1 = airingTimer) {
-                                    if (airingTimer > 0L) {
-                                        delay(1000L)
-                                        airingTimer -= 1000L
-                                    }
-                                }
                                 val guide = rememberGuidePartLines(
                                     animeId = state.anime.id,
                                     names = guideSourceNamesOf(state.trackItems),
@@ -1166,8 +1143,8 @@ fun AnimeScreenLargeImpl(
                                     },
                                     guideLines = guide.asPartLines(),
                                     nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
-                                    // The bar is the same fact the box carries, so it is behind the same switch: with the
-                                    // next-episode setting off the page shows nothing here, exactly as it did before.
+                                    // The bar is the same fact the box carries, so it is behind the same switch:
+                                    // with the next-episode setting off the page shows nothing here, as before.
                                     nextAiring = if (showAiring) nextAiringTarget(state, card) else null,
                                     nextEpisodeDay = if (showAiring) nextEpisodeCountdown(state, card) else null,
                                     scheduleLine = if (state.airingTime > 0L) null else trackerNextEpisodeLine(state, card),
@@ -2250,22 +2227,8 @@ private fun airTimeText(state: AnimeScreenModel.State.Success): String? =
  * the month and the year are noise for an episode landing this month. A date in another month or
  * another year keeps that part so it cannot be misread.
  */
-private fun formatAirDate(milliseconds: Long): String {
-    val airDate = java.time.Instant.ofEpochMilli(milliseconds)
-        .atZone(java.time.ZoneId.systemDefault())
-    val today = java.time.ZonedDateTime.now()
-    val pattern = when {
-        airDate.year == today.year && airDate.monthValue == today.monthValue -> "EEEE d/M"
-        airDate.year == today.year -> "EEEE d MMM"
-        else -> "EEEE d MMM yyyy"
-    }
-    // Not isolated: every one of these patterns starts with the weekday and two of them carry a
-    // month name, so the words separate the numbers and the plain result already reads in the
-    // paragraph's own order. An LRI here would turn the whole date into one left-to-right island.
-    return airDate.format(
-        java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.getDefault()),
-    )
-}
+@Composable
+private fun formatAirDate(milliseconds: Long): String = nextAirDateText(milliseconds)
 
 /** A position or a length as hours, minutes and seconds; every caller passes milliseconds. */
 private fun formatTime(milliseconds: Long): String {
