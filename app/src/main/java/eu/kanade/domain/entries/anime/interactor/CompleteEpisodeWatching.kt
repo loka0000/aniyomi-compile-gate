@@ -5,6 +5,8 @@ import eu.kanade.domain.source.anime.interactor.GetAnimeIncognitoState
 import eu.kanade.domain.track.anime.interactor.TrackEpisode
 import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadManager
+import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.util.system.cancelNotification
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.download.service.DownloadPreferences
@@ -96,6 +98,13 @@ class CompleteEpisodeWatching(
                 .onFailure { logcat(LogPriority.ERROR, it) { "Could not mark the episode seen" } }
         }
         val seen = if (episode.seen) episode else episode.copy(seen = true)
+
+        // The bell for this series has done its job the moment the episode is seen. Nothing else
+        // cancelled it: marking an episode seen, here or from a cast or the list, left the card in
+        // the shade until he swiped it away. Cancelling an id with no card is a no-op, so this runs
+        // in incognito too - the card is not history.
+        runCatching { Injekt.get<Application>().cancelNotification(Notifications.upcomingReleasedId(anime.id)) }
+            .onFailure { logcat(LogPriority.ERROR, it) { "Could not clear the release notice" } }
 
         // 2. «Delete N episodes back»: the one that many places before this one in the order, and
         // only when it has been seen - the same guard the player always had.

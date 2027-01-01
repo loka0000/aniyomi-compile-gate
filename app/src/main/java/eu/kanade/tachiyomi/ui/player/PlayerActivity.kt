@@ -512,6 +512,9 @@ class PlayerActivity : BaseActivity() {
             animeId.hashCode(),
             Notifications.ID_NEW_EPISODES,
         )
+        // The bell for this series goes with it: opening the episode is him seeing it, and the card
+        // used to stay in the shade until he swiped it.
+        NotificationReceiver.dismissNotification(this, Notifications.upcomingReleasedId(animeId))
 
         viewModel.saveCurrentEpisodeWatchingProgress()
         // The next episode starts clean. Without this the finished episode's stream, its tracks and

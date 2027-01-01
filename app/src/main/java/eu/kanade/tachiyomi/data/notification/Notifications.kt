@@ -95,6 +95,14 @@ object Notifications {
 
     /** The bell on آخر التحديثات: one card when a series he rung for has a new episode out. */
     const val ID_UPCOMING_RELEASED = -1302
+
+    /**
+     * The card one series' bell makes: one id per series, so two bells in one update never replace
+     * each other. Shared, because the places that clear the card have to name the same id the bell
+     * wrote - marking the episode watched, opening the series page, and opening the episode in the
+     * player all clear it, and it used to sit in the shade until he swiped it away.
+     */
+    fun upcomingReleasedId(animeId: Long): Int = (ID_UPCOMING_RELEASED.toLong() - animeId).toInt()
     const val GROUP_NEW_CHAPTERS = "eu.kanade.tachiyomi.NEW_CHAPTERS"
     const val GROUP_NEW_EPISODES = "eu.kanade.tachiyomi.NEW_EPISODES"
 

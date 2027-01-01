@@ -109,7 +109,7 @@ object UpcomingSubscriptions {
         // and it must not replace the list of everything the update brought.
         // One id per series: a single fixed id made the second bell of an update replace the first,
         // and both were dropped from the stored set, so he was told about one and lost the other.
-        val id = (Notifications.ID_UPCOMING_RELEASED.toLong() - entry.animeId).toInt()
+        val id = Notifications.upcomingReleasedId(entry.animeId)
         context.notify(id, Notifications.CHANNEL_NEW_CHAPTERS_EPISODES) {
             setContentTitle(context.stringResource(AYMR.strings.upcoming_released_title, entry.title))
             setContentText(
