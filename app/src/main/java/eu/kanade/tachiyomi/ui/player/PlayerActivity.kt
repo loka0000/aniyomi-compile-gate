@@ -825,8 +825,9 @@ class PlayerActivity : BaseActivity() {
         // play himself - and the next one pauses it again.
         if (isInPictureInPictureMode) return
         if (CastController.isCastingFromPlayer()) return
-        // One of the player's own dialogs is a window of its own and takes the focus with it: that is
+        // Any window of the player's own is a window of its own and takes the focus with it: that is
         // not the phone asking for attention, and pausing for it would pause on every dialog.
+        if (PlayerOwnWindows.open > 0) return
         if (viewModel.dialogShown.value != Dialogs.None) return
         if (!viewModel.isPlaying) return
         wasPlayingWhenLeaving = true

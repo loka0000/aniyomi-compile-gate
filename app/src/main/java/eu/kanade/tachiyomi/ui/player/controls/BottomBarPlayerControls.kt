@@ -62,6 +62,7 @@ import eu.kanade.tachiyomi.ui.player.controls.components.FilledControlsButton
 import eu.kanade.tachiyomi.ui.player.execute
 import eu.kanade.tachiyomi.ui.player.executeLongPress
 import eu.kanade.tachiyomi.ui.player.settings.GesturePreferences
+import eu.kanade.tachiyomi.ui.player.PlayerOwnWindow
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import tachiyomi.domain.custombuttons.model.CustomButton
 import tachiyomi.i18n.MR
@@ -210,6 +211,7 @@ private fun SkipDurationDialog(
     // Tapping outside closes it without saving. It used to save the number that was showing, so
     // there was no way to back out of a change he was only trying.
     Dialog(onDismissRequest = onDismiss) {
+        PlayerOwnWindow()
         Column(
             modifier = Modifier
                 .clip(RoundedCornerShape(16.dp))
