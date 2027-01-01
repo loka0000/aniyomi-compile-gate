@@ -8,6 +8,7 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.nicehttp.Requests.Companion.await
 import com.lagradost.nicehttp.cookies
 import eu.kanade.tachiyomi.cloudstream.CloudStreamCloudflare
+import eu.kanade.tachiyomi.network.interceptor.isChallengeCandidate
 import kotlinx.coroutines.runBlocking
 import okhttp3.Headers
 import okhttp3.Interceptor
@@ -64,7 +65,7 @@ class CloudflareKiller : Interceptor {
         when (val cookies = savedCookies[request.url.host]) {
             null -> {
                 val response = chain.proceed(request)
-                if (!(response.header("Server") in CLOUDFLARE_SERVERS && response.code in ERROR_CODES)) {
+                if (!isChallengeResponse(request, response)) {
                     return@runBlocking response
                 } else {
                     // The app's own pass first: one clearance store, one browser per site and the panel
@@ -108,6 +109,27 @@ class CloudflareKiller : Interceptor {
 
         debugWarning({ true }) { "Failed cloudflare at: ${request.url}" }
         return@runBlocking chain.proceed(request)
+    }
+
+    /**
+     * Whether this response is a challenge the app's pass should be asked about.
+     *
+     * It used to be CloudStream's own test here - a 403 or a 503 behind a Cloudflare server header -
+     * and that missed the case this app already knows about: a site that serves its challenge as an
+     * ordinary 200 page. A bridge provider was being handed that page as if it were the answer, and
+     * the app's pass was never asked, because the response was not an error.
+     *
+     * The media is excluded before anything reads a body: the app's test looks at the start of the
+     * page, and that must never sit in front of a video or a stream being read.
+     */
+    private fun isChallengeResponse(request: Request, response: Response): Boolean {
+        if (!request.isChallengeCandidate()) return false
+        // A ranged request is a stream being read, not a page: never a challenge, whatever it says.
+        if (request.header("Range") != null) return false
+        val appTest = CloudStreamCloudflare.isChallenge
+        if (appTest != null) return appTest(response)
+        // Nothing installed the app's own test: CloudStream's condition is all there is to go on.
+        return response.header("Server") in CLOUDFLARE_SERVERS && response.code in ERROR_CODES
     }
 
     private fun getWebViewCookie(url: String): String? {
