@@ -143,7 +143,8 @@ fun MoreSheet(
                     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
                 ) {
                     CastButton()
-                    // The speed sheet lives here now: the speed button's long press is the 2x.
+                    // The speed sheet lives here now. A long press on the strip's speed button is
+                    // the hide menu, not the 2x: the 2x is its own row, «تشغيل سريع».
                     TextButton(onClick = onOpenSpeedSheet) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

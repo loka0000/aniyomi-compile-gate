@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CropLandscape
+import androidx.compose.material.icons.filled.Forward
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
@@ -258,11 +259,21 @@ fun TopRightPlayerControls(
                         )
                     }
                 }
-                // These live in the list and are pressed there; they are not buttons of the strip.
+                // The boost is a button of its own: it is the one of the pinned rows he reached for
+                // on the strip, and it carries its own state - lit while the boost is running.
+                PlayerAction.SpeedBoost -> PinnedAction(action, onUnpinAction) { longPress ->
+                    ControlsButton(
+                        icon = Icons.Default.Forward,
+                        onClick = { onRunAction(action) },
+                        onLongClick = longPress,
+                        color = if (speedBoostActive) MaterialTheme.colorScheme.primary else Color.White,
+                    )
+                }
+                // These live in the list and are pressed there; they are not buttons of the strip,
+                // and they are not offered a pin either (PlayerAction.NOT_PINNABLE).
                 PlayerAction.RotateScope,
                 PlayerAction.AspectScope,
                 PlayerAction.CoverBarSettings,
-                PlayerAction.SpeedBoost,
                 PlayerAction.More,
                 -> Unit
             }

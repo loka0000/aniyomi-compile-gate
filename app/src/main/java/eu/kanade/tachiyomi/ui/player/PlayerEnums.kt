@@ -290,7 +290,18 @@ enum class PlayerAction {
         )
 
         /** The actions he keeps on the screen, in this enum's order, from the names he stored. */
-        fun pinned(names: Set<String>): List<PlayerAction> = entries.filter { it.name in names }
+        fun pinned(names: Set<String>): List<PlayerAction> =
+            entries.filter { it.name in names && it !in NOT_PINNABLE }
+
+        /**
+         * The rows the strip cannot draw as buttons.
+         *
+         * The three scope dialogs and More are settings, and More is already the ⋮ that opens this
+         * list. They were offered the same long press as everything else and said «مثبّت على الشاشة»,
+         * so a pin that could never show anything promised something the screen did not do. They are
+         * not offered a pin at all now, and a name stored from before is ignored by [pinned].
+         */
+        val NOT_PINNABLE = setOf(RotateScope, AspectScope, CoverBarSettings, More)
 
         /**
          * The actions that open a sheet or a panel of their own.

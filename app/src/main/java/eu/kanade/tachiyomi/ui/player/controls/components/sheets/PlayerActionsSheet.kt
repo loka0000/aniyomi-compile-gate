@@ -107,17 +107,21 @@ fun PlayerActionsSheet(
                     val castContext = LocalContext.current
                     PlayerActionRow(
                         action = action,
-                        pinned = action.name in pinnedActions,
+                        pinned = action.name in pinnedActions && action !in PlayerAction.NOT_PINNABLE,
                         state = null,
                         onClick = { openCastPicker(castContext) },
-                        onLongClick = { onTogglePin(action) },
+                        onLongClick = if (action in PlayerAction.NOT_PINNABLE) {
+                            null
+                        } else {
+                            { onTogglePin(action) }
+                        },
                     ) {
                         CastButton()
                     }
                 } else {
                     PlayerActionRow(
                         action = action,
-                        pinned = action.name in pinnedActions,
+                        pinned = action.name in pinnedActions && action !in PlayerAction.NOT_PINNABLE,
                         state = actionState(
                             action,
                             speed,
@@ -133,7 +137,14 @@ fun PlayerActionsSheet(
                             // the sheet that had just been opened, so the list simply shut.
                             if (action !in PlayerAction.OPEN_SOMETHING) onDismissRequest()
                         },
-                        onLongClick = { onTogglePin(action) },
+                        // No pin offered for a row the strip cannot draw: a long press that said
+                        // «مثبّت على الشاشة» about a button that could never appear was a promise the
+                        // screen did not keep.
+                        onLongClick = if (action in PlayerAction.NOT_PINNABLE) {
+                            null
+                        } else {
+                            { onTogglePin(action) }
+                        },
                     )
                 }
             }
@@ -147,7 +158,7 @@ private fun PlayerActionRow(
     pinned: Boolean,
     state: String?,
     onClick: (() -> Unit)?,
-    onLongClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
