@@ -809,16 +809,25 @@ object AnimeParts {
                 .distinct()
                 .take(MAX_ENTRIES)
             if (wanted.isEmpty()) return@repeat
-            reading("anilist:neighbours", failures) { readAnilist(wanted) }
+            // goneWhenMissing = false: this read asks for neighbours, not for one entry whose
+            // absence is the catalogue's answer about it. The ids it does not get back are counted
+            // here, together, by the two branches below.
+            reading("anilist:neighbours", failures) { readAnilist(wanted, goneWhenMissing = false) }
                 // Fewer entries than were asked for is a cut chain, and a cut chain must not be
                 // cached as the whole series: the guide can write what this answer says over the
                 // parts it already holds.
                 ?.also { read ->
-                    // An answer with nothing in it is a failed read, not a series with nothing in
-                    // it: a 200 carrying a GraphQL error has no media, and counting it as an answer
-                    // struck every id it did not mention, the first of them twice.
+                    // An answer with nothing in it is no longer a GraphQL error - readAnilist throws
+                    // for that - so it is the page answering without any of the ids it was asked
+                    // for: the catalogue saying they are gone. Counted exactly like the ids missing
+                    // from a partly filled answer, or a merged entry that was the only link of a
+                    // two-season chain was asked again on every draw, twice per draw, and kept the
+                    // answer partial and out of the cache for good.
                     if (read.isEmpty()) {
-                        failures.add("anilist:neighbours")
+                        if (wanted.any { it !in struckNow && strike("anilist", it) }) {
+                            failures.add("anilist:neighbours")
+                        }
+                        struckNow += wanted
                     } else {
                         val got = read.mapTo(mutableSetOf()) { it.id }
                         // Whatever came back is alive: what was counted against it is not true.
@@ -1340,7 +1349,15 @@ object AnimeParts {
         }
     }
 
-    private suspend fun readAnilist(ids: List<Long>): List<Node> {
+    /**
+     * Reads [ids] from AniList.
+     *
+     * [goneWhenMissing] says what the absence of a single asked-for id means. For the entry the chain
+     * starts from it is the catalogue saying that entry is gone, and a gone entry settles. For a read
+     * of neighbours it is not: the walk counts the ids it did not get back itself, so that one merged
+     * neighbour is counted with the others instead of failing the whole read.
+     */
+    private suspend fun readAnilist(ids: List<Long>, goneWhenMissing: Boolean = true): List<Node> {
         if (ids.isEmpty()) return emptyList()
         val query = """
             query (${'$'}ids: [Int]) {
@@ -1378,7 +1395,9 @@ object AnimeParts {
         // gone, and a gone entry settles instead of pinning the answer partial. A read of several ids
         // keeps what it got - one merged entry among the neighbours must not fail the rest of them,
         // and that path already compares what it asked for with what came back.
-        if (ids.size == 1 && nodes.none { it.id == ids.first() }) throw EntryGone("anilist:${ids.first()}")
+        if (goneWhenMissing && ids.size == 1 && nodes.none { it.id == ids.first() }) {
+            throw EntryGone("anilist:${ids.first()}")
+        }
         return nodes
     }
 
