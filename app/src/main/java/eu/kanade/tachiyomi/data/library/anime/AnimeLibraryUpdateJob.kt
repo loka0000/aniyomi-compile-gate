@@ -24,6 +24,7 @@ import eu.kanade.tachiyomi.animesource.model.FetchType
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadManager
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.source.anime.AnimeVideosSource
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
 import eu.kanade.tachiyomi.util.system.isConnectedToWifi
@@ -286,6 +287,13 @@ class AnimeLibraryUpdateJob(private val context: Context, workerParams: WorkerPa
                             animeInSource.forEach { libraryAnime ->
                                 val anime = libraryAnime.anime
                                 ensureActive()
+
+                                // The «Aniyomi videos» folder is a folder of his own files, not a
+                                // source: there is nothing to ask it and nothing to fetch, so an
+                                // update has no answer for it and no way to fail. It was reported as
+                                // a failed update on every run, which told him a folder of his videos
+                                // was broken.
+                                if (anime.source == AnimeVideosSource.ID) return@forEach
 
                                 // Don't continue to update if anime is not in library
                                 if (anime.parentId == null && getAnime.await(anime.id)?.favorite != true) {
