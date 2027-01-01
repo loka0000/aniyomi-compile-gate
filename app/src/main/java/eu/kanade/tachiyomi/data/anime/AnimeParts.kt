@@ -763,6 +763,9 @@ object AnimeParts {
             ?.forEach { nodes[it.id] = it }
         // The chain is walked both ways from the entry he is on: its precursors back to the first
         // part, then its sequels forward. Two rounds are enough for the neighbours to name the rest.
+        // The walk asks twice, so an entry that is missing from both answers would be struck
+        // twice by one call: the second strike would stand for a read that never happened.
+        val struckNow = mutableSetOf<Long>()
         repeat(2) {
             val known = nodes.keys.toSet()
             val wanted = nodes.values.flatMap { it.sequelIds + it.prequelIds }
@@ -778,11 +781,22 @@ object AnimeParts {
                 // cached as the whole series: the guide can write what this answer says over the
                 // parts it already holds.
                 ?.also { read ->
-                    val got = read.mapTo(mutableSetOf()) { it.id }
-                    // The ones that did not come back are struck, and only a live one makes the
-                    // answer partial: an entry AniList has merged away must not pin it for good.
-                    if (wanted.filterNot { it in got }.any { strike("anilist", it) }) {
+                    // An answer with nothing in it is a failed read, not a series with nothing in
+                    // it: a 200 carrying a GraphQL error has no media, and counting it as an answer
+                    // struck every id it did not mention, the first of them twice.
+                    if (read.isEmpty()) {
                         failures.add("anilist:neighbours")
+                    } else {
+                        val got = read.mapTo(mutableSetOf()) { it.id }
+                        // Whatever came back is alive: what was counted against it is not true.
+                        got.forEach { clearStrike("anilist", it) }
+                        // The ones that did not come back are struck, and only a live one makes the
+                        // answer partial: an entry AniList has merged away must not pin it for good.
+                        val missing = wanted.filterNot { it in got }
+                        if (missing.any { it !in struckNow && strike("anilist", it) }) {
+                            failures.add("anilist:neighbours")
+                        }
+                        struckNow += missing
                     }
                 }
                 ?.forEach { nodes[it.id] = it }
