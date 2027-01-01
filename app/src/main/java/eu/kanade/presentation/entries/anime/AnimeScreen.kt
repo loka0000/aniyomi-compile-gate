@@ -2070,8 +2070,12 @@ private fun trackerNextEpisodeLine(
     }
 
     // 2. the series' own value, which is the moment when it has one - and only when that moment is near
-    // enough to be a next episode at all.
-    if (state.airingAtMillis > 0L && nextEpisodeIsPlausible(state.airingAtMillis)) {
+    // enough to be a next episode at all and has not already gone by. Both questions are the bar's own:
+    // asking only the first named an episode that had aired, with no countdown under it.
+    if (state.airingAtMillis > 0L &&
+        nextEpisodeIsPlausible(state.airingAtMillis) &&
+        airingStillAhead(state.airingAtMillis, state.nextAiringDateOnly)
+    ) {
         return nextEpisodePhrase(
             number = state.airingEpisodeNumber.takeIf { it > 0f }?.toDouble(),
             day = formatAirDate(state.airingAtMillis),
@@ -2194,7 +2198,11 @@ private fun nextAiringTarget(
  * earlier day. The bar's own text makes the same two decisions, so a target this refuses is one the
  * bar would have drawn nothing for.
  */
-private fun airingStillAhead(atMillis: Long, dateOnly: Boolean, nowMs: Long): Boolean {
+private fun airingStillAhead(
+    atMillis: Long,
+    dateOnly: Boolean,
+    nowMs: Long = System.currentTimeMillis(),
+): Boolean {
     if (!dateOnly) return atMillis > nowMs
     val zone = java.time.ZoneId.systemDefault()
     val airingDay = java.time.Instant.ofEpochMilli(atMillis).atZone(zone).toLocalDate()
