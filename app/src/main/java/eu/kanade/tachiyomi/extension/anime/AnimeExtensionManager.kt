@@ -125,11 +125,22 @@ class AnimeExtensionManager(
     }
 
     fun getAppIconForSource(sourceId: Long): Drawable? {
+        // The installed map is the first answer, and it is not always there yet: right after an
+        // install the package is on the phone while the map has not caught up, and the row drew the
+        // generic icon for a source whose logo was sitting in the package. The store's own list names
+        // the package that owns a source id as well, and it is filled from the moment the repository
+        // is read - so a source whose package the installed map does not name yet is still resolved,
+        // and the row gets its real logo on the first draw instead of after a restart.
         val pkgName = installedExtensionsMapFlow.value.values
             .find { ext ->
                 ext.sources.any { it.id == sourceId }
             }
             ?.pkgName
+            ?: availableExtensionsMapFlow.value.values
+                .find { ext ->
+                    ext.sources.any { it.id == sourceId }
+                }
+                ?.pkgName
             ?: return null
 
         iconMap[pkgName]?.let { return it }
@@ -359,6 +370,10 @@ class AnimeExtensionManager(
         // update that fixed it left the old broken row in the list, and its X uninstalled the
         // working extension.
         clearLoadFailure(extension.pkgName)
+        // A package that arrives now can bring a new logo with it, so the icon read for its name is
+        // dropped: without this the row kept the icon of whatever version was on the phone first, for
+        // as long as the process lived.
+        iconMap.remove(extension.pkgName)
         installedExtensionsMapFlow.value += extension
     }
 
@@ -370,6 +385,9 @@ class AnimeExtensionManager(
      */
     private fun registerUpdatedExtension(extension: AnimeExtension.Installed) {
         clearLoadFailure(extension.pkgName)
+        // An update replaces the package, so it replaces the logo too: the icon read for the old
+        // version is dropped here rather than drawn for the rest of the process.
+        iconMap.remove(extension.pkgName)
         installedExtensionsMapFlow.value += extension
     }
 
@@ -380,6 +398,7 @@ class AnimeExtensionManager(
      * @param pkgName The package name of the uninstalled application.
      */
     private fun unregisterAnimeExtension(pkgName: String) {
+        iconMap.remove(pkgName)
         installedExtensionsMapFlow.value -= pkgName
         untrustedExtensionsMapFlow.value -= pkgName
         // The row goes with the package: a broken one left behind stays on the list until the next
