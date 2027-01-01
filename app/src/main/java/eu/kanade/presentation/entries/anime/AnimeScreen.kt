@@ -621,7 +621,6 @@ private fun AnimeScreenSmallImpl(
                             anime = state.anime,
                             sourceName = remember { state.source.getNameForAnimeInfo() },
                             isStubSource = remember { state.source is StubAnimeSource },
-                            nextAiring = nextAiringTarget(state, availabilityCard),
                             onCoverClick = onCoverClicked,
                             doSearch = onSearch,
                             modifier = Modifier.ignorePadding(offsetGridPaddingPx),
@@ -745,6 +744,7 @@ private fun AnimeScreenSmallImpl(
                                 // The episode and its day read as one phrase instead of two pieces
                                 // joined by a dot: «الحلقة الجاية 31 · الأحد 27/12».
                                 nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
+                                nextAiring = nextAiringTarget(state, card),
                                 nextEpisodeDay = if (showAiring) nextEpisodeCountdown(state, card) else null,
                                 scheduleLine = if (state.airingTime > 0L) null else trackerNextEpisodeLine(state, card),
                                 seasonLines = seasonLines(
@@ -1075,7 +1075,6 @@ fun AnimeScreenLargeImpl(
                                 anime = state.anime,
                                 sourceName = remember { state.source.getNameForAnimeInfo() },
                                 isStubSource = remember { state.source is StubAnimeSource },
-                                nextAiring = nextAiringTarget(state, availabilityCard),
                                 onCoverClick = onCoverClicked,
                                 doSearch = onSearch,
                             )
@@ -1165,6 +1164,7 @@ fun AnimeScreenLargeImpl(
                                     },
                                     guideLines = guide.asPartLines(),
                                     nextEpisode = if (showAiring) nextEpisodeLine(state, card) else null,
+                                    nextAiring = nextAiringTarget(state, card),
                                     nextEpisodeDay = if (showAiring) nextEpisodeCountdown(state, card) else null,
                                     scheduleLine = if (state.airingTime > 0L) null else trackerNextEpisodeLine(state, card),
                                     seasonLines = seasonLines(

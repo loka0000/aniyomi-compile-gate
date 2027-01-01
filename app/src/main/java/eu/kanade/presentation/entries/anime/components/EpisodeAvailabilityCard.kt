@@ -26,10 +26,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -39,13 +42,17 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import eu.kanade.presentation.entries.anime.AiringTarget
 import eu.kanade.presentation.entries.anime.FACT_SEPARATOR
 import eu.kanade.presentation.entries.anime.PartLineText
 import eu.kanade.presentation.entries.anime.episodesText
 import eu.kanade.presentation.entries.anime.mergePartLines
+import eu.kanade.presentation.entries.anime.nextEpisodeBesideSiteText
 import eu.kanade.presentation.theme.InstinctColors
 import eu.kanade.presentation.util.formatEpisodeNumber
 import eu.kanade.tachiyomi.data.anime.AnimeStripPin
+import kotlinx.coroutines.delay
+import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -79,6 +86,7 @@ fun EpisodeAvailabilityCard(
     scheduleLine: String? = null,
     seasonLines: List<PartLineText> = emptyList(),
     guideLines: List<PartLineText> = emptyList(),
+    nextAiring: AiringTarget? = null,
 ) {
     // One box per linked tracker, each a single line of its own: the episodes this source has
     // against that tracker's total, the season, and where the number came from. Two trackers are two
@@ -91,7 +99,7 @@ fun EpisodeAvailabilityCard(
         availableEpisodes > 0 ||
         guideLines.isNotEmpty() ||
         seasonLines.isNotEmpty()
-    if (!hasAvailability && nextEpisode == null && scheduleLine == null) return
+    if (!hasAvailability && nextEpisode == null && scheduleLine == null && nextAiring == null) return
 
     // Saved like the fold, so turning the phone while the season picker is open does not close it.
     val openSeasons = rememberSaveable { mutableStateOf(false) }
@@ -130,6 +138,20 @@ fun EpisodeAvailabilityCard(
             open.value = false
         }
     }
+    // The next episode counts down while the page is open, and it is the one bar that stands on its
+    // own: it is what the page is opened for, so it is the bar he sees, and the rest of the stack -
+    // the site, the seasons, the lines - is behind a tap on it. A page with no next date has no such
+    // bar and keeps the stack exactly as it was.
+    var nowMs by remember(nextAiring) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(nextAiring) {
+        if (nextAiring == null) return@LaunchedEffect
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(30_000L)
+        }
+    }
+    val barText = nextAiring?.let { nextEpisodeBesideSiteText(it, nowMs) }
+
     val canPickSeasons = seasons.size > 1 && onSeasonPick != null
     // A card with no total still says what it knows: the count, or the reason there is no count.
     val boxes: List<EpisodeTotal?> = stated.ifEmpty { listOf(null) }
@@ -138,7 +160,12 @@ fun EpisodeAvailabilityCard(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        boxes.forEachIndexed { index, total ->
+        if (barText != null) {
+            NextEpisodeBar(text = barText, expanded = open.value, onClick = toggle)
+        }
+        // Nothing else in the area is drawn until he taps the red bar; without one, the stack is the
+        // face of the card as it has always been.
+        (if (barText == null || open.value) boxes else emptyList()).forEachIndexed { index, total ->
             // The site's name and nothing else: the count it was followed by, and the season,
             // are said again on the season lines under the box, and a line that repeats the line
             // below it is a line that is read twice and says nothing the second time.
@@ -174,7 +201,11 @@ fun EpisodeAvailabilityCard(
                 secondLine = if (index == 0) {
                     // The countdown is already the last part of nextEpisode (nextEpisodeLine adds
                     // it after the dot), so it is not joined a second time here.
-                    val second = listOfNotNull(nextEpisode, nextEpisodeDay, scheduleLine)
+                    val second = listOfNotNull(
+                        nextEpisode.takeIf { barText == null },
+                        nextEpisodeDay.takeIf { barText == null },
+                        scheduleLine,
+                    )
                         .joinToString(FACT_SEPARATOR)
                         .takeIf { it.isNotEmpty() }
                     // The face line and the second line saying the same facts would say them twice.
@@ -255,6 +286,41 @@ fun EpisodeAvailabilityCard(
  * taller rather than losing its end, because a fact hidden behind dots is a fact he cannot read, and
  * the stack still reads as a set because that is rare and only that card changes.
  */
+@Composable
+private fun NextEpisodeBar(text: String, expanded: Boolean, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(8.dp),
+        color = InstinctColors.UpcomingEpisode.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, InstinctColors.UpcomingEpisode.copy(alpha = 0.45f)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            // Red, and never dimmed: this is the one line the area is opened for.
+            Text(
+                text = text,
+                color = InstinctColors.UpcomingEpisode,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowDown,
+                contentDescription = stringResource(
+                    if (expanded) MR.strings.manga_info_collapse else MR.strings.manga_info_expand,
+                ),
+                tint = InstinctColors.UpcomingEpisode,
+                modifier = Modifier.rotate(if (expanded) 180f else 0f),
+            )
+        }
+    }
+}
+
 private val PART_CARD_HEIGHT = 44.dp
 
 /**
