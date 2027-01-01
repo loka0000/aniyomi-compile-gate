@@ -4114,6 +4114,12 @@ class PlayerViewModel @JvmOverloads constructor(
                 clearEpisodeAspect()
                 episodeOrientation = null
                 completedEpisodeId.set(null)
+                // The crossing belongs to the load it happened in, like the completion latch above it.
+                // It was never cleared, so a second load of the same episode inside one player session
+                // still read as a crossing: twenty seconds of a rewatch and leaving ran the whole end
+                // of episode work again - the tracker pushed a second time and the file he was watching
+                // again went in the delete queue.
+                crossedMarkEpisodeId = null
             } catch (e: Exception) {
                 // A load that was cancelled is not a load that failed: reporting it as one put an
                 // error in the log for every episode the player moved away from.
