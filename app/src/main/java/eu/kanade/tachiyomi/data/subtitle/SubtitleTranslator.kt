@@ -8,7 +8,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * The timing line is held as the characters that were read, never as a parsed number and never
  * re-formatted: a translated track that drifts by a few hundred milliseconds reads as broken
  * subtitles, and a number that goes through a duration type and back is exactly how that drift
- * arrives. The line is copied in and copied out unchanged, position settings included.
+ * arrives. The line is copied in and copied out unchanged, position settings included - with one
+ * exception, a WebVTT cue's separator, which becomes the comma the written SubRip file needs while
+ * every digit stays the digit that was read.
  *
  * The text is the cue's plain words. Styling is dropped on the way in - ASS override blocks, HTML
  * tags - because a translated line is written by a translator that knows nothing about the original
@@ -56,7 +58,11 @@ object SubtitleTranslator {
      */
     fun cues(format: Format, body: String): List<Cue> = when (format) {
         Format.Ass -> assCues(body)
-        Format.WebVtt -> timingCues(body, comma = false)
+        // A WebVTT cue is read into the SubRip timing line the translated file is written with: that
+        // file is always a .srt, and Media3's own SubRip reader takes the milliseconds only after a
+        // comma, so a line copied through with its dot parsed as no cue at all and a translated track
+        // from a .vtt source drew nothing.
+        Format.WebVtt -> timingCues(body, comma = false).map { it.copy(timing = subRipTiming(it.timing)) }
         Format.SubRip -> timingCues(body, comma = true)
         Format.Unknown -> emptyList()
     }
@@ -128,6 +134,21 @@ object SubtitleTranslator {
             cues += Cue(timing = timing, text = text.toString().trim())
         }
         return cues.filter { it.text.isNotBlank() }
+    }
+
+    /**
+     * A WebVTT timing line as the SubRip one the translated file needs.
+     *
+     * Only the separator changes: the numbers are the ones that were read, so the cue stays where it
+     * was. Everything after the end time is a WebVTT cue setting - «align:start position:0%» - which
+     * SubRip has no place for and which is dropped with it.
+     */
+    private fun subRipTiming(timing: String): String {
+        val parts = timing.split("-->", limit = 2)
+        if (parts.size != 2) return timing.replace('.', ',')
+        val start = parts[0].trim().replace('.', ',')
+        val end = parts[1].trim().substringBefore(' ').replace('.', ',')
+        return "$start --> $end"
     }
 
     /**
