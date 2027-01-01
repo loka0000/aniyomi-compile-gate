@@ -48,6 +48,8 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -116,6 +118,7 @@ fun SeekbarWithTimers(
     }
 
     val clickEvent = LocalPlayerButtonsClickEvent.current
+    val haptic = LocalHapticFeedback.current
     val playedColor = MaterialTheme.colorScheme.primary
     // The mark being dragged, or null when it is where it is set. A long press on the bar starts a
     // drag only when it lands on the mark itself: the rest of the bar keeps its own gestures.
@@ -156,9 +159,14 @@ fun SeekbarWithTimers(
                 .pointerInput(watchedFraction) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        // Any touch on the bar holds the controls open: the auto-hide timer counts
+                        // from the last interaction and nothing on the bar used to count, so a slow
+                        // adjustment could lose the bar - and this gesture with it - under the finger.
+                        clickEvent()
                         val at = (down.position.x / size.width).coerceIn(0f, 1f)
                         // Not the mark: this gesture is not ours, and nothing is consumed.
                         if (abs(at - watchedFraction) > MARK_GRAB) return@awaitEachGesture
+                        val holdSlop = MARK_HOLD_SLOP.toPx()
                         val heldStill = try {
                             withTimeout(viewConfiguration.longPressTimeoutMillis) {
                                 // How far the finger has come from where it landed, not how far it
@@ -172,8 +180,7 @@ fun SeekbarWithTimers(
                                         return@withTimeout false
                                     }
                                     moved = event.changes.any { change ->
-                                        (change.position - down.position).getDistance() >
-                                            viewConfiguration.touchSlop
+                                        (change.position - down.position).getDistance() > holdSlop
                                     }
                                 }
                                 false
@@ -182,6 +189,9 @@ fun SeekbarWithTimers(
                             true
                         }
                         if (!heldStill) return@awaitEachGesture
+                        // The mark is grabbed, and he hears it: without this the first sign that the
+                        // hold landed was the mark moving, which needs a move he may never make.
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         // Held still on the mark: from here every move belongs to the mark, and is
                         // consumed so the bar does not scrub underneath it.
                         var raw = watchedFraction
@@ -363,7 +373,14 @@ private fun PreviewSeekBar() {
 }
 
 /** How close to the mark a long press has to land to be taken as grabbing it. */
-private const val MARK_GRAB = 0.04f
+private const val MARK_GRAB = 0.08f
+
+/**
+ * How far the finger may drift while it is held on the mark, before the hold is given up to the
+ * bar's own seek. touchSlop was too strict for a thumb resting on glass: a few dp of drift ended the
+ * hold and the seek took the gesture, which read as a long press that did nothing at all.
+ */
+private val MARK_HOLD_SLOP = 24.dp
 
 /**
  * A fraction as the 5% step it is nearest to: what a drag of the mark moves in.
