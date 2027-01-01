@@ -2868,7 +2868,7 @@ class PlayerViewModel @JvmOverloads constructor(
         // scope is alive: it used to run only as the player closed, so an episode finished by
         // pressing next was never marked watched.
         currentEpisode.value?.let { leaving ->
-            livePositionMs()?.let { leaving.last_second_seen = it }
+            leavingPositionMs()?.let { leaving.last_second_seen = it }
             launchLeaving { decideWatchedOnLeave(leaving) }
         }
         activity.changeEpisode(episodeId = episodeId, autoPlay = autoPlay)
@@ -2976,7 +2976,7 @@ class PlayerViewModel @JvmOverloads constructor(
         if (leaving != null) {
             // The live position first, so the decision below is made from where he actually left
             // it, and all of it in a scope that is still alive when this method returns.
-            livePositionMs()?.let { position ->
+            leavingPositionMs()?.let { position ->
                 leaving.last_second_seen = position
                 episodePosition = position
             }
@@ -4209,7 +4209,13 @@ class PlayerViewModel @JvmOverloads constructor(
         if (episode == null) return
         // While it casts, the TV is what is being watched and its own end is the end.
         if (CastController.isCastingFromPlayer()) return
-        val total = episode.total_seconds
+        // A length the episode row never got is not a reason to decide nothing: the engine knows it
+        // now, and the guard below used to return here and leave the episode unmarked for ever.
+        val total = if (episode.total_seconds > 0L) {
+            episode.total_seconds
+        } else {
+            liveDurationMs()?.also { episode.total_seconds = it } ?: 0L
+        }
         if (total <= 0L) return
         if (episode.last_second_seen < total * watchedFraction()) return
         if (completedEpisodeId.getAndSet(episode.id) == episode.id) return
@@ -4328,6 +4334,27 @@ class PlayerViewModel @JvmOverloads constructor(
         // Nothing loaded and nothing played: that is what unknown looks like, not a position of zero.
         if (!state.isReady && position <= 0L) return null
         return position
+    }
+
+    /**
+     * Where he actually left it: the engine's own position when it answers, and the position the
+     * player itself tracked otherwise - never the older of the two.
+     *
+     * The decision about the watched mark is made from this one number, so it must not be made from a
+     * position the player has already passed. The engine can answer nothing at the moment the player
+     * is torn down, and an answer of nothing used to leave whatever the last second tick had written
+     * - a position behind the mark he just crossed. Taking the later of the two cannot lose a mark:
+     * the tick's position is the same stream of seconds the bar shows, and the engine's is only ever
+     * ahead of it.
+     */
+    private fun leavingPositionMs(): Long? {
+        val live = livePositionMs()
+        val tracked = episodePosition?.takeIf { it > 0L }
+        return when {
+            live != null && tracked != null -> maxOf(live, tracked)
+            live != null -> live
+            else -> tracked
+        }
     }
 
     /** The length the engine knows right now, in milliseconds, or null when it has none. */
