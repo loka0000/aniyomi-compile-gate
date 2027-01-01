@@ -169,8 +169,9 @@ object CloudflareBypass {
         AutoInterceptors.beforeCloudflare = AutoCloudflareInterceptor()
         // A site he solved by hand in the manual window is kept exactly like one solved here.
         AutoInterceptors.afterManualBypass = { url, userAgent -> saveManualClearance(url, userAgent) }
-        // The window earns its clearance with the same browser every request after it presents.
-        AutoInterceptors.browserUserAgent = { browserAgent() }
+        // The window earns its clearance with the same browser every request after it presents, so
+        // it asks for the site's own agent rather than the app-wide one.
+        AutoInterceptors.browserUserAgent = { url -> browserUserAgent(url?.host) }
         // Before anything can make a request: put back the clearances the last run earned.
         restoreClearance()
         // A fingerprint switch that changes takes effect on the next attempt, not on the next run.
@@ -513,7 +514,7 @@ object CloudflareBypass {
         // refuses a clearance that is still good inside the window - so a launch where the probe was
         // refused wiped a working clearance, showed the panel, and the next launch did it again.
         val before = clearance(target.url)
-        val userAgent = browserUserAgent() ?: target.userAgent
+        val userAgent = browserUserAgent(target.host) ?: target.userAgent
 
         activeSolves.incrementAndGet()
         val solved = try {
@@ -623,6 +624,9 @@ object CloudflareBypass {
      * hand it back as a session cookie that dies with the process. The value is kept byte for byte.
      */
     private fun saveClearance(url: String, userAgent: String) {
+        // The site's own browser, so every later request to it presents the one that earned this:
+        // the stored line and the requests that present it have to name the same agent.
+        url.toHttpUrlOrNull()?.host?.let { hostAgents[it] = userAgent }
         val value = clearance(url)?.substringAfter("$CLEARANCE_COOKIE=") ?: return
         runCatching {
             val stored = features.cloudflareSavedClearance().get()
@@ -724,7 +728,7 @@ object CloudflareBypass {
     }
 
     /** The one fingerprint the app presents to a site it solves, for the manual window too. */
-    fun browserAgent(): String? = browserUserAgent()
+    fun browserAgent(url: HttpUrl? = null): String? = browserUserAgent(url?.host)
 
     /** The WebView's own agent, for the manual window and for the switch that keeps it. */
     fun webViewUserAgent(): String? {
