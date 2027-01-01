@@ -4337,25 +4337,15 @@ class PlayerViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Where he actually left it: the engine's own position when it answers, and the position the
-     * player itself tracked otherwise - never the older of the two.
+     * Where he actually left it: the engine's own position whenever it answers, and the position the
+     * player tracked every second only when it does not.
      *
-     * The decision about the watched mark is made from this one number, so it must not be made from a
-     * position the player has already passed. The engine can answer nothing at the moment the player
-     * is torn down, and an answer of nothing used to leave whatever the last second tick had written
-     * - a position behind the mark he just crossed. Taking the later of the two cannot lose a mark:
-     * the tick's position is the same stream of seconds the bar shows, and the engine's is only ever
-     * ahead of it.
+     * The engine is the truth, and it is the only one that knows he rewound: the tracked position is
+     * written once a second, so taking the later of the two would call an episode watched - and
+     * delete its file - when he seeked back near the mark and left inside that second. His own rule
+     * is that reaching the mark and then rewinding is not watched, and only the engine can honour it.
      */
-    private fun leavingPositionMs(): Long? {
-        val live = livePositionMs()
-        val tracked = episodePosition?.takeIf { it > 0L }
-        return when {
-            live != null && tracked != null -> maxOf(live, tracked)
-            live != null -> live
-            else -> tracked
-        }
-    }
+    private fun leavingPositionMs(): Long? = livePositionMs() ?: episodePosition?.takeIf { it > 0L }
 
     /** The length the engine knows right now, in milliseconds, or null when it has none. */
     private fun liveDurationMs(): Long? {
