@@ -17,6 +17,7 @@
 
 package eu.kanade.tachiyomi.ui.player.controls.components
 
+import android.os.SystemClock
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -178,7 +179,8 @@ fun SeekbarWithTimers(
                         }
                         keepControlsAlive()
                         val inset = MARK_TRACK_INSET.toPx()
-                        val at = markFraction(down.position.x, size.width, inset)
+                        val barWidthPx = size.width.toFloat()
+                        val at = markFraction(down.position.x, barWidthPx, inset)
                         // The band is live only where the mark is drawn. At 0% and at 100% there is
                         // no mark on the bar, and a band there took the last 8% of it: a scrub at
                         // the end grabbed a mark he could not see and stored 95% as the series' own.
@@ -212,7 +214,7 @@ fun SeekbarWithTimers(
                                     ) {
                                         scrubbing = true
                                         driveSeek(
-                                            markFraction(change.position.x, size.width, inset) * duration,
+                                            markFraction(change.position.x, barWidthPx, inset) * duration,
                                         )
                                     }
                                 }
@@ -236,7 +238,7 @@ fun SeekbarWithTimers(
                                 event.changes.forEach { it.consume() }
                                 keepControlsAlive()
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                target = markFraction(change.position.x, size.width, inset) * duration
+                                target = markFraction(change.position.x, barWidthPx, inset) * duration
                                 driveSeek(target)
                                 if (change.changedToUpIgnoreConsumed()) break
                             }
