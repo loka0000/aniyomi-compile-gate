@@ -664,7 +664,37 @@ object AnimeParts {
             .getOrNull()
 
     /**
-     * Reads [ids] a few at a time. One after another was the slow path: a long series asked its
+     * Reads the entry the chain starts from, and lets it settle when the service says it is gone.
+     *
+     * A linked tracker entry that was deleted answers 404 on every read, and the failure it recorded
+     * kept that service's answer partial for good: never cached, re-read on every draw. A gone entry
+     * is struck like a neighbour, and once three separate reads have said so it stops making the
+     * answer partial. A timeout, a refused connection or a 429 is still just a failure.
+     */
+    private suspend fun <T> readingRoot(
+        source: String,
+        id: Long,
+        failures: MutableList<String>,
+        block: suspend () -> T?,
+    ): T? {
+        val result = runCatching { block() }
+        val error = result.exceptionOrNull()
+        if (error is CancellationException) throw error
+        val value = result.getOrNull()
+        if (result.isFailure || value == null) {
+            if (error != null) logcat(LogPriority.DEBUG, error) { "parts: $source:entry" }
+            val gone = error is EntryGone || (result.isSuccess && value == null)
+            // strike() answers whether the entry is still worth asking for: a dead one settles.
+            if (!gone || strike(source, id)) failures.add("$source:entry")
+            return null
+        }
+        // It answered: whatever was counted against it is not true any more.
+        clearStrike(source, id)
+        return value
+    }
+
+    /**
+     * Reads [ids] a few times at a time. One after another was the slow path: a long series asked its
      * neighbours one by one, two requests each, and the block waited on every one of them.
      */
     private suspend fun <T> readNeighbours(
@@ -1528,8 +1558,7 @@ object AnimeParts {
         val nodes = LinkedHashMap<Long, Node>()
         // A root read that came back with nothing is a failure, not a series with no parts: MAL
         // and AniList already say so, and these four answered «nothing» as if it were the truth.
-        val root = reading("shikimori:entry", failures) { readShikimori(start) }
-        if (root == null) failures.add("shikimori:entry")
+        val root = readingRoot("shikimori", start, failures) { readShikimori(start) }
         root?.let { nodes[it.id] = it }
         repeat(2) {
             val known = nodes.keys.toSet()
@@ -1654,8 +1683,7 @@ object AnimeParts {
         val nodes = LinkedHashMap<Long, Node>()
         // A root read that came back with nothing is a failure, not a series with no parts: MAL
         // and AniList already say so, and these four answered «nothing» as if it were the truth.
-        val root = reading("kitsu:entry", failures) { readKitsu(start) }
-        if (root == null) failures.add("kitsu:entry")
+        val root = readingRoot("kitsu", start, failures) { readKitsu(start) }
         root?.let { nodes[it.id] = it }
         repeat(2) {
             val known = nodes.keys.toSet()
@@ -1789,8 +1817,7 @@ object AnimeParts {
         val nodes = LinkedHashMap<Long, Node>()
         // A root read that came back with nothing is a failure, not a series with no parts: MAL
         // and AniList already say so, and these four answered «nothing» as if it were the truth.
-        val root = reading("bangumi:entry", failures) { readBangumi(start) }
-        if (root == null) failures.add("bangumi:entry")
+        val root = readingRoot("bangumi", start, failures) { readBangumi(start) }
         root?.let { nodes[it.id] = it }
         repeat(2) {
             val known = nodes.keys.toSet()
@@ -1942,8 +1969,7 @@ object AnimeParts {
         val nodes = LinkedHashMap<Long, Node>()
         // A root read that came back with nothing is a failure, not a series with no parts: MAL
         // and AniList already say so, and these four answered «nothing» as if it were the truth.
-        val root = reading("simkl:entry", failures) { readSimkl(start) }
-        if (root == null) failures.add("simkl:entry")
+        val root = readingRoot("simkl", start, failures) { readSimkl(start) }
         root?.let { nodes[it.id] = it }
         repeat(2) {
             val known = nodes.keys.toSet()
@@ -2197,13 +2223,7 @@ object AnimeParts {
         // The root of the chain is read under the same net as its neighbours. Outside it, a failure
         // here escaped to readAnswer and the whole service answer was dropped, or - worse for the
         // cache - came back empty with partial = false.
-        runCatching { readMal(api, start) }
-            .onFailure { error ->
-                if (error is CancellationException) throw error
-                logcat(LogPriority.DEBUG, error) { "parts: mal entry $start" }
-                failures.add("mal:entry:$start")
-            }
-            .getOrNull()
+        readingRoot("mal", start, failures) { readMal(api, start) }
             ?.let { nodes[it.id] = it }
         repeat(2) {
             val known = nodes.keys.toSet()
