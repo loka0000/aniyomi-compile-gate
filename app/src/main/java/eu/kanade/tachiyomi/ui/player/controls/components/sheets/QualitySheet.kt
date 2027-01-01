@@ -185,7 +185,12 @@ fun QualitySheet(
                 if (movingServers || movingQualities) {
                     TextButton(
                         onClick = {
-                            if (movingQualities) {
+                            if (movingQualities && qualityOrder.isEmpty()) {
+                                // Nothing to save: an empty list has no order, and «تم» writing one
+                                // stored a blank arrangement that later read as «he arranged it».
+                                workingQualityOrder = null
+                                movingQualities = false
+                            } else if (movingQualities) {
                                 // Saving qualities is the one place the scope is asked for.
                                 askingQualityScope = true
                             } else {
@@ -227,6 +232,7 @@ fun QualitySheet(
                     ) {
                         TextButton(
                             onClick = {
+                                if (qualityOrder.isEmpty()) return@TextButton
                                 allQualityOrderPreference.set(qualityOrder)
                                 // The site's own arrangement goes with the choice: left behind, it
                                 // would come back the moment the flag was set again.
@@ -243,6 +249,7 @@ fun QualitySheet(
                         }
                         TextButton(
                             onClick = {
+                                if (qualityOrder.isEmpty()) return@TextButton
                                 siteQualityOrderPreference.set(qualityOrder)
                                 qualitiesLocalPreference.set(true)
                                 commitServers()
