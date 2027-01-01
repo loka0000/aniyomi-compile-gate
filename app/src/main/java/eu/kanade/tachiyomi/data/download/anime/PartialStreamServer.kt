@@ -163,14 +163,25 @@ object PartialStreamServer {
         online[episodeId] = onlineUrl
     }
 
-    /** Whether [url] is one of this server's addresses, so a failure on it is ours to handle. */
-    fun isServing(url: String?): Boolean = url != null && url.startsWith("http://127.0.0.1:")
+    /**
+     * Whether [url] is one of this server's addresses, so a failure on it is ours to handle.
+     *
+     * The port is part of the test, and the server's own port at that: another program's loopback
+     * address, or an extension's, matched the bare prefix and its last path segment was then
+     * answered with whatever episode carried that number. With the server stopped there is no
+     * address of ours at all.
+     */
+    fun isServing(url: String?): Boolean {
+        val listening = port
+        return listening > 0 && url != null && url.startsWith("http://127.0.0.1:$listening/")
+    }
 
     /**
      * The stream to fall back to when a partial one fails, so a failure here costs a restart of the
      * item and not the episode: null when this address is not ours or nothing is known about it.
      */
     fun onlineFor(url: String?): String? {
+        if (!isServing(url)) return null
         val name = url?.substringAfterLast('/')?.substringBefore('?') ?: return null
         // A partial file is /p/<id>, a playlist is /h/<id>.m3u8: both answer with the episode.
         val id = name.substringBefore('.').toLongOrNull() ?: return null
