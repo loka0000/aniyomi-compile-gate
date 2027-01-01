@@ -166,34 +166,46 @@ fun SeekbarWithTimers(
                         val at = (down.position.x / size.width).coerceIn(0f, 1f)
                         // Not the mark: this gesture is not ours, and nothing is consumed.
                         if (abs(at - watchedFraction) > MARK_GRAB) return@awaitEachGesture
+                        // The mark owns this gesture from the down: the down and every event after
+                        // it are consumed on the Initial pass, so the bar does not seek underneath
+                        // his finger - not while the hold is still running, and not after it lands.
+                        // An early release is therefore nothing at all, rather than a seek he did
+                        // not ask for. This is what the seeker taking the gesture used to look like
+                        // from his side: he pressed the mark and the video jumped instead.
+                        down.consume()
                         val holdSlop = MARK_HOLD_SLOP.toPx()
-                        val heldStill = try {
+                        val grabbed = try {
                             withTimeout(viewConfiguration.longPressTimeoutMillis) {
                                 // How far the finger has come from where it landed, not how far it
                                 // moved in the last frame: one frame of a normal drag is a few dp,
                                 // so a per-event test never saw a drag at all and took over a scrub
                                 // that had started on the mark half a second in.
-                                var moved = false
-                                while (!moved) {
+                                var far = false
+                                while (!far) {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    event.changes.forEach { it.consume() }
                                     if (event.changes.any { it.changedToUpIgnoreConsumed() }) {
                                         return@withTimeout false
                                     }
-                                    moved = event.changes.any { change ->
+                                    far = event.changes.any { change ->
                                         (change.position - down.position).getDistance() > holdSlop
                                     }
                                 }
-                                false
+                                // A finger that has already travelled further than a resting thumb
+                                // is moving the mark, not scrubbing the bar: the gesture is ours
+                                // either way, and dropping it here would leave a press and drag on
+                                // the mark doing nothing at all.
+                                true
                             }
                         } catch (e: TimeoutCancellationException) {
                             true
                         }
-                        if (!heldStill) return@awaitEachGesture
-                        // The mark is grabbed, and he hears it: without this the first sign that the
+                        if (!grabbed) return@awaitEachGesture
+                        // The mark is grabbed, and he feels it: without this the first sign that the
                         // hold landed was the mark moving, which needs a move he may never make.
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        // Held still on the mark: from here every move belongs to the mark, and is
-                        // consumed so the bar does not scrub underneath it.
+                        // From here every move belongs to the mark, and is consumed so the bar does
+                        // not scrub underneath it.
                         var raw = watchedFraction
                         // Nothing is shown as dragged until the finger really moves: setting it
                         // when the hold completed made the label jump to the snapped value before
@@ -276,11 +288,14 @@ fun SeekbarWithTimers(
                     val mark = draggedMark ?: watchedFraction
                     if (mark > 0.001f && mark < 0.999f) {
                         val x = size.width * mark
+                        // Drawn to be seen and aimed at: 4dp wide and 18dp tall, and 6dp wide while
+                        // he is moving it. At 2dp by 12dp it was a hairline on a phone, and a finger
+                        // that missed it by a few dp did nothing at all.
                         drawLine(
                             color = Color.White.copy(alpha = 0.9f),
-                            start = Offset(x, size.height / 2f - 6.dp.toPx()),
-                            end = Offset(x, size.height / 2f + 6.dp.toPx()),
-                            strokeWidth = if (draggedMark != null) 4.dp.toPx() else 2.dp.toPx(),
+                            start = Offset(x, size.height / 2f - 9.dp.toPx()),
+                            end = Offset(x, size.height / 2f + 9.dp.toPx()),
+                            strokeWidth = if (draggedMark != null) 6.dp.toPx() else 4.dp.toPx(),
                         )
                     }
                     if (dragLabel != null) {
