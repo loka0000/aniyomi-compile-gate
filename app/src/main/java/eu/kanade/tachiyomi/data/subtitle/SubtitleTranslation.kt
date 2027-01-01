@@ -183,7 +183,11 @@ object SubtitleTranslation {
     ): File? = withContext(Dispatchers.IO) {
         val target = preferences.translatedSubtitleFile(videoUrl, sourceTrackKey, episodeId)
         if (target.length() > 0L) return@withContext target
-        val body = runCatching { sourceFile.readText() }.getOrNull() ?: return@withContext null
+        // Read through the app's one subtitle reader: a Windows-1256 Arabic file read as UTF-8 came
+        // out as replacement characters, was not recognised as Arabic, and was translated from that
+        // and cached under the episode's key - and a UTF-16 file found no cue at all, so pressing
+        // translate said it had not been made, for ever.
+        val body = runCatching { SubtitleText.read(sourceFile).text }.getOrNull() ?: return@withContext null
         val format = SubtitleTranslator.Format.of(sourceFile.name, body.take(400))
         val cues = SubtitleTranslator.cues(format, body)
         if (cues.isEmpty()) return@withContext null

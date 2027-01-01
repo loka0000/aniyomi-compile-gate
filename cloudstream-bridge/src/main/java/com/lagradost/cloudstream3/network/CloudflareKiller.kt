@@ -34,7 +34,10 @@ class CloudflareKiller : Interceptor {
         private val CLOUDFLARE_SERVERS = listOf("cloudflare-nginx", "cloudflare")
         fun parseCookieMap(cookie: String): Map<String, String> {
             return cookie.split(";").associate {
-                val split = it.split("=")
+                // Two parts, not all of them: a session cookie is very often base64 with "=" padding,
+                // and splitting on every "=" cut it in half - so the bridge sent half a session and
+                // a provider that had been working went blank or asked him to sign in again.
+                val split = it.split("=", limit = 2)
                 (split.getOrNull(0)?.trim() ?: "") to (split.getOrNull(1)?.trim() ?: "")
             }.filter { it.key.isNotBlank() && it.value.isNotBlank() }
         }
@@ -61,6 +64,17 @@ class CloudflareKiller : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response = runBlocking {
         val request = chain.request()
+
+        // What an earlier solve kept for this host. It is presented first, but it is not trusted: a
+        // cf_clearance lives hours at most and this cache lives as long as the app, so a challenge
+        // coming back means it is spent - it is dropped here and the same request goes through the
+        // solve path below, instead of handing the provider the challenge page as its answer.
+        savedCookies[request.url.host]?.let { cached ->
+            val retried = runCatching { proceed(request, cached) }.getOrNull()
+            if (retried != null && !isChallengeResponse(request, retried)) return@runBlocking retried
+            savedCookies.remove(request.url.host)
+            retried?.close()
+        }
 
         when (val cookies = savedCookies[request.url.host]) {
             null -> {

@@ -5,7 +5,7 @@ import android.net.Uri
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.FFmpegKitConfig
 import com.arthenica.ffmpegkit.FFprobeKit
-import eu.kanade.tachiyomi.ui.player.cast.SubtitleText
+import eu.kanade.tachiyomi.data.subtitle.SubtitleText
 import eu.kanade.tachiyomi.ui.player.engine.PlayerBufferCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine

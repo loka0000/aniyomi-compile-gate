@@ -89,11 +89,13 @@ class DownloadPreferences(
     fun removeBookmarkedChapters() = preferenceStore.getBoolean("pref_remove_bookmarked", false)
 
     /**
-     * Whether deleting downloaded files asks first. It guards the deletions he starts by hand - the
-     * series page, the library, and a notification's «mark as seen», which marks and keeps the file
-     * when this is on because a notification has nowhere to ask. The automatic deletion after watching
-     * never consults it: that one is queued and carried out with nothing to answer. It does not change
-     * what [removeAfterMarkedAsRead] means.
+     * Whether deleting downloaded files asks first.
+     *
+     * It guards the deletions he starts by hand - the series page and the library. The paths that
+     * delete as he watches never consult it: the player's own deletion, and a notification's «mark as
+     * seen», which deletes the file whatever this says because a notification has nowhere to ask.
+     * The automatic deletion after watching does not consult it either: that one is queued and
+     * carried out with nothing to answer. It does not change what [removeAfterMarkedAsRead] means.
      */
     fun confirmBeforeDeleteDownloads() = preferenceStore.getBoolean(
         "pref_confirm_before_delete_downloads",

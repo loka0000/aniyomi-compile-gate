@@ -36,7 +36,8 @@ object SettingsCloudflareScreen : SearchableSettings {
     @Composable
     override fun getPreferences(): List<Preference> {
         val features = remember { Injekt.get<FeaturePreferences>() }
-        val sites = remember { CloudflareBypass.siteOptions() }
+        // Collected, not remembered: an extension installed while this screen is open appears in it.
+        val sites by CloudflareBypass.sites.collectAsState()
         val statuses by CloudflareBypass.statuses.collectAsState()
         val lastRunAt by CloudflareBypass.lastRunAt.collectAsState()
         val context = LocalContext.current

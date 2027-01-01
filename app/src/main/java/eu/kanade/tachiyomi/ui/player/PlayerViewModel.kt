@@ -75,6 +75,7 @@ import eu.kanade.tachiyomi.data.saver.Image
 import eu.kanade.tachiyomi.data.saver.ImageSaver
 import eu.kanade.tachiyomi.data.saver.Location
 import eu.kanade.tachiyomi.data.subtitle.ArabicSubtitles
+import eu.kanade.tachiyomi.data.subtitle.SubtitleText
 import eu.kanade.tachiyomi.data.subtitle.SubtitleTranslation
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.data.track.anilist.Anilist
@@ -3652,6 +3653,13 @@ class PlayerViewModel @JvmOverloads constructor(
                 // so a download that stopped half way is not read next time as the whole track.
                 val partial = File(target.absolutePath + ".part")
                 partial.outputStream().use { out -> body.byteStream().copyTo(out) }
+                // A 403, a throttle page or a JSON error is not a track: kept, it was read as the
+                // source on every later press and the sheet said «failed» until the cache was
+                // cleared, with nothing asking the address again.
+                if (!SubtitleText.looksLikeTrack(runCatching { partial.readBytes() }.getOrDefault(ByteArray(0)))) {
+                    partial.delete()
+                    return@use null
+                }
                 if (!partial.renameTo(target)) {
                     partial.delete()
                     return@use null

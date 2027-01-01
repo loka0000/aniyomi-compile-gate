@@ -1,4 +1,4 @@
-package eu.kanade.tachiyomi.ui.player.cast
+package eu.kanade.tachiyomi.data.subtitle
 
 import java.io.File
 import java.nio.ByteBuffer
@@ -33,6 +33,24 @@ object SubtitleText {
 
     /** Only the charset a file is written in, for the burn's filter. */
     fun charsetOf(file: File): String = read(file).charset
+
+    /**
+     * Whether what came back is a subtitle at all.
+     *
+     * A 403 page, a throttle answer or a JSON error saved as a track is read as the track on every
+     * later press, so the sheet says «failed» for ever and nothing asks the address again. The
+     * formats the translator reads are all here: SubRip and WebVTT by their timing lines, ASS and
+     * SSA by their own header or their dialogue lines.
+     */
+    fun looksLikeTrack(bytes: ByteArray): Boolean {
+        if (bytes.isEmpty()) return false
+        val head = decode(bytes, minOf(bytes.size, 2048)).text.trimStart()
+        if (head.isEmpty() || head.startsWith("<") || head.startsWith("{")) return false
+        return head.contains("-->") ||
+            head.contains("WEBVTT", ignoreCase = true) ||
+            head.contains("[Script Info]", ignoreCase = true) ||
+            head.contains("Dialogue:", ignoreCase = true)
+    }
 
     fun decode(bytes: ByteArray, length: Int = bytes.size): Subtitle {
         if (length >= 3 &&

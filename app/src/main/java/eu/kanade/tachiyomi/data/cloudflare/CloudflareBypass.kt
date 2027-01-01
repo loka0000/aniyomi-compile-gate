@@ -221,16 +221,25 @@ object CloudflareBypass {
         // challenges again. The installed lists are watched, so a site is known the moment its
         // extension is - the pass on app open may have run minutes before he installed it.
         Injekt.get<AnimeExtensionManager>().installedExtensionsFlow
-            .onEach { extensions -> managedHosts.addAll(animeHostsOf(extensions)) }
+            .onEach { extensions ->
+                managedHosts.addAll(animeHostsOf(extensions))
+                refreshSites()
+            }
             .launchIn(scope)
         Injekt.get<MangaExtensionManager>().installedExtensionsFlow
-            .onEach { extensions -> managedHosts.addAll(mangaHostsOf(extensions)) }
+            .onEach { extensions ->
+                managedHosts.addAll(mangaHostsOf(extensions))
+                refreshSites()
+            }
             .launchIn(scope)
         // A bridge provider's site is a site this pass looks after, and its list fills in later than
         // the installed extension lists do - so it is watched as well. A provider that appeared after
         // the app-open pass was never asked, and every request to its site met the challenge again.
         CloudStreamBridge.sources
-            .onEach { sources -> managedHosts.addAll(bridgeHostsOf(sources)) }
+            .onEach { sources ->
+                managedHosts.addAll(bridgeHostsOf(sources))
+                refreshSites()
+            }
             .launchIn(scope)
         // A fingerprint switch that changes takes effect on the next attempt, not on the next run.
         features.cloudflareRealBrowser().changes()
@@ -286,6 +295,21 @@ object CloudflareBypass {
     }
 
     /** The sites the per-site list offers: one line per installed extension. */
+    private val _sites = MutableStateFlow<List<Site>>(emptyList())
+
+    /**
+     * The sites as they are now, for a screen that lists them.
+     *
+     * [siteOptions] reads the installed extensions once, so a screen that took it inside a
+     * `remember` showed a list from the moment it was opened: an extension installed while the app
+     * was open never appeared until the screen was recreated.
+     */
+    val sites: StateFlow<List<Site>> = _sites.asStateFlow()
+
+    private fun refreshSites() {
+        _sites.value = siteOptions()
+    }
+
     fun siteOptions(): List<Site> {
         return installedTargets()
             .map { Site(it.name, it.host) }
@@ -405,10 +429,10 @@ object CloudflareBypass {
         // is what made the check at app open call a challenging site quiet and leave it alone for six
         // hours, while the same site challenged the app the moment an extension asked it something.
         if (response.code in 200..299) {
-            return body.contains("__cf_chl") ||
-                body.contains("cf_chl_opt") ||
-                body.contains("Just a moment...") ||
-                body.contains("Verifying you are human")
+            // The page's own machinery, not a phrase from it: a forum thread about Cloudflare or a
+            // help page that merely says «Just a moment...» is not a challenge, and solving it would
+            // spend the clearance he already had on nothing.
+            return challengeMarkers.any { body.contains(it) }
         }
         return false
     }
