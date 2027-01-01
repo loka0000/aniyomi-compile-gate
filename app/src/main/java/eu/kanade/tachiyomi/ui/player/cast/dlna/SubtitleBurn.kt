@@ -5,6 +5,7 @@ import android.net.Uri
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.FFmpegKitConfig
 import com.arthenica.ffmpegkit.FFprobeKit
+import eu.kanade.tachiyomi.ui.player.cast.SubtitleText
 import eu.kanade.tachiyomi.ui.player.engine.PlayerBufferCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -522,7 +523,9 @@ object SubtitleBurn {
                 if (count <= 0) break
                 read += count
             }
-            String(bytes, 0, read, Charsets.UTF_8)
+            // The same picked file the cast path reads, so the same rule applies: the charset it is
+            // written in, not UTF-8 assumed.
+            SubtitleText.decode(bytes, read)
         }
     }
 
@@ -613,7 +616,7 @@ object SubtitleBurn {
                 )
                 continuation.invokeOnCancellation { runCatching { FFmpegKit.cancel(session.sessionId) } }
             }
-            sample.takeIf { read && it.length() > 0L }?.readText()
+            sample.takeIf { read && it.length() > 0L }?.let { SubtitleText.read(it) }
         } finally {
             runCatching { sample.delete() }
         }

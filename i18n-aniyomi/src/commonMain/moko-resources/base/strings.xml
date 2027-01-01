@@ -839,6 +839,7 @@
     <string name="cast_subs_cannot">This TV cannot switch subtitles</string>
     <string name="cast_subs_none_sent">No subtitle track was sent with this episode</string>
     <string name="cast_subs_refused">This TV will not switch subtitles.</string>
+    <string name="cast_seek_refused">The TV did not take that position.</string>
     <string name="cast_subs_on">Subtitles on</string>
     <string name="cast_subs_off">Subtitles off</string>
     <string name="pref_player_mpv_only">These settings apply to the mpv engine only.</string>

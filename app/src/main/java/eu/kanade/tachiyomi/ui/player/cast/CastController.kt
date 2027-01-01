@@ -931,7 +931,9 @@ object CastController : SessionManagerListener<CastSession> {
      * off instead of shown as its own markup.
      */
     private fun webVttOf(context: Context, file: File): File? {
-        val text = file.readText()
+        // Read in the charset the file is written in: an Arabic .srt is very often Windows-1256, and
+        // read as UTF-8 it went to the receiver as broken letters while the phone showed it right.
+        val text = SubtitleText.read(file)
         val body = when {
             text.startsWith("WEBVTT") -> text
             text.contains("-->") -> {
@@ -1107,13 +1109,31 @@ object CastController : SessionManagerListener<CastSession> {
         }
         val dlna = dlnaSession
         if (dlna != null) {
+            val before = lastDlnaPosition
             lastDlnaPosition = target
             // Published at once, the way the volume is. The bar works out each seek from the position
             // it was last given, and that came from the once-a-second poll: two quick presses of
             // "+10" moved ten seconds between them instead of twenty, because the second press was
             // counted from a position that had not caught up with the first.
             CastStatusHolder.state.value = CastStatusHolder.state.value?.let { it.copy(positionMs = target) }
-            scope.launch { runCatching { dlna.seekTo(target) } }
+            scope.launch {
+                // A set that refuses the position - a fault, or a stream it cannot rebuild there -
+                // used to be ignored, so the bar showed a time the set never took until the next poll
+                // put the old one back. It says so and goes back at once, and only when no newer seek
+                // has been asked for since: two quick presses must not undo each other.
+                val accepted = runCatching { dlna.seekTo(target) }.getOrDefault(false)
+                if (accepted || CastStatusHolder.state.value?.positionMs != target) return@launch
+                lastDlnaPosition = before
+                CastStatusHolder.state.value =
+                    CastStatusHolder.state.value?.let { it.copy(positionMs = before) }
+                appContext?.let { context ->
+                    Toast.makeText(
+                        context,
+                        context.stringResource(AYMR.strings.cast_seek_refused),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
             return
         }
         // The same for a Chromecast: the bar counts its next press from the position it was given,

@@ -690,6 +690,7 @@
     <string name="cast_subs_cannot">التلفزيون ده ما بيبدّلش الترجمة</string>
     <string name="cast_subs_none_sent">ما اتبعتش ترجمة مع الحلقة دي</string>
     <string name="cast_subs_refused">التلفزيون ده ما بيغيّرش الترجمة.</string>
+    <string name="cast_seek_refused">التلفزيون ما خدش الوقت ده.</string>
     <string name="cast_subs_on">الترجمة شغالة</string>
     <string name="cast_subs_off">الترجمة مقفولة</string>
     <string name="pref_player_mpv_only">الإعدادات دي بتخص محرك mpv بس.</string>
