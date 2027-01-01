@@ -915,7 +915,9 @@ class PlayerActivity : BaseActivity() {
 
     override fun onUserLeaveHint() {
         if (isPipSupportedAndEnabled && viewModel.isPlaying && playerPreferences.pipOnExit().get()) {
-            enteringPip = enterPictureInPictureMode()
+            // The form that takes the params answers whether it was accepted; the bare call returns
+            // nothing, so a refusal would go unnoticed exactly as before.
+            enteringPip = enterPictureInPictureMode(createPipParams())
         }
         super.onUserLeaveHint()
     }
@@ -935,7 +937,7 @@ class PlayerActivity : BaseActivity() {
                 else -> viewModel.showDialog(Dialogs.None)
             }
         } else if (isPipSupportedAndEnabled && viewModel.isPlaying && playerPreferences.pipOnExit().get() &&
-            enterPictureInPictureMode()
+            enterPictureInPictureMode(createPipParams())
         ) {
             enteringPip = true
         } else {
