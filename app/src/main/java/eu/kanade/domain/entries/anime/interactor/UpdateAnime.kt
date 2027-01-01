@@ -1,5 +1,6 @@
 package eu.kanade.domain.entries.anime.interactor
 
+import eu.kanade.tachiyomi.source.anime.AnimeVideosSource
 import tachiyomi.domain.entries.anime.interactor.AnimeFetchInterval
 import tachiyomi.domain.entries.anime.model.Anime
 import tachiyomi.domain.entries.anime.model.AnimeUpdate
@@ -17,8 +18,23 @@ class UpdateAnime(
     }
 
     suspend fun awaitAll(animeUpdates: List<AnimeUpdate>): Boolean {
-        return animeRepository.updateAllAnime(animeUpdates)
+        // The «Aniyomi videos» folder is a permanent entry: it is never taken out of the library,
+        // and every path that removes entries comes through here. The updates that would remove it
+        // are dropped, and the rest go through untouched.
+        val kept = animeUpdates.filterNot { update -> update.favorite == false && isVideosFolder(update.id) }
+        if (kept.isEmpty()) return false
+        return animeRepository.updateAllAnime(kept)
     }
+
+    /**
+     * Whether [animeId] is the «Aniyomi videos» folder.
+     *
+     * The folder holds the videos downloaded from a link and is the only entry the app keeps whether
+     * or not he wants it: removing it is how a finished download became a file he could not find.
+     * It is asked only when an update would take an entry out of the library.
+     */
+    private suspend fun isVideosFolder(animeId: Long): Boolean =
+        animeRepository.getAnimeById(animeId)?.source == AnimeVideosSource.ID
 
     suspend fun awaitUpdateFetchInterval(
         anime: Anime,
@@ -47,6 +63,9 @@ class UpdateAnime(
     }
 
     suspend fun awaitUpdateFavorite(animeId: Long, favorite: Boolean): Boolean {
+        // Adding is always allowed; taking the videos folder out of the library never is. False
+        // rather than a silent true: the screen that asked has to know it did not happen.
+        if (!favorite && isVideosFolder(animeId)) return false
         val dateAdded = when (favorite) {
             true -> Instant.now().toEpochMilli()
             false -> 0
