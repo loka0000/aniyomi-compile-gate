@@ -32,6 +32,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,6 +70,7 @@ import eu.kanade.tachiyomi.ui.player.controls.components.sheets.QualitySheetHost
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.QualitySheetVideoContent
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.getChangedAt
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.inSavedOrder
+import eu.kanade.tachiyomi.ui.player.controls.components.sheets.mergedOrder
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.moved
 import eu.kanade.tachiyomi.ui.player.loader.EpisodeLoader
 import eu.kanade.tachiyomi.ui.player.loader.HosterLoader
@@ -802,9 +804,36 @@ private fun VideoList(
     // The same arrangement the player's sheet makes, made here too: a long press on a server or on a
     // quality turns the row into its two arrows, and the order is written for the network the phone
     // is on, so the two lists can never disagree.
+    //
+    // Nothing is written while he moves a row: the arrangement lives in a working copy and «تم»
+    // commits it, exactly as in the sheet. Written on every press, a chevron wrote an order he never
+    // finished, and the moving flags were only ever set true - once a row was long-pressed the taps
+    // stopped playing anything and only closing the dialog got him out.
     var movingServers by remember { mutableStateOf(false) }
     var movingQualities by remember { mutableStateOf(false) }
-    val serverNames = hosterStateList.inSavedOrder(serverOrder) { it.name }.map { it.name }
+    var workingServerOrder by remember { mutableStateOf<String?>(null) }
+    var workingQualityOrder by remember { mutableStateOf<String?>(null) }
+    val serverOrderShown = workingServerOrder ?: serverOrder
+    val qualityOrderShown = workingQualityOrder ?: qualityOrder
+    val serverNames = hosterStateList.inSavedOrder(serverOrderShown) { it.name }.map { it.name }
+    val commit = {
+        if (movingServers) {
+            workingServerOrder?.let {
+                playerPreferences.lastOrderNetwork().set(network)
+                serverOrderPreference.set(it)
+            }
+            workingServerOrder = null
+            movingServers = false
+        }
+        if (movingQualities) {
+            workingQualityOrder?.let {
+                // Merged, so a quality this episode does not carry keeps its place in the order.
+                qualityOrderPreference.set(mergedOrder(qualityOrder, it))
+            }
+            workingQualityOrder = null
+            movingQualities = false
+        }
+    }
 
     AnimatedVisibility(
         visible = showAllQualities,
@@ -812,60 +841,85 @@ private fun VideoList(
         exit = slideOutHorizontally(targetOffsetX = { it / 2 }),
     ) {
         if (showAllQualities) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = TabbedDialogPaddings.Horizontal)
-                    .heightIn(max = 600.dp),
+                    .padding(horizontal = TabbedDialogPaddings.Horizontal),
             ) {
-                if (
-                    hosterStateList.size == 1 &&
-                    hosterStateList.first().name == Hoster.NO_HOSTER_LIST &&
-                    hosterStateList.first() is HosterState.Ready
+                if (movingServers || movingQualities) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (movingQualities) {
+                                    AYMR.strings.player_order_qualities
+                                } else {
+                                    AYMR.strings.player_order_servers
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = commit) {
+                            Text(text = stringResource(AYMR.strings.player_order_done))
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 600.dp),
                 ) {
-                    QualitySheetVideoContent(
-                        videoList = (hosterStateList.first() as HosterState.Ready).videoList,
-                        videoState = (hosterStateList.first() as HosterState.Ready).videoState,
-                        selectedVideoIndex = selectedHosterVideoIndex.second,
-                        onClickVideo = onClickVideo,
-                        videoSizes = videoSizes,
-                        qualityOrder = qualityOrder,
-                        moving = movingQualities,
-                        onLongPress = { movingQualities = true },
-                        onMove = { name, delta ->
-                            val videos = (hosterStateList.first() as HosterState.Ready).videoList
-                            val names = videos.inSavedOrder(qualityOrder) { it.videoTitle }
-                                .map { it.videoTitle }
-                            playerPreferences.lastOrderNetwork().set(network)
-                            qualityOrderPreference.set(moved(qualityOrder, names, name, delta))
-                        },
-                    )
-                } else {
-                    QualitySheetHosterContent(
-                        hosterState = hosterStateList,
-                        expandedState = expandedList,
-                        selectedVideoIndex = selectedHosterVideoIndex,
-                        onClickHoster = onClickHoster,
-                        onClickVideo = onClickVideo,
-                        displayHosters = Pair(false, false),
-                        videoSizes = videoSizes,
-                        serverOrder = serverOrder,
-                        qualityOrder = qualityOrder,
-                        movingServers = movingServers,
-                        movingQualities = movingQualities,
-                        onLongPressServer = { movingServers = true },
-                        onMoveServer = { name, delta ->
-                            playerPreferences.lastOrderNetwork().set(network)
-                            serverOrderPreference.set(moved(serverOrder, serverNames, name, delta))
-                        },
-                        onLongPressQuality = { movingQualities = true },
-                        onMoveQuality = { name, delta, videos ->
-                            val names = videos.inSavedOrder(qualityOrder) { it.videoTitle }
-                                .map { it.videoTitle }
-                            playerPreferences.lastOrderNetwork().set(network)
-                            qualityOrderPreference.set(moved(qualityOrder, names, name, delta))
-                        },
-                    )
+                    if (
+                        hosterStateList.size == 1 &&
+                        hosterStateList.first().name == Hoster.NO_HOSTER_LIST &&
+                        hosterStateList.first() is HosterState.Ready
+                    ) {
+                        QualitySheetVideoContent(
+                            videoList = (hosterStateList.first() as HosterState.Ready).videoList,
+                            videoState = (hosterStateList.first() as HosterState.Ready).videoState,
+                            selectedVideoIndex = selectedHosterVideoIndex.second,
+                            onClickVideo = onClickVideo,
+                            videoSizes = videoSizes,
+                            qualityOrder = qualityOrderShown,
+                            moving = movingQualities,
+                            onLongPress = { movingQualities = true },
+                            onMove = { name, delta ->
+                                val videos = (hosterStateList.first() as HosterState.Ready).videoList
+                                val names = videos.inSavedOrder(qualityOrderShown) { VideoRowLabel.key(it) }
+                                    .map { VideoRowLabel.key(it) }
+                                workingQualityOrder = moved(qualityOrderShown, names, name, delta)
+                            },
+                        )
+                    } else {
+                        QualitySheetHosterContent(
+                            hosterState = hosterStateList,
+                            expandedState = expandedList,
+                            selectedVideoIndex = selectedHosterVideoIndex,
+                            onClickHoster = onClickHoster,
+                            onClickVideo = onClickVideo,
+                            // Every server is drawn while they are being arranged: the groups behind
+                            // these two flags are where the rows he could not see went.
+                            displayHosters = Pair(movingServers, movingServers),
+                            videoSizes = videoSizes,
+                            serverOrder = serverOrderShown,
+                            qualityOrder = qualityOrderShown,
+                            movingServers = movingServers,
+                            movingQualities = movingQualities,
+                            onLongPressServer = { movingServers = true },
+                            onMoveServer = { name, delta ->
+                                workingServerOrder = moved(serverOrderShown, serverNames, name, delta)
+                            },
+                            onLongPressQuality = { movingQualities = true },
+                            onMoveQuality = { name, delta, videos ->
+                                val names = videos.inSavedOrder(qualityOrderShown) { VideoRowLabel.key(it) }
+                                    .map { VideoRowLabel.key(it) }
+                                workingQualityOrder = moved(qualityOrderShown, names, name, delta)
+                            },
+                        )
+                    }
                 }
             }
         }

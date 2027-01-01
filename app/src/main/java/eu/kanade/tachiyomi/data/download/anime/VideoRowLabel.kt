@@ -33,6 +33,22 @@ object VideoRowLabel {
     }
 
     /**
+     * The name a quality is arranged and hidden by.
+     *
+     * Its own title whenever it has one, so every arrangement he already made keeps working. A link
+     * with no title at all used to be stored under the empty name: several of them collapsed into one
+     * entry, and hiding it wrote a rule that dropped every untitled quality at once. Such a link is
+     * named by its quality, and by its address when it has neither.
+     */
+    fun key(video: Video): String {
+        val title = video.videoTitle
+        if (title.isNotBlank()) return title
+        val quality = quality(video)
+        if (!quality.isNullOrBlank()) return quality
+        return video.videoUrl
+    }
+
+    /**
      * The row's name. A title that already carries its quality keeps its own wording, so a link that
      * says "1080p · stmruby" is not made to say the height twice.
      */
