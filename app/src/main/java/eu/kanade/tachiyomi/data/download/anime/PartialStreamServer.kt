@@ -233,11 +233,18 @@ object PartialStreamServer {
                 ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "no")
             val store = PartialDownloadStore(context)
             val key = id.toString()
-            val state = store.load(key) ?: return newFixedLengthResponse(
-                Response.Status.NOT_FOUND,
-                MIME_PLAINTEXT,
-                "no",
-            )
+            val state = store.load(key)
+            if (state == null) {
+                // The download finished under the player and its bytes were moved into the downloads
+                // folder, so there is no partial left to serve - or it was cancelled and cleared. The
+                // segment path already answers this with the source's own address, and a 404 here
+                // made the player error and re-open over the network from a standing start on a seek.
+                val remote = online[id]
+                    ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "no")
+                return newFixedLengthResponse(Response.Status.REDIRECT, MIME_PLAINTEXT, "").apply {
+                    addHeader("Location", remote)
+                }
+            }
             val total = state.totalBytes
             val file = store.dataFile(key)
             if (total <= 0L || !file.exists()) {
