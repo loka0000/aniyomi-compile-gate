@@ -102,9 +102,6 @@ object CloudflareBypass {
     /** How many sites the pass asks at once: one after another took minutes on every open. */
     private const val PROBES_AT_ONCE = 3
 
-    /** An attempt started by the pass is given less time than one a request is waiting on. */
-    private const val WALK_SOLVE_TIMEOUT_MS = 8_000L
-
     private lateinit var app: Application
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val solverLock = Mutex()
@@ -119,9 +116,6 @@ object CloudflareBypass {
     @Volatile private var resumed: WeakReference<Activity>? = null
 
     private var panel: CloudflarePanel? = null
-
-    /** A request he is waiting on, so the pass stops before it opens the next window. */
-    @Volatile private var requestWaiting = false
 
     /** When a site could not be reached at all, so a dead site is not probed on every open. */
     private val unreachableAt = ConcurrentHashMap<String, Long>()
@@ -341,17 +335,14 @@ object CloudflareBypass {
         val pending = solving.putIfAbsent(url.host, future)
         if (pending != null) return await(pending)
 
-        // This one is a request he is waiting on, so the pass stands aside for it: it reads this
-        // before it opens the next window, instead of queueing him behind every site it has left.
-        requestWaiting = true
+        // This one is a request he is waiting on, and the queue serves it before the pass's next site:
+        // the attempt in flight finishes, then this one runs, and the pass carries on after it.
         scope.launch {
             val solved = try {
                 solve(target)
             } catch (e: Exception) {
                 logcat(LogPriority.WARN, e) { "cloudflare: ${target.host} could not be opened" }
                 false
-            } finally {
-                requestWaiting = false
             }
             future.complete(solved)
             solving.remove(url.host, future)
@@ -462,13 +453,6 @@ object CloudflareBypass {
                 }.awaitAll()
             }
             for ((target, verdict) in asked) {
-                // A request he is waiting on is not queued behind the rest of the pass: what is left
-                // of it is asked on the next open.
-                if (requestWaiting) {
-                    logcat { "cloudflare: a request is waiting, the rest of the pass is left for the next open" }
-                    _lastRunAt.update { now() }
-                    return
-                }
                 when (verdict) {
                     null -> {
                         logcat { "cloudflare: ${target.host} could not be asked" }
@@ -484,9 +468,11 @@ object CloudflareBypass {
                         logcat { "cloudflare: ${target.host} answers with a check" }
                         unreachableAt.remove(target.host)
                         record(target, Result.CHALLENGE)
-                        // Shorter than an attempt a request waits on: a site that will not solve in
-                        // a few seconds is a site for the next open, not one to hold the pass on.
-                        solve(target, WALK_SOLVE_TIMEOUT_MS)
+                        // The same budget a request gets. A shorter one was what broke this: the
+                        // panel's first window is three quarters of it, so eight seconds left six for
+                        // the challenge to draw, and a slower phone then took the reload branch, which
+                        // kills a challenge that was still running.
+                        solve(target, fromWalk = true)
                     }
                 }
             }
@@ -641,7 +627,11 @@ object CloudflareBypass {
         }
     }
 
-    private suspend fun solve(target: Target, timeoutMs: Long = SOLVE_TIMEOUT_MS): Boolean = solverLock.withLock {
+    private suspend fun solve(
+        target: Target,
+        timeoutMs: Long = SOLVE_TIMEOUT_MS,
+        fromWalk: Boolean = false,
+    ): Boolean = solverLock.withLock {
         if (resumed?.get() == null) {
             logcat { "cloudflare: ${target.host} waits, there is no screen to open a window on" }
             return@withLock false
@@ -682,10 +672,20 @@ object CloudflareBypass {
         if (solved) {
             managedHosts.add(target.host)
             failedAt.remove(target.host)
+            // Read first, written to disk after: the page sets its clearance as the attempt finishes,
+            // so a flush before the read left a cookie that only ever lived in memory - and the window
+            // is destroyed right after this.
+            val kept = saveClearance(target.url, userAgent)
             flushCookies()
-            saveClearance(target.url, userAgent)
-            logcat { "cloudflare: ${target.host} passed" }
-            record(target, Result.SOLVED)
+            if (kept) {
+                logcat { "cloudflare: ${target.host} passed" }
+                record(target, Result.SOLVED)
+            } else {
+                // A clean page is not a solved site: nothing was kept, so nothing says the next request
+                // will be answered without a check, and the site is not recorded as passed.
+                logcat { "cloudflare: ${target.host} answered without a check and kept no clearance" }
+                record(target, Result.UNKNOWN)
+            }
         } else {
             // The attempt failed, so the clearance it presented really is spent: it goes now, and
             // the window opens as a stranger next time instead of presenting a refused cookie.
@@ -693,7 +693,11 @@ object CloudflareBypass {
                 removeClearance(target.url)
                 forgetClearance(target.url)
             }
-            failedAt[target.host] = now()
+            // Only an attempt a request was waiting on holds the site back for a moment. A failed
+            // attempt from the pass must not put that wall in front of the request that comes right
+            // after it: his own open of the site was refused for ten seconds because the pass had just
+            // failed on it.
+            if (!fromWalk) failedAt[target.host] = now()
             logcat { "cloudflare: ${target.host} is left to the manual bypass" }
             record(target, Result.FAILED)
         }
@@ -780,12 +784,12 @@ object CloudflareBypass {
      * Keeps the clearance the app just earned in the app's own storage, because the cookie store can
      * hand it back as a session cookie that dies with the process. The value is kept byte for byte.
      */
-    private fun saveClearance(url: String, userAgent: String) {
+    private fun saveClearance(url: String, userAgent: String): Boolean {
         // The site's own browser, so every later request to it presents the one that earned this:
         // the stored line and the requests that present it have to name the same agent.
         url.toHttpUrlOrNull()?.host?.let { hostAgents[it] = userAgent }
-        val value = clearance(url)?.substringAfter("$CLEARANCE_COOKIE=") ?: return
-        runCatching {
+        val value = clearance(url)?.substringAfter("$CLEARANCE_COOKIE=") ?: return false
+        return runCatching {
             // One line per site, not per address: a site cleared again later replaces its own line
             // rather than adding a second one, so the window is measured from the clearance that is
             // in force now and the hundred-line budget is per site instead of per page he read.
@@ -798,7 +802,7 @@ object CloudflareBypass {
                 .toMutableList()
             stored += "$url\t$value\t$userAgent\t${now()}"
             features.cloudflareSavedClearance().set(stored.takeLast(MAX_SAVED_CLEARANCES).joinToString("\n"))
-        }
+        }.isSuccess
     }
 
     /**
