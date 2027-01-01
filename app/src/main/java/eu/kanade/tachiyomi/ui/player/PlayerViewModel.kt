@@ -4149,22 +4149,23 @@ class PlayerViewModel @JvmOverloads constructor(
 
         // Without a length there is no end to have reached.
         if (totalSeconds <= 0L) return
-        // Reaching the mark marks the episode watched here, at the moment it happens. The decision
+        // Reaching the mark is the end of the episode, here, at the moment it happens. The decision
         // used to be deferred to leaving the player on his own earlier instruction, and he has
-        // overruled it from the phone: an episode he watched past the mark was not marked watched at
-        // all, and the row was never written. Once it is marked it stays marked - a rewind after the
-        // crossing does not take it back. Only the seen flag is written here: the rest of the
-        // end-of-episode work (the tracker, the duplicate mark, the deletions and the next episode)
-        // still runs as he leaves, so nothing deletes the file that is playing.
-        if (!currentEp.seen && reachedEnd(seconds, totalSeconds, watchedFraction())) {
+        // overruled it from the phone. Carrying the work on the leave was wrong twice over: a crossing
+        // followed by a rewind was never marked watched at all, and an app killed instead of left
+        // lost the tracker push, the duplicate mark and the deletion queues with it.
+        //
+        // Only an episode that was not watched can cross: a rewatch of one already marked seen is not
+        // a crossing, so the delete-after-watching rule is never handed the file of an episode he is
+        // watching again. The file of a real crossing is queued, not deleted - the queue lives on disk
+        // and is drained as he leaves or at the next start, so nothing removes the file under the
+        // picture.
+        val crossed = !currentEp.seen && reachedEnd(seconds, totalSeconds, watchedFraction())
+        if (crossed) {
+            crossedMarkEpisodeId = currentEp.id
             currentEp.seen = true
-            val watched = currentEp
-            viewModelScope.launchNonCancellable {
-                runCatching { updateEpisode.await(EpisodeUpdate(id = watched.id!!, seen = true)) }
-            }
         }
-        // The download ahead still runs from this position, which is a separate question.
-        afterTheSecond(seconds, totalSeconds, completed = false)
+        afterTheSecond(seconds, totalSeconds, completed = crossed)
     }
 
     /**
@@ -4236,11 +4237,19 @@ class PlayerViewModel @JvmOverloads constructor(
         // The same rule the cards read: the threshold, or within a few seconds of the end. At a 100%
         // threshold the literal last millisecond was required here while every screen already called
         // the episode finished, so it was never marked and its file never went.
-        if (!reachedEnd(episode.last_second_seen, total, watchedFraction())) return
-        if (completedEpisodeId.getAndSet(episode.id) == episode.id) return
-        updateEpisodeProgressOnComplete(episode)
+        // A session that crossed the mark counts as watched however it ends: he watched past the
+        // mark and rewound, and the crossing already did the work. The test is the crossing this
+        // session made, not the row's seen flag - a rewatch of an old episode is seen and is not a
+        // crossing, and reading the flag here would queue the file of the episode he is watching
+        // again.
+        val crossed = crossedMarkEpisodeId == episode.id
+        if (!crossed && !reachedEnd(episode.last_second_seen, total, watchedFraction())) return
+        if (completedEpisodeId.getAndSet(episode.id) != episode.id) {
+            updateEpisodeProgressOnComplete(episode)
+        }
         // His rule: the file goes as soon as he leaves the player. The queue is emptied here, after
-        // the completion that put it there, not at the next app start.
+        // the completion that put it there, not at the next app start - and the drain is outside the
+        // latch, because a crossing that already did its work still has a queue waiting.
         downloadManager.deletePendingEpisodes()
     }
 
@@ -4310,6 +4319,16 @@ class PlayerViewModel @JvmOverloads constructor(
      * file twice.
      */
     private val completedEpisodeId = java.util.concurrent.atomic.AtomicReference<Long?>(null)
+
+    /**
+     * The episode this session crossed its watched mark on.
+     *
+     * Leaving the player decides nothing on its own: a crossing followed by a rewind ends below the
+     * mark, and the leave gate used to return there and lose the whole end-of-episode path. The gate
+     * reads this, so a session that crossed is answered as crossed however it ends - and a rewatch
+     * never sets it, so an old episode's file is never queued by leaving it.
+     */
+    private var crossedMarkEpisodeId: Long? = null
 
     /**
      * Removes what was queued while watching, once the player is gone. The queue lives in the
@@ -4620,6 +4639,11 @@ class PlayerViewModel @JvmOverloads constructor(
      * are ignored.
      */
     fun deletePendingEpisodes() {
+        // Nothing is drained while an episode is still playing: a crossing of the watched mark queues
+        // the file at the moment it happens, so a drain from picture-in-picture would delete the file
+        // under the picture. It goes as he leaves, where the queue is drained from the leaving path
+        // itself, or at the next start.
+        if (isPlaying) return
         viewModelScope.launchNonCancellable {
             downloadManager.deletePendingEpisodes()
         }
