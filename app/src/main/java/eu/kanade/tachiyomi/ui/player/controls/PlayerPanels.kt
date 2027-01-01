@@ -54,6 +54,8 @@ fun PlayerPanels(
     subtitleDelayMs: Int? = null,
     onSubtitleDelayChange: (Int) -> Unit = {},
     onSubtitleScaleChange: (Float) -> Unit = {},
+    onPictureControlsChanged: () -> Unit = {},
+    pictureControlsAvailable: Boolean = false,
 ) {
     // The panel docks at the end of the row, so it has to slide in from that same side: a fixed
     // positive offset brought it in from the right in Arabic too, where it lands on the left. The
@@ -97,6 +99,13 @@ fun PlayerPanels(
             }
             Panels.VideoFilters -> {
                 VideoFiltersPanel(onDismissRequest)
+            }
+            Panels.Picture -> {
+                PicturePanel(
+                    onDismissRequest = onDismissRequest,
+                    available = pictureControlsAvailable,
+                    onControlsChanged = onPictureControlsChanged,
+                )
             }
         }
     }

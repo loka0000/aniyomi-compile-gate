@@ -2504,6 +2504,16 @@ class PlayerViewModel @JvmOverloads constructor(
         }
     }
 
+    /** Whether the picture controls can be used on what is playing: Media3, not HDR, not failed. */
+    fun pictureControlsAvailable(): Boolean =
+        (playerEngine as? eu.kanade.tachiyomi.ui.player.engine.Media3PlayerEngine)
+            ?.pictureControlsAvailable() ?: false
+
+    /** Puts a picture control on the pipeline the moment it is let go, not at the next video. */
+    fun applyPictureControls() {
+        (playerEngine as? eu.kanade.tachiyomi.ui.player.engine.Media3PlayerEngine)?.applyPictureControls()
+    }
+
     /** Puts the resize that is in force on the engine. Stores nothing. */
     fun applyCurrentAspect() {
         applyAspectToPlayer(currentAspect())

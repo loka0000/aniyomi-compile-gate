@@ -209,6 +209,7 @@ fun playerActionLabel(action: PlayerAction): String = stringResource(
         PlayerAction.Subtitles -> AYMR.strings.player_action_subtitles
         PlayerAction.Audio -> AYMR.strings.player_action_audio
         PlayerAction.SubtitleDelay -> AYMR.strings.player_sheets_sub_delay_title
+        PlayerAction.Picture -> AYMR.strings.pref_player_picture
         PlayerAction.CoverBar -> AYMR.strings.player_action_cover_bar
         PlayerAction.CoverBarSettings -> AYMR.strings.player_action_cover_bar_settings
         PlayerAction.Screenshot -> AYMR.strings.player_action_screenshot
@@ -232,6 +233,7 @@ private fun PlayerAction.icon(): ImageVector = when (this) {
     PlayerAction.Subtitles -> Icons.Default.Subtitles
     PlayerAction.Audio -> Icons.Default.Audiotrack
     PlayerAction.SubtitleDelay -> Icons.Default.MoreTime
+    PlayerAction.Picture -> Icons.Default.Tune
     PlayerAction.CoverBar -> Icons.Default.CropLandscape
     PlayerAction.CoverBarSettings -> Icons.Default.Tune
     PlayerAction.Screenshot -> Icons.Default.PhotoCamera

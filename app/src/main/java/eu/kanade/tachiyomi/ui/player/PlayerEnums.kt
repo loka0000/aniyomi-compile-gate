@@ -180,6 +180,9 @@ enum class Panels {
     SubtitleDelay,
     AudioDelay,
     VideoFilters,
+
+    /** The Media3 picture controls: brightness, contrast and saturation. */
+    Picture,
 }
 
 sealed class Dialogs {
@@ -257,6 +260,7 @@ enum class PlayerAction {
     Subtitles,
     Audio,
     SubtitleDelay,
+    Picture,
     CoverBar,
     CoverBarSettings,
     Screenshot,

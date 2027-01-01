@@ -201,6 +201,8 @@ fun PlayerControls(
             PlayerAction.Subtitles -> viewModel.showSheet(Sheets.SubtitleTracks)
             PlayerAction.Audio -> viewModel.showSheet(Sheets.AudioTracks)
             PlayerAction.SubtitleDelay -> viewModel.showPanel(Panels.SubtitleDelay)
+            // Only while Media3 is the engine playing: the effects pipeline is its own.
+            PlayerAction.Picture -> viewModel.showPanel(Panels.Picture)
             PlayerAction.CoverBar -> playerPreferences.subtitleCoverBarEnabled().set(!coverBarEnabled)
             PlayerAction.CoverBarSettings -> coverBarDialogShown = true
             PlayerAction.Screenshot -> viewModel.openScreenshotSheet()
@@ -886,6 +888,8 @@ fun PlayerControls(
             subtitleDelayMs = if (viewModel.isMedia3Engine) subtitleDelayMs else null,
             onSubtitleDelayChange = viewModel::setSubtitleDelay,
             onSubtitleScaleChange = viewModel::setSubtitleScale,
+            onPictureControlsChanged = viewModel::applyPictureControls,
+            pictureControlsAvailable = viewModel.pictureControlsAvailable(),
         )
 
         val activity = LocalContext.current as PlayerActivity
