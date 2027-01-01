@@ -103,8 +103,10 @@ data class PluginProblem(val code: String, val detail: String? = null) {
         const val CLASS_LOAD = "class_load"
         const val CREATE = "create"
         const val NOT_A_PLUGIN = "not_a_plugin"
+
         /** The plugin was built for a newer CloudStream than the library this bridge carries. */
         const val API_TOO_NEW = "api_too_new"
+
         /** The plugin's own repository has it disabled. */
         const val DISABLED = "disabled"
         const val LOAD_THREW = "load_threw"
