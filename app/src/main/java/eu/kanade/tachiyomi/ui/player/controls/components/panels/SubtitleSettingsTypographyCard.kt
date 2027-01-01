@@ -63,6 +63,7 @@ import eu.kanade.presentation.player.components.ExpandableCard
 import eu.kanade.presentation.player.components.ExposedTextDropDownMenu
 import eu.kanade.presentation.player.components.SliderItem
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.ui.player.PlayerOwnDropdown
 import eu.kanade.tachiyomi.ui.player.controls.CARDS_MAX_WIDTH
 import eu.kanade.tachiyomi.ui.player.controls.panelCardsColors
 import eu.kanade.tachiyomi.ui.player.engine.PlayerEngineType
@@ -321,6 +322,7 @@ fun SubtitleSettingsTypographyCard(
                         )
                     }
                 }
+                PlayerOwnDropdown(expanded = selectingBorderStyle)
                 DropdownMenu(expanded = selectingBorderStyle, onDismissRequest = { selectingBorderStyle = false }) {
                     SubtitlesBorderStyle.entries.map {
                         DropdownMenuItem(
@@ -421,6 +423,7 @@ private fun BorderStyleCard(modifier: Modifier = Modifier) {
                     )
                 }
             }
+            PlayerOwnDropdown(expanded = selectingBorderStyle)
             DropdownMenu(expanded = selectingBorderStyle, onDismissRequest = { selectingBorderStyle = false }) {
                 SubtitlesBorderStyle.entries.map {
                     DropdownMenuItem(

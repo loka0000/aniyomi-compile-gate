@@ -25,6 +25,18 @@ object PlayerOwnWindows {
     }
 }
 
+/**
+ * Counts one of the player's dropdowns as one of its own windows while it is open.
+ *
+ * A Compose DropdownMenu is a focusable Popup, so it takes the focus exactly as a dialog does: with
+ * only the dialogs counted, opening the hide menu, the eye in the qualities sheet, the delay type or
+ * one of the two style menus paused the video and closing it resumed it.
+ */
+@Composable
+fun PlayerOwnDropdown(expanded: Boolean) {
+    if (expanded) PlayerOwnWindow()
+}
+
 /** Marks the calling composable as one of the player's own windows, for as long as it is composed. */
 @Composable
 fun PlayerOwnWindow() {

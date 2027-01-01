@@ -59,6 +59,7 @@ import androidx.constraintlayout.compose.ConstraintLayout
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.player.components.OutlinedNumericChooser
 import eu.kanade.tachiyomi.ui.player.MAX_SUBTITLE_DELAY_MS
+import eu.kanade.tachiyomi.ui.player.PlayerOwnDropdown
 import eu.kanade.tachiyomi.ui.player.controls.CARDS_MAX_WIDTH
 import eu.kanade.tachiyomi.ui.player.controls.panelCardsColors
 import eu.kanade.tachiyomi.ui.player.settings.SubtitlePreferences
@@ -407,6 +408,7 @@ fun SubtitleDelayTitle(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Icon(Icons.Default.ArrowDropDown, null)
+                PlayerOwnDropdown(expanded = showDropDownMenu)
                 DropdownMenu(
                     expanded = showDropDownMenu,
                     onDismissRequest = { showDropDownMenu = false },

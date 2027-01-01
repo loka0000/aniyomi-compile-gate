@@ -63,6 +63,7 @@ import eu.kanade.presentation.cast.CastDevicePickerDialog
 import eu.kanade.presentation.util.formatEpisodeNumber
 import eu.kanade.tachiyomi.ui.player.Panels
 import eu.kanade.tachiyomi.ui.player.PlayerAction
+import eu.kanade.tachiyomi.ui.player.PlayerOwnDropdown
 import eu.kanade.tachiyomi.ui.player.Sheets
 import eu.kanade.tachiyomi.ui.player.cast.CastController
 import eu.kanade.tachiyomi.ui.player.controls.components.AutoPlaySwitch
@@ -290,6 +291,7 @@ private fun PinnedAction(
     var menuOpen by remember { mutableStateOf(false) }
     Box {
         content { menuOpen = true }
+        PlayerOwnDropdown(expanded = menuOpen)
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             DropdownMenuItem(
                 text = { Text(stringResource(AYMR.strings.player_action_hide)) },

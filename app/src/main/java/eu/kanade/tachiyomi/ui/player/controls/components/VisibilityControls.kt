@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.ui.player.PlayerOwnDropdown
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import eu.kanade.tachiyomi.ui.player.settings.Visibility
 import tachiyomi.i18n.aniyomi.AYMR
@@ -83,6 +84,7 @@ fun VisibilityButton(
                 },
             )
         }
+        PlayerOwnDropdown(expanded = open)
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (hidden) {
                 DropdownMenuItem(
