@@ -59,6 +59,14 @@ class LatestItemScreen(
                     playingEpisode = key
                     // The old reason goes as the new attempt starts, so the row never shows a stale one.
                     failures = failures - key
+                    // The episode's place in the list, which is what a list numbering a series
+                    // straight through counts by: there, «الموسم ٢ · حلقة ٥» is the list's episode
+                    // seventeen, and the row carrying five is season one's fifth. Read here, where
+                    // the list is, and passed beside the number.
+                    val runningNumber = state.detail?.episodes
+                        ?.indexOfFirst { it.number == episode.number && it.season == episode.season }
+                        ?.takeIf { it >= 0 }
+                        ?.plus(1)
                     scope.launch {
                         val result = CatalogPlayback.play(
                             context = context,
@@ -67,6 +75,7 @@ class LatestItemScreen(
                             // The season goes with it: a series with two seasons has an episode
                             // one in each, and the number alone played season one's.
                             episodeSeason = episode.season,
+                            episodeRunningNumber = runningNumber,
                             externalPlayer = playerPreferences.alwaysUseExternalPlayer().get(),
                         )
                         playingEpisode = null

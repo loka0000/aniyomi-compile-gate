@@ -101,12 +101,14 @@ object CatalogPlayback {
         item: CatalogItem,
         episodeNumber: Int,
         episodeSeason: Int? = null,
+        /** The episode's place in the detail's list, for a list that numbers a series straight through. */
+        episodeRunningNumber: Int? = null,
         externalPlayer: Boolean,
     ): Result {
         // One deadline for the whole search. Starting the player is outside it, so a slow extension
         // can cost the press its time but can never cancel the play it was about to hand over.
         val lookup = withTimeoutOrNull(PLAY_DEADLINE_MS) {
-            find(item.title, episodeNumber, episodeSeason)
+            find(item.title, episodeNumber, episodeSeason, episodeRunningNumber)
         }
             ?: Lookup.TimedOut
 
@@ -123,7 +125,7 @@ object CatalogPlayback {
         }
     }
 
-    private suspend fun find(title: String, number: Int, season: Int?): Lookup {
+    private suspend fun find(title: String, number: Int, season: Int?, runningNumber: Int?): Lookup {
         val candidates = candidates(title)
         if (candidates.isEmpty()) return Lookup.None(Result.NoExtension)
 
@@ -131,7 +133,7 @@ object CatalogPlayback {
         // video beats servers that answered nothing, which beats an extension without the episode.
         var reason: Result = Result.NoEpisode
         for (candidate in candidates) {
-            when (val attempt = resolve(candidate, number, season)) {
+            when (val attempt = resolve(candidate, number, season, runningNumber)) {
                 is Attempt.Ready -> return Lookup.Found(candidate, attempt.resolved)
                 Attempt.NoEpisode -> Unit
                 Attempt.SeasonUnclear -> if (reason == Result.NoEpisode) reason = Result.SeasonUnclear
@@ -229,7 +231,12 @@ object CatalogPlayback {
     )
 
     /** The episode's servers and videos, from this extension. */
-    private suspend fun resolve(candidate: Candidate, number: Int, season: Int?): Attempt {
+    private suspend fun resolve(
+        candidate: Candidate,
+        number: Int,
+        season: Int?,
+        runningNumber: Int?,
+    ): Attempt {
         val detailed = withTimeoutOrNull(DETAIL_TIMEOUT_MS) {
             runCatching { candidate.source.getAnimeDetails(candidate.anime) }.getOrNull()
         } ?: candidate.anime
@@ -249,19 +256,30 @@ object CatalogPlayback {
         // played - the count of how many rows carry it said nothing about which season came first,
         // and every way of guessing it played a different episode than the one he pressed.
         val sameNumber = episodes.filter { abs(it.episode_number.toDouble() - number) < 0.01 }
-        val target = if (sameNumber.isNotEmpty()) {
-            val named = if (season != null) {
-                sameNumber.firstOrNull { seasonInName(it.name) == season }
-            } else {
-                null
-            }
-            when {
-                named != null -> named
-                sameNumber.size == 1 -> sameNumber.first()
-                else -> return Attempt.SeasonUnclear
-            }
+        // Whether this extension lists the whole series as one run of numbers. Its own order says so:
+        // a continuous list counts 1, 2, 3 … straight through, while a list that starts again at one
+        // for every season does not. Only then is a running number the row's own number.
+        val continuous = episodes.withIndex().all { (index, row) ->
+            abs(row.episode_number.toDouble() - (index + 1)) < 0.01
+        }
+        // The row of a continuous list that is this episode: «season two, episode five» of a series
+        // numbered straight through is that list's episode seventeen, and the row carrying five there
+        // is season one's fifth.
+        val running = runningNumber
+            ?.takeIf { continuous && season != null && it != number }
+            ?.let { place -> episodes.firstOrNull { abs(it.episode_number.toDouble() - place) < 0.01 } }
+        val named = if (season != null) {
+            sameNumber.firstOrNull { seasonInName(it.name) == season }
         } else {
-            episodes.minByOrNull { abs(it.episode_number.toDouble() - number) }
+            null
+        }
+        val target = when {
+            // A row that states the season in its own name is that season's, whatever the list does.
+            named != null -> named
+            running != null -> running
+            sameNumber.size == 1 -> sameNumber.first()
+            sameNumber.isNotEmpty() -> return Attempt.SeasonUnclear
+            else -> episodes.minByOrNull { abs(it.episode_number.toDouble() - number) }
                 ?.takeIf { abs(it.episode_number.toDouble() - number) <= 0.51 }
                 ?: return Attempt.NoEpisode
         }
