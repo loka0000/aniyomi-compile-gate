@@ -102,9 +102,17 @@ fun AnimeUpdateScreen(
                             // running.
                             withContext(Dispatchers.IO) {
                                 var waited = 0L
-                                while (waited < REFRESH_WAIT_LIMIT_MS &&
-                                    AnimeLibraryUpdateJob.isRunning(context)
-                                ) {
+                                var seenRunning = false
+                                // The same as the library's own spinner: startNow only enqueues, so
+                                // it follows the queue until the run has been picked up.
+                                while (waited < REFRESH_WAIT_LIMIT_MS) {
+                                    if (AnimeLibraryUpdateJob.isRunning(context)) {
+                                        seenRunning = true
+                                    } else if (seenRunning ||
+                                        !AnimeLibraryUpdateJob.isManualPending(context)
+                                    ) {
+                                        break
+                                    }
                                     delay(REFRESH_POLL_MS)
                                     waited += REFRESH_POLL_MS
                                 }

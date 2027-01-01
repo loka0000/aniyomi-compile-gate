@@ -463,6 +463,13 @@ class AnimeLibraryUpdateJob(private val context: Context, workerParams: WorkerPa
         /** Whether a library update is running right now, for the spinner that follows it. */
         fun isRunning(context: Context): Boolean = WorkManager.getInstance(context).isRunning(TAG)
 
+        /**
+         * Whether a manual update is still queued or running, for the spinner that follows it.
+         * startNow only enqueues, so there is a moment where the work exists but is not RUNNING yet.
+         */
+        fun isManualPending(context: Context): Boolean =
+            WorkManager.getInstance(context).isRunningOrQueued(WORK_NAME_MANUAL)
+
         private const val TAG = "AnimeLibraryUpdate"
         private const val WORK_NAME_AUTO = "AnimeLibraryUpdate-auto"
         private const val WORK_NAME_MANUAL = "AnimeLibraryUpdate-manual"

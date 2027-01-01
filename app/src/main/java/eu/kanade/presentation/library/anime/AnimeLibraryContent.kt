@@ -120,9 +120,15 @@ fun AnimeLibraryContent(
                     // is still going on behind it.
                     withContext(Dispatchers.IO) {
                         var waited = 0L
-                        while (waited < REFRESH_WAIT_LIMIT_MS &&
-                            AnimeLibraryUpdateJob.isRunning(context)
-                        ) {
+                        var seenRunning = false
+                        // startNow only enqueues the work: it is ENQUEUED for a moment before it is
+                        // RUNNING, so the spinner follows the queue until the run is picked up.
+                        while (waited < REFRESH_WAIT_LIMIT_MS) {
+                            if (AnimeLibraryUpdateJob.isRunning(context)) {
+                                seenRunning = true
+                            } else if (seenRunning || !AnimeLibraryUpdateJob.isManualPending(context)) {
+                                break
+                            }
                             delay(REFRESH_POLL_MS)
                             waited += REFRESH_POLL_MS
                         }
