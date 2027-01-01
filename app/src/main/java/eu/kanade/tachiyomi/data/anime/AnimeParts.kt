@@ -788,8 +788,11 @@ object AnimeParts {
         val start = remoteId ?: reading("anilist:search", failures) { anilistSearch(title) }
             ?: return emptyList()
         val nodes = LinkedHashMap<Long, Node>()
-        reading("anilist:entry", failures) { readAnilist(listOf(start)) }
-            ?.also { if (it.isEmpty()) failures.add("anilist:entry") }
+        // The root settles like the other five services' roots do: an entry AniList has merged or
+        // deleted answers 200 with no media for that id, and the failure recorded here kept the
+        // whole answer partial for good - never cached, re-walked on every draw, its cut-read marker
+        // and retry left standing. Three separate reads of a gone entry settle it.
+        readingRoot("anilist", start, failures) { readAnilist(listOf(start)) }
             ?.forEach { nodes[it.id] = it }
         // The chain is walked both ways from the entry he is on: its precursors back to the first
         // part, then its sequels forward. Two rounds are enough for the neighbours to name the rest.
@@ -1362,8 +1365,21 @@ object AnimeParts {
             .put("variables", JSONObject().put("ids", ids))
             .toString()
         val json = post(body) ?: return emptyList()
-        val media = json.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: return emptyList()
-        return (0 until media.length()).mapNotNull { index -> media.optJSONObject(index)?.toNode() }
+        val media = json.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media")
+        // A 200 carrying a GraphQL error has no data under it. That is a failed read and it says
+        // nothing about the entry, so it is thrown as one: an empty answer here used to be taken for
+        // a catalogue with nothing to say, and the caller recorded a failure with no strike.
+        if (media == null) {
+            val errors = json.optJSONArray("errors")
+            throw IOException(if (errors != null) "AniList answered $errors" else "AniList answered no data")
+        }
+        val nodes = (0 until media.length()).mapNotNull { index -> media.optJSONObject(index)?.toNode() }
+        // One id was asked for and the page does not hold it: the catalogue is saying the entry is
+        // gone, and a gone entry settles instead of pinning the answer partial. A read of several ids
+        // keeps what it got - one merged entry among the neighbours must not fail the rest of them,
+        // and that path already compares what it asked for with what came back.
+        if (ids.size == 1 && nodes.none { it.id == ids.first() }) throw EntryGone("anilist:${ids.first()}")
+        return nodes
     }
 
     private fun JSONObject.toNode(): Node? {
