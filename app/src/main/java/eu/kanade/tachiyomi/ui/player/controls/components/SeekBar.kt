@@ -190,11 +190,14 @@ fun SeekbarWithTimers(
                         // The band is live only where the mark is drawn. At 0% and at 100% there is
                         // no mark on the bar, and a band there took the last 8% of it: a scrub at
                         // the end grabbed a mark he could not see and stored 95% as the series' own.
-                        if (watchedFraction <= MARK_VISIBLE_MIN || watchedFraction >= MARK_VISIBLE_MAX) {
-                            return@awaitEachGesture
-                        }
+                        // At 0% there is no mark and no band. At 100% the mark is drawn at the very
+                        // end of the track and the band is there too: with the app-wide value at
+                        // 100% a series had no mark it could set, because the only place to grab was
+                        // inert. It is drawn, so it can be grabbed.
+                        if (watchedFraction <= MARK_VISIBLE_MIN) return@awaitEachGesture
+                        val markHere = watchedFraction.coerceAtMost(MARK_VISIBLE_MAX)
                         // Not the mark: this gesture is not ours, and nothing is consumed.
-                        if (abs(at - watchedFraction) > MARK_GRAB) return@awaitEachGesture
+                        if (abs(at - markHere) > MARK_GRAB) return@awaitEachGesture
                         // The band owns the down, so the seeker never starts underneath it - the two
                         // of them were fighting for the same gesture. What the finger does next
                         // decides which of the three it is: a tap seeks to where it landed, a drag
@@ -292,7 +295,14 @@ fun SeekbarWithTimers(
                             val moved = draggedMark
                             draggedMark = null
                             if (released) {
-                                moved?.let { if (it != snapMark(watchedFraction)) onWatchedMarkChange(it) }
+                                // From a 100% threshold the first step lands on the value the grid
+                                // already gives it, so it is written even when it matches: the series
+                                // mark he just made is the point of the drag.
+                                moved?.let {
+                                    if (it != snapMark(watchedFraction) || watchedFraction >= MARK_VISIBLE_MAX) {
+                                        onWatchedMarkChange(it)
+                                    }
+                                }
                             }
                         }
                     }
@@ -355,8 +365,10 @@ fun SeekbarWithTimers(
                     }
                     // The watched mark: where the episode counts as seen, on the bar itself. While
                     // it is being dragged it follows his finger in 5% steps and carries the number.
-                    val mark = draggedMark ?: watchedFraction
-                    if (mark > MARK_VISIBLE_MIN && mark < MARK_VISIBLE_MAX) {
+                    // A threshold of 100% is drawn at the end of the track rather than nowhere: it is
+                    // a mark like any other, and the bar is where he sets a series' own.
+                    val mark = (draggedMark ?: watchedFraction).coerceIn(MARK_VISIBLE_MIN, MARK_VISIBLE_MAX)
+                    if (mark > MARK_VISIBLE_MIN) {
                         // On the seeker's own track: it starts and ends a thumb radius inside the bar,
                         // so the mark sat up to ~10dp right of where playback reaches that fraction.
                         val x = markX(mark, size.width, MARK_TRACK_INSET.toPx())
