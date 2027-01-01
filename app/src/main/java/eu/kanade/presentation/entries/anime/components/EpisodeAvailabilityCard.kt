@@ -311,8 +311,10 @@ private fun NextEpisodeBar(text: String, expanded: Boolean, onClick: () -> Unit)
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
+            // 24dp, the icon's own size: a 48dp box made the bar 68dp tall where it was 44, taller
+            // than the gold cards under it. The box still cannot be measured to nothing.
             Box(
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(24.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
