@@ -35,7 +35,13 @@ object LibraryUpdateScheduler {
             cancel(context)
             return
         }
-        val last = preferences.lastUpdatedTimestamp().get()
+        // The older of the two stamps: the shared one is written by both jobs, so a manga run that
+        // finished while the anime one failed still read as «updated» here and the anime side was
+        // skipped until the next alarm.
+        val last = minOf(
+            preferences.lastUpdatedTimestamp().get(),
+            preferences.animeLastUpdatedTimestamp().get(),
+        )
         val period = interval * 60L * 60L * 1000L
         if (last <= 0L || System.currentTimeMillis() - last >= period) runNow(context)
         arm(context, interval)

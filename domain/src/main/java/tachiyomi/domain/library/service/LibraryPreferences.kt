@@ -41,6 +41,17 @@ class LibraryPreferences(
      * them is noise in a list he reads, and it is only a gap between two numbers, not an episode.
      */
     fun lastUpdatedTimestamp() = preferenceStore.getLong(Preference.appStateKey("library_update_last_timestamp"), 0L)
+
+    /**
+     * When the anime update last finished, on its own key.
+     *
+     * [lastUpdatedTimestamp] is written by both jobs, so a manga run that finished while the anime
+     * one failed still read as «updated» to the catch-up check at app start, and the anime side was
+     * skipped until the next alarm. The anime job writes this one as well, and the catch-up check
+     * reads whichever of the two is older.
+     */
+    fun animeLastUpdatedTimestamp() = preferenceStore
+        .getLong(Preference.appStateKey("library_update_last_timestamp_anime"), 0L)
     fun autoUpdateInterval() = preferenceStore.getInt("pref_library_update_interval_key", 0)
 
     /** The bells rung on آخر التحديثات: one line per series, kept across restarts and updates. */

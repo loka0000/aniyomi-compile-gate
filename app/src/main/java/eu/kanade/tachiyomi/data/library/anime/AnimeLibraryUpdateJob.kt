@@ -121,6 +121,7 @@ class AnimeLibraryUpdateJob(private val context: Context, workerParams: WorkerPa
                 runCatching { UpcomingSubscriptions.check(context) }
                 // Written only by a run that finished: written first, a failed or cancelled update
                 // still read as "just updated".
+                libraryPreferences.animeLastUpdatedTimestamp().set(Instant.now().toEpochMilli())
                 libraryPreferences.lastUpdatedTimestamp().set(Instant.now().toEpochMilli())
                 Result.success()
             } catch (e: Exception) {
