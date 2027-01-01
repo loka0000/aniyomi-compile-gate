@@ -190,8 +190,12 @@ fun SeekbarWithTimers(
                         // inert. It is drawn, so it can be grabbed.
                         if (watchedFraction <= MARK_VISIBLE_MIN) return@awaitEachGesture
                         val markHere = watchedFraction.coerceAtMost(MARK_VISIBLE_MAX)
+                        // The grab area is a fingertip either side of the mark, not a share of the
+                        // bar: as a percentage it grew with the episode, and on a long one it was
+                        // minutes of bar he could not start a scrub from.
+                        val grab = MARK_GRAB.toPx() / (barWidthPx - 2 * inset).coerceAtLeast(1f)
                         // Not the mark: this gesture is not ours, and nothing is consumed.
-                        if (abs(at - markHere) > MARK_GRAB) return@awaitEachGesture
+                        if (abs(at - markHere) > grab) return@awaitEachGesture
                         // The mark owns the down from here, so the seeker never starts underneath it,
                         // and he feels it at once: without that the first sign the grab landed would
                         // be the mark moving, which needs a move he may not make.
@@ -407,8 +411,8 @@ private fun PreviewSeekBar() {
     )
 }
 
-/** How close to the mark a long press has to land to be taken as grabbing it. */
-private const val MARK_GRAB = 0.08f
+/** How close to the mark a press has to land to be taken as grabbing it: a fingertip either side. */
+private val MARK_GRAB = 24.dp
 
 /** The mark is drawn only between these two fractions, and its band is live only where it is drawn. */
 private const val MARK_VISIBLE_MIN = 0.001f
