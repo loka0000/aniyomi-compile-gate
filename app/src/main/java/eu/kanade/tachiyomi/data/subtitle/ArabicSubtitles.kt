@@ -63,7 +63,12 @@ object ArabicSubtitles {
         if (key.isEmpty()) return@withContext null
         // One subtitle per episode, kept: a second visit opens the file instead of asking again.
         val target = preferences.arabicSubtitleFile(videoUrl, episodeId)
-        if (target.length() > 0L) return@withContext target
+        if (target.length() > 0L) {
+            // Kept only if it is a subtitle. An older build wrote whatever the host answered into
+            // this file, so an error page from then is still here and would be handed over for good.
+            if (looksLikeSubtitle(target.readBytes())) return@withContext target
+            runCatching { target.delete() }
+        }
         try {
             val query = buildString {
                 append("query=").append(encode(seriesName))
@@ -158,7 +163,29 @@ object ArabicSubtitles {
             json.parseToJsonElement(text).jsonObject["link"]?.jsonPrimitive?.content
         } ?: return null
         val fileRequest = Request.Builder().url(link).header("User-Agent", USER_AGENT).build()
-        return client.newCall(fileRequest).execute().use { it.body?.bytes() }
+        return client.newCall(fileRequest).execute().use { response ->
+            // The file host answers a 429 or a 403 with an HTML page, and the body of that page used
+            // to be written as this episode's subtitle for good: the track drew nothing and the app
+            // never asked the site again.
+            if (!response.isSuccessful) return null
+            val body = response.body?.bytes() ?: return null
+            if (!looksLikeSubtitle(body)) return null
+            body
+        }
+    }
+
+    /**
+     * Whether [body] is a subtitle at all, rather than the page a refused or throttled download
+     * answers with.
+     *
+     * A subtitle opens with its own marks - a cue's arrow, or a WebVTT header - and an error page
+     * opens with a tag. Both are cheap to tell apart on the first few hundred bytes.
+     */
+    private fun looksLikeSubtitle(body: ByteArray): Boolean {
+        if (body.isEmpty()) return false
+        val head = String(body, 0, minOf(body.size, 512), Charsets.UTF_8).trimStart()
+        if (head.isEmpty() || head.startsWith("<")) return false
+        return head.contains("-->") || head.contains("WEBVTT", ignoreCase = true)
     }
 
     private fun get(url: String, key: String): String? {
