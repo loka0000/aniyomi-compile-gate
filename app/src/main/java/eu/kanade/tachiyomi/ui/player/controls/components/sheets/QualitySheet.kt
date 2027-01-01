@@ -345,9 +345,11 @@ fun QualitySheet(
                         moving = movingQualities,
                         onLongPress = { if (!movingServers) movingQualities = true },
                         onMove = { name, delta ->
+                            // Keyed the way the arrangement is stored, so a link with no title is the
+                            // row it was moved as and not an empty name that moves nothing.
                             val names = (hosterState.first() as HosterState.Ready).videoList
-                                .inSavedOrder(qualityOrder) { it.videoTitle }
-                                .map { it.videoTitle }
+                                .inSavedOrder(qualityOrder) { VideoRowLabel.key(it) }
+                                .map { VideoRowLabel.key(it) }
                             workingQualityOrder = moved(qualityOrder, names, name, delta)
                         },
                     )
@@ -363,7 +365,7 @@ fun QualitySheet(
                         onMove = { name, delta ->
                             val names = hosterState.filterIsInstance<HosterState.Ready>()
                                 .flatMap { it.videoList }
-                                .map { it.videoTitle }
+                                .map { VideoRowLabel.key(it) }
                                 .distinct()
                                 .inSavedOrder(qualityOrder) { it }
                             workingQualityOrder = moved(qualityOrder, names, name, delta)
@@ -393,7 +395,8 @@ fun QualitySheet(
                         },
                         onLongPressQuality = { if (!movingServers) movingQualities = true },
                         onMoveQuality = { name, delta, videos ->
-                            val names = videos.inSavedOrder(qualityOrder) { it.videoTitle }.map { it.videoTitle }
+                            val names = videos.inSavedOrder(qualityOrder) { VideoRowLabel.key(it) }
+                                .map { VideoRowLabel.key(it) }
                             workingQualityOrder = moved(qualityOrder, names, name, delta)
                         },
                     )
@@ -602,7 +605,7 @@ internal fun LazyListScope.hosterContent(
                         // Only the drawing order changes: the index a tap sends is the server's own,
                         // so the quality played is the one he tapped.
                         val qualityIndices = it.videoList.indices.toList()
-                            .inSavedOrder(qualityOrder) { index -> it.videoList[index].videoTitle }
+                            .inSavedOrder(qualityOrder) { index -> VideoRowLabel.key(it.videoList[index]) }
                         qualityIndices.forEachIndexed { position, videoIdx ->
                             VideoTrack(
                                 video = it.videoList[videoIdx],
@@ -616,8 +619,12 @@ internal fun LazyListScope.hosterContent(
                                 canMoveUp = position > 0,
                                 canMoveDown = position < qualityIndices.lastIndex,
                                 onLongClick = onLongPressQuality,
-                                onMoveUp = { onMoveQuality(it.videoList[videoIdx].videoTitle, -1, it.videoList) },
-                                onMoveDown = { onMoveQuality(it.videoList[videoIdx].videoTitle, 1, it.videoList) },
+                                onMoveUp = {
+                                    onMoveQuality(VideoRowLabel.key(it.videoList[videoIdx]), -1, it.videoList)
+                                },
+                                onMoveDown = {
+                                    onMoveQuality(VideoRowLabel.key(it.videoList[videoIdx]), 1, it.videoList)
+                                },
                             )
                         }
                     }
