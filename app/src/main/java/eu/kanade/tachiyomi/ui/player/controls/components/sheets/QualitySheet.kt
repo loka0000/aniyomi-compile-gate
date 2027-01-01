@@ -29,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -191,7 +190,49 @@ fun QualitySheet(
             // same flags the long press sets, so everything after the press is the interaction that
             // already worked; «تم» takes their place while a list is being arranged.
             val singleServer = hosterState.size == 1 && hosterState.first().name == Hoster.NO_HOSTER_LIST
-            if (!movingServers && !movingQualities) {
+            if (askingQualityScope) {
+                // The question is part of the sheet and not a dialog of its own: a dialog is a
+                // separate window, and the player pauses when its window loses focus.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = MaterialTheme.padding.medium),
+                ) {
+                    Text(
+                        text = stringResource(AYMR.strings.player_order_qualities_where),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+                    ) {
+                        TextButton(
+                            onClick = {
+                                allQualityOrderPreference.set(qualityOrder)
+                                qualitiesLocalPreference.set(false)
+                                askingQualityScope = false
+                                workingQualityOrder = null
+                                movingQualities = false
+                                movingServers = false
+                            },
+                        ) {
+                            Text(text = stringResource(AYMR.strings.player_order_qualities_all))
+                        }
+                        TextButton(
+                            onClick = {
+                                siteQualityOrderPreference.set(qualityOrder)
+                                qualitiesLocalPreference.set(true)
+                                askingQualityScope = false
+                                workingQualityOrder = null
+                                movingQualities = false
+                                movingServers = false
+                            },
+                        ) {
+                            Text(text = stringResource(AYMR.strings.player_order_qualities_this))
+                        }
+                    }
+                }
+            }
+            if (!askingQualityScope && !movingServers && !movingQualities) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -290,40 +331,6 @@ fun QualitySheet(
             }
         }
 
-        if (askingQualityScope) {
-            AlertDialog(
-                onDismissRequest = { askingQualityScope = false },
-                title = { Text(text = stringResource(AYMR.strings.player_order_qualities_where)) },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            allQualityOrderPreference.set(qualityOrder)
-                            qualitiesLocalPreference.set(false)
-                            askingQualityScope = false
-                            workingQualityOrder = null
-                            movingQualities = false
-                            movingServers = false
-                        },
-                    ) {
-                        Text(text = stringResource(AYMR.strings.player_order_qualities_all))
-                    }
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = {
-                            siteQualityOrderPreference.set(qualityOrder)
-                            qualitiesLocalPreference.set(true)
-                            askingQualityScope = false
-                            workingQualityOrder = null
-                            movingQualities = false
-                            movingServers = false
-                        },
-                    ) {
-                        Text(text = stringResource(AYMR.strings.player_order_qualities_this))
-                    }
-                },
-            )
-        }
     }
 }
 
