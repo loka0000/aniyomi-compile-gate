@@ -20,27 +20,60 @@ object SubtitleText {
     private val ARABIC = Charset.forName("windows-1256")
     private val LATIN = Charset.forName("windows-1252")
 
-    fun read(file: File): String = decode(file.readBytes())
+    /**
+     * A subtitle's text and the charset it was read in.
+     *
+     * The name is the one ffmpeg takes for `charenc`: the burn hands ffmpeg the file's path, and its
+     * subtitle reader assumes UTF-8 and refuses anything else unless it is told, so the burn failed
+     * outright on a Windows-1256 Arabic file.
+     */
+    data class Subtitle(val text: String, val charset: String)
 
-    fun decode(bytes: ByteArray, length: Int = bytes.size): String {
+    fun read(file: File): Subtitle = decode(file.readBytes())
+
+    /** Only the charset a file is written in, for the burn's filter. */
+    fun charsetOf(file: File): String = read(file).charset
+
+    fun decode(bytes: ByteArray, length: Int = bytes.size): Subtitle {
         if (length >= 3 &&
             bytes[0] == 0xEF.toByte() &&
             bytes[1] == 0xBB.toByte() &&
             bytes[2] == 0xBF.toByte()
         ) {
-            return String(bytes, 3, length - 3, UTF8)
+            return Subtitle(String(bytes, 3, length - 3, UTF8), "UTF-8")
         }
         if (length >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
-            return String(bytes, 2, length - 2, Charsets.UTF_16LE)
+            return Subtitle(String(bytes, 2, length - 2, Charsets.UTF_16LE), "UTF-16LE")
         }
         if (length >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
-            return String(bytes, 2, length - 2, Charsets.UTF_16BE)
+            return Subtitle(String(bytes, 2, length - 2, Charsets.UTF_16BE), "UTF-16BE")
         }
-        strictUtf8(bytes, length)?.let { return it }
+        strictUtf8(bytes, length)?.let { return Subtitle(it, "UTF-8") }
         val arabic = String(bytes, 0, length, ARABIC)
-        val letters = arabic.count { it in '\u0600'..'\u06FF' }
-        val drawn = arabic.count { !it.isWhitespace() }
-        return if (letters * 10 >= drawn) arabic else String(bytes, 0, length, LATIN)
+        // A run of Arabic letters, not a share of the file: a bilingual file that is mostly English
+        // with two Arabic lines is 4% Arabic, and a share rule read it as Latin and turned those two
+        // lines into mojibake. Arabic letters come in words; a Latin file read as Arabic gives single
+        // letters between the ones that were already Latin.
+        return if (longestArabicRun(arabic) >= 3) {
+            Subtitle(arabic, "windows-1256")
+        } else {
+            Subtitle(String(bytes, 0, length, LATIN), "windows-1252")
+        }
+    }
+
+    /** The longest stretch of Arabic letters in a text. */
+    private fun longestArabicRun(text: String): Int {
+        var longest = 0
+        var run = 0
+        text.forEach { character ->
+            if (character in '\u0600'..'\u06FF') {
+                run++
+                if (run > longest) longest = run
+            } else {
+                run = 0
+            }
+        }
+        return longest
     }
 
     /** UTF-8 only when the bytes really are UTF-8: a strict decode, not one that guesses. */

@@ -933,7 +933,7 @@ object CastController : SessionManagerListener<CastSession> {
     private fun webVttOf(context: Context, file: File): File? {
         // Read in the charset the file is written in: an Arabic .srt is very often Windows-1256, and
         // read as UTF-8 it went to the receiver as broken letters while the phone showed it right.
-        val text = SubtitleText.read(file)
+        val text = SubtitleText.read(file).text
         val body = when {
             text.startsWith("WEBVTT") -> text
             text.contains("-->") -> {

@@ -438,13 +438,22 @@ object SubtitleBurn {
             else -> return null
         }
         val index = subtitle.embeddedIndex?.let { ":si=$it" } ?: ""
+        // ffmpeg's subtitle reader assumes UTF-8 and refuses anything else unless it is told, so an
+        // Arabic .srt in Windows-1256 failed the whole burn ("Invalid UTF-8 in decoded subtitles
+        // text") and the cast played with no subtitle at all. The charset the app detected goes into
+        // the filter, and a UTF-8 file needs nothing said.
+        val charset = subtitle.filePath
+            ?.let { path -> runCatching { SubtitleText.charsetOf(File(path)) }.getOrNull() }
+            ?.takeIf { it != "UTF-8" }
+            ?.let { ":charenc=$it" }
+            ?: ""
         val size = subtitle.fontSize?.coerceIn(MIN_FONT_SIZE, MAX_FONT_SIZE) ?: BASE_FONT_SIZE
         // The font travels with the app and the style names it: the encoder has none of the phone's
         // fonts, so an Arabic subtitle was drawn in whatever it fell back to - empty boxes for the
         // letters it had no glyph for - and the burn looked like a subtitle that had not been
         // carried. libass reads a folder, not an asset, so the font is unpacked first.
         val fonts = fontDir(context)?.let { ":fontsdir='${escapeFilterPath(it.absolutePath)}'" } ?: ""
-        return "subtitles='${escapeFilterPath(source)}'$index$fonts" +
+        return "subtitles='${escapeFilterPath(source)}'$index$charset$fonts" +
             ":force_style='FontName=$FONT_FAMILY,FontSize=$size,Outline=1,Shadow=0'"
     }
 
@@ -493,7 +502,7 @@ object SubtitleBurn {
             val extension = file.substringAfterLast('.', "")
             if (BITMAP_FILES.any { it.equals(extension, ignoreCase = true) }) return true
             val text = runCatching { readSubtitleFile(context, file) }.getOrNull() ?: return true
-            return textDraws(text)
+            return textDraws(text.text)
         }
         val index = subtitle.embeddedIndex ?: return false
         val codec = subtitleCodec(input, headers, index) ?: return true
@@ -510,7 +519,7 @@ object SubtitleBurn {
     }
 
     /** A subtitle file's text, whichever way it is addressed. */
-    private fun readSubtitleFile(context: Context, file: String): String? {
+    private fun readSubtitleFile(context: Context, file: String): SubtitleText.Subtitle? {
         val stream = when {
             file.startsWith("content://") -> context.contentResolver.openInputStream(Uri.parse(file))
             else -> File(file.removePrefix("file://")).inputStream()
@@ -616,7 +625,7 @@ object SubtitleBurn {
                 )
                 continuation.invokeOnCancellation { runCatching { FFmpegKit.cancel(session.sessionId) } }
             }
-            sample.takeIf { read && it.length() > 0L }?.let { SubtitleText.read(it) }
+            sample.takeIf { read && it.length() > 0L }?.let { SubtitleText.read(it).text }
         } finally {
             runCatching { sample.delete() }
         }
