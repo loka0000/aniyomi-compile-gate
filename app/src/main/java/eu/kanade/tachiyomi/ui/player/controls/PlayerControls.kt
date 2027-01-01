@@ -952,10 +952,10 @@ fun PlayerControls(
         if (rotationScopeDialogShown) {
             ChoiceScopeDialog(
                 titleRes = MR.strings.rotation_type,
-                choices = listOf(
-                    PlayerOrientation.SensorPortrait to MR.strings.rotation_portrait,
-                    PlayerOrientation.SensorLandscape to MR.strings.rotation_landscape,
-                ),
+                // Every rotation the app has, not the two the picker used to offer: a series he set
+                // to sensor or free opened the picker with nothing marked, so it could neither show
+                // him what he set nor set it back.
+                choices = PlayerOrientation.entries.map { it to it.titleRes },
                 onSelect = { orientation, scope ->
                     viewModel.changeScreenOrientation(orientation, scope)
                     rotationScopeDialogShown = false
