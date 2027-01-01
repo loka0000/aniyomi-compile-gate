@@ -640,9 +640,13 @@ fun PlayerControls(
                         width = Dimension.fillToConstraints
                         // The way back and the title keep the physical left corner in every language,
                         // and the buttons block keeps the right one: the player is a fixed instrument,
-                        // and mirroring it moved the whole set of buttons to the other side.
-                        start.linkTo(parent.start)
-                        end.linkTo(topRightControls.start)
+                        // and mirroring it moved the whole set of buttons to the other side. Start and
+                        // end follow the interface's direction, so under an Arabic interface they
+                        // anchored this block to the right and, with its end bound to the right block's
+                        // own start, left it collapsed in the middle of the bar. Absolute edges are
+                        // the physical ones and say what is meant here.
+                        absoluteLeft.linkTo(parent.absoluteLeft)
+                        absoluteRight.linkTo(topRightControls.absoluteLeft)
                     },
                 ) {
                     CompositionLocalProvider(LocalLayoutDirection provides appLayoutDirection) {

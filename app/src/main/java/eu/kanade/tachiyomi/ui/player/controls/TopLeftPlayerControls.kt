@@ -68,7 +68,13 @@ fun TopLeftPlayerControls(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.mediumSmall),
+        // The group sits on the physical left edge in every language. Its own order is the interface's
+        // - under Arabic the way back is at the group's right end, which is the arrow that points the
+        // way it always did - and only where the group sits is absolute.
+        horizontalArrangement = Arrangement.spacedBy(
+            MaterialTheme.padding.mediumSmall,
+            Alignment.End,
+        ),
     ) {
         ControlsButton(
             icon = Icons.AutoMirrored.Default.ArrowBack,
