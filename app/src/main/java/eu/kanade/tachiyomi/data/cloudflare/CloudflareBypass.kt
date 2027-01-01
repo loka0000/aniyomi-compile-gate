@@ -683,9 +683,15 @@ object CloudflareBypass {
         url.toHttpUrlOrNull()?.host?.let { hostAgents[it] = userAgent }
         val value = clearance(url)?.substringAfter("$CLEARANCE_COOKIE=") ?: return
         runCatching {
+            // One line per site, not per address: a site cleared again later replaces its own line
+            // rather than adding a second one, so the window is measured from the clearance that is
+            // in force now and the hundred-line budget is per site instead of per page he read.
+            val host = hostOf(url)
             val stored = features.cloudflareSavedClearance().get()
                 .split('\n')
-                .filter { it.isNotBlank() && !it.startsWith("$url\t") }
+                .filter { line ->
+                    line.isNotBlank() && (host == null || hostOf(line.substringBefore('\t')) != host)
+                }
                 .toMutableList()
             stored += "$url\t$value\t$userAgent\t${now()}"
             features.cloudflareSavedClearance().set(stored.takeLast(MAX_SAVED_CLEARANCES).joinToString("\n"))
