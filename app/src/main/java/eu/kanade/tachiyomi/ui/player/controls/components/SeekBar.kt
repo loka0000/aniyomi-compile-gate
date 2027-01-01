@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,6 +121,11 @@ fun SeekbarWithTimers(
 
     val clickEvent = LocalPlayerButtonsClickEvent.current
     val haptic = LocalHapticFeedback.current
+    // The length is read through a holder rather than used as a key: the engine re-emits it several
+    // times a second, and keying the gesture on it tore the pointer input down and rebuilt it under
+    // his finger - which cancelled the hold, cleared the dragged mark (the mark shaking) and handed
+    // the moves to the seeker (the bar following his finger instead of the mark).
+    val currentDuration by rememberUpdatedState(duration)
     val playedColor = MaterialTheme.colorScheme.primary
     // The mark being dragged, or null when it is where it is set. A long press on the bar starts a
     // drag only when it lands on the mark itself: the rest of the bar keeps its own gestures.
@@ -157,7 +163,7 @@ fun SeekbarWithTimers(
                 // mark, and anything else is left to the seeker untouched. A target of its own over
                 // the bar swallowed the bar's taps inside its strip, and taking the drag after the
                 // seeker had it scrubbed the video instead.
-                .pointerInput(watchedFraction, duration) {
+                .pointerInput(watchedFraction) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         // The controls must not leave composition under his finger: the auto-hide
@@ -214,7 +220,7 @@ fun SeekbarWithTimers(
                                     ) {
                                         scrubbing = true
                                         driveSeek(
-                                            markFraction(change.position.x, barWidthPx, inset) * duration,
+                                            markFraction(change.position.x, barWidthPx, inset) * currentDuration,
                                         )
                                     }
                                 }
@@ -225,20 +231,20 @@ fun SeekbarWithTimers(
                         if (tap) {
                             // A tap inside the band seeks to that point, exactly as a tap anywhere
                             // else on the bar does. Nothing is stored, so no mark is written by it.
-                            val target = at * duration
+                            val target = at * currentDuration
                             driveSeek(target)
                             onValueChangeFinished(target)
                             return@awaitEachGesture
                         }
                         if (scrubbing) {
                             // A quick drag: follow it to the release, then commit the seek.
-                            var target = at * duration
+                            var target = at * currentDuration
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
                                 event.changes.forEach { it.consume() }
                                 keepControlsAlive()
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                target = markFraction(change.position.x, barWidthPx, inset) * duration
+                                target = markFraction(change.position.x, barWidthPx, inset) * currentDuration
                                 driveSeek(target)
                                 if (change.changedToUpIgnoreConsumed()) break
                             }
