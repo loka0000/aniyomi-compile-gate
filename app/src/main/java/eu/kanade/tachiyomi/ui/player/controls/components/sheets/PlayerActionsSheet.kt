@@ -70,11 +70,23 @@ fun PlayerActionsSheet(
     coverBarEnabled: Boolean,
     speedBoostActive: Boolean,
     engineType: PlayerEngineType,
+    /** Whether this video can have each of the buttons that depend on it at all. */
+    qualityChoiceAvailable: Boolean = true,
+    subtitleDelaySupported: Boolean = true,
+    isPipAvailable: Boolean = true,
+    engineSwitchAvailable: Boolean = true,
     onRunAction: (PlayerAction) -> Unit,
     onToggleShown: (PlayerAction) -> Unit,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    fun drawsForThisVideo(action: PlayerAction): Boolean = when (action) {
+        PlayerAction.Quality -> qualityChoiceAvailable
+        PlayerAction.SubtitleDelay -> subtitleDelaySupported
+        PlayerAction.Pip -> isPipAvailable
+        PlayerAction.EngineSwitch -> engineSwitchAvailable
+        else -> true
+    }
     PlayerSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
@@ -138,14 +150,21 @@ fun PlayerActionsSheet(
                         } else {
                             action.name in shownActions
                         },
-                        state = actionState(
-                            action,
-                            speed,
-                            autoPlayEnabled,
-                            coverBarEnabled,
-                            speedBoostActive,
-                            engineType,
-                        ),
+                        state = if (drawsForThisVideo(action)) {
+                            actionState(
+                                action,
+                                speed,
+                                autoPlayEnabled,
+                                coverBarEnabled,
+                                speedBoostActive,
+                                engineType,
+                            )
+                        } else {
+                            // Ticked and nothing appeared is the complaint he makes most. The row keeps
+                            // its checkbox - the choice is his and stands for the next video - and says
+                            // here that this video has no such button.
+                            stringResource(AYMR.strings.player_action_no_button_here)
+                        },
                         onClick = {
                             onRunAction(action)
                             // The list closes for an option that does something here. One that

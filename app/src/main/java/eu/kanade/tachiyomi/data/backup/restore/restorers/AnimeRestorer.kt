@@ -229,8 +229,12 @@ class AnimeRestorer(
                     updatedEpisode = updatedEpisode.copy(seen = true)
                 }
                 if (
-                    progress(dbEpisode.lastSecondSeen, dbEpisode.totalSeconds) >
-                    progress(updatedEpisode.lastSecondSeen, updatedEpisode.totalSeconds)
+                    furtherAhead(
+                        dbEpisode.lastSecondSeen,
+                        dbEpisode.totalSeconds,
+                        updatedEpisode.lastSecondSeen,
+                        updatedEpisode.totalSeconds,
+                    )
                 ) {
                     updatedEpisode = updatedEpisode.copy(
                         lastSecondSeen = dbEpisode.lastSecondSeen,
@@ -319,11 +323,23 @@ class AnimeRestorer(
     }
 
     /**
-     * How far into an episode a position is: a fraction of its length, or the raw position when the
-     * length is not known, so two positions can be compared whichever one is longer.
+     * Whether the stored position is further into the episode than the one being restored.
+     *
+     * Both are read in one unit: a fraction of the length when both lengths are known, and the raw
+     * positions when one of them is not - there is nothing to take a fraction of then, and comparing
+     * a fraction with a raw position let a backup row with no length beat a stored half of a known
+     * one. It decides a resume point, never a watched flag.
      */
-    private fun progress(position: Long, totalSeconds: Long): Double =
-        if (totalSeconds > 0) position.toDouble() / totalSeconds else position.toDouble()
+    private fun furtherAhead(
+        storedPosition: Long,
+        storedTotal: Long,
+        otherPosition: Long,
+        otherTotal: Long,
+    ): Boolean = if (storedTotal > 0 && otherTotal > 0) {
+        storedPosition.toDouble() / storedTotal > otherPosition.toDouble() / otherTotal
+    } else {
+        storedPosition > otherPosition
+    }
 
     private suspend fun updateExistingEpisodes(episodes: List<Episode>) {
         handler.await(true) {

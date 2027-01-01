@@ -886,6 +886,10 @@ fun PlayerControls(
             coverBarEnabled = coverBarEnabled,
             speedBoostActive = speedBoostActive,
             engineType = engineType,
+            qualityChoiceAvailable = qualityChoiceAvailable,
+            subtitleDelaySupported = true,
+            isPipAvailable = activity.isPipSupportedAndEnabled,
+            engineSwitchAvailable = onSwitchEngine != null,
             onRunPlayerAction = runPlayerAction,
             onToggleShownAction = toggleShownAction,
         )

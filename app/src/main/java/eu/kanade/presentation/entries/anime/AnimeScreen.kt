@@ -2245,7 +2245,13 @@ private fun resolveNextAiring(
     }
     // 2. the series' own value, which is the moment when it has one - and only when that moment is near
     // enough to be a next episode at all.
-    if (state.airingAtMillis > 0L && nextEpisodeIsPlausible(state.airingAtMillis)) {
+    // The bar's own reader asks two questions of this value, plausibility and whether the moment is
+    // still ahead. Asking only the first here drew a next-episode date on the card for an episode
+    // that had already aired, with no countdown beside the site name to match it.
+    if (state.airingAtMillis > 0L &&
+        nextEpisodeIsPlausible(state.airingAtMillis) &&
+        airingStillAhead(state.airingAtMillis, state.nextAiringDateOnly)
+    ) {
         return formatAirDate(state.airingAtMillis) to
             waitText(AiringTarget(state.airingAtMillis, state.nextAiringDateOnly))
     }

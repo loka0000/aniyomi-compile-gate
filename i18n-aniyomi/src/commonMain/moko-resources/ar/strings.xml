@@ -222,6 +222,7 @@
     <string name="player_actions_hint">اضغط على الخيار لاستخدامه، وعلّم عليه ليظهر زرّه على الشاشة، وأزل العلامة ليختفي.</string>
     <string name="player_action_hide">إخفاء</string>
     <string name="player_action_pinned">مثبّت على الشاشة</string>
+    <string name="player_action_no_button_here">مفيش زر للفيديو ده</string>
     <string name="player_action_on">مفعّل</string>
     <string name="player_action_lock">قفل الأزرار</string>
     <string name="player_action_rotate">تدوير الشاشة</string>

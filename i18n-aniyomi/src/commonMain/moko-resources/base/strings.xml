@@ -364,6 +364,7 @@
     <string name="player_actions_hint">Press an option to use it. Tick it to keep its button on the screen, untick it to take it off.</string>
     <string name="player_action_hide">Hide</string>
     <string name="player_action_pinned">On the screen</string>
+    <string name="player_action_no_button_here">No button for this video</string>
     <string name="player_action_on">On</string>
     <string name="player_action_lock">Lock the buttons</string>
     <string name="player_action_rotate">Rotate the screen</string>
