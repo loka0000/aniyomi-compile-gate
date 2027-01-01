@@ -60,6 +60,18 @@ object CloudStreamBridge {
     /** Every provider of every installed plugin, as sources the app can use. */
     val sources: StateFlow<List<AnimeSource>> = _sources.asStateFlow()
 
+    private val _iconUrls = MutableStateFlow<Map<Long, String>>(emptyMap())
+
+    /**
+     * Each provider's icon url by source id.
+     *
+     * The browse page draws a source it read off the database - an id, a name and a language - and
+     * not the provider object, so asking that row to cast itself back to [CloudStreamSource] answered
+     * nothing and every provider kept the default book. An extension's icon is looked up by id for
+     * the same reason; this is the bridge's half of that lookup.
+     */
+    val iconUrls: StateFlow<Map<Long, String>> = _iconUrls.asStateFlow()
+
     private val _repositories = MutableStateFlow<List<CloudStreamRepo>>(emptyList())
     val repositories: StateFlow<List<CloudStreamRepo>> = _repositories.asStateFlow()
 
@@ -85,6 +97,9 @@ object CloudStreamBridge {
     val loadProblems: StateFlow<Map<String, PluginProblem>> = _loadProblems.asStateFlow()
 
     private var started = false
+
+    /** Repositories already asked for their icons in this run, so a dead one is asked once. */
+    private val iconRepositoriesTried = mutableSetOf<String>()
 
     val isEnabled: Boolean get() = preferences.enabled().get()
 
@@ -270,8 +285,20 @@ object CloudStreamBridge {
         scope.launch { reload() }
     }
 
-    /** Loads every installed plugin again and publishes the providers as sources. */
+    /**
+     * Loads every installed plugin again and publishes the providers as sources.
+     *
+     * The providers are published before anything is asked of a repository, so a slow or dead one
+     * cannot hold the list back, and the icons a plugin was installed without are filled in
+     * afterwards and published on their own.
+     */
     suspend fun reload() = withContext(Dispatchers.IO) {
+        loadSources()
+        if (fillMissingIcons()) loadSources()
+    }
+
+    /** Reads the installed plugins, loads them, and publishes their providers and their icons. */
+    private suspend fun loadSources() = withContext(Dispatchers.IO) {
         val plugins = InstalledCloudStreamPlugin.parseList(preferences.plugins().get())
         _installed.value = plugins
         if (!isEnabled) {
@@ -279,6 +306,7 @@ object CloudStreamBridge {
             // being asked under a bridge that was off.
             forgetLoaded(plugins.map { it.path }.toSet())
             _sources.value = emptyList()
+            _iconUrls.value = emptyMap()
             _providerCounts.value = emptyMap()
             _loadProblems.value = emptyMap()
             return@withContext
@@ -305,8 +333,58 @@ object CloudStreamBridge {
             result.problem?.let { problems[plugin.internalName] = it }
         }
         _sources.value = loaded
+        _iconUrls.value = loaded
+            .mapNotNull { source ->
+                val provider = source as? CloudStreamSource ?: return@mapNotNull null
+                provider.iconUrl?.let { url -> provider.id to url }
+            }
+            .toMap()
         _providerCounts.value = counts
         _loadProblems.value = problems
+    }
+
+    /**
+     * Writes down the icon each installed plugin's repository states, for the plugins that have none.
+     *
+     * A plugin installed before the bridge kept its icon has no icon url on record, and nothing ever
+     * asked the repository again, so its row kept the default book for good. Only the missing ones are
+     * asked for, once, and only a repository's plugin list is read: nothing is installed, removed or
+     * published here, and a repository that will not answer leaves its plugins exactly as they were
+     * rather than raising a failure the store screen would have to explain.
+     *
+     * @return whether anything was written down, so the caller can publish the providers again.
+     */
+    private fun fillMissingIcons(): Boolean {
+        val plugins = InstalledCloudStreamPlugin.parseList(preferences.plugins().get())
+        val missing = plugins.filter { it.iconUrl.isNullOrBlank() }
+        if (missing.isEmpty()) return false
+        val repositories = readRepositories()
+        val found = mutableMapOf<String, String>()
+        missing.map { it.repoUrl }.distinct().forEach { repoUrl ->
+            if (!iconRepositoriesTried.add(repoUrl)) return@forEach
+            val repo = repositories.firstOrNull { it.url == repoUrl } ?: return@forEach
+            repo.pluginLists.forEach { list ->
+                runCatching {
+                    val text = (fetch(resolve(repo.url, list)) as? Fetch.Ok)?.text ?: return@runCatching
+                    CloudStreamPluginInfo.parseList(repo.url, text).forEach { info ->
+                        info.iconUrl?.let { url -> found[info.internalName] = url }
+                    }
+                }.onFailure { throwable ->
+                    logcat(LogPriority.DEBUG, throwable) { "${repo.url}: no icon list" }
+                }
+            }
+        }
+        if (found.isEmpty()) return false
+        val updated = plugins.map { plugin ->
+            if (!plugin.iconUrl.isNullOrBlank()) {
+                plugin
+            } else {
+                found[plugin.internalName]?.let { url -> plugin.copy(iconUrl = url) } ?: plugin
+            }
+        }
+        if (updated == plugins) return false
+        savePlugins(updated)
+        return true
     }
 
     /** Whether this provider was registered by one of these plugin files. */

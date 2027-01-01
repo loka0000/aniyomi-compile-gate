@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
@@ -29,6 +30,7 @@ import coil3.compose.AsyncImage
 import eu.kanade.domain.source.anime.model.icon
 import eu.kanade.presentation.util.rememberResourceBitmapPainter
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.cloudstream.CloudStreamBridge
 import eu.kanade.tachiyomi.cloudstream.CloudStreamSource
 import eu.kanade.tachiyomi.extension.anime.model.AnimeExtension
 import eu.kanade.tachiyomi.extension.anime.util.AnimeExtensionLoader
@@ -47,9 +49,12 @@ fun AnimeSourceIcon(
 ) {
     val icon = source.icon
     // A CloudStream plugin is not an installed package, so it has no icon to read off the system: the
-    // repository states one per plugin, and that is what CloudStream itself draws. It is loaded from
-    // its own url, and a plugin whose repository states none keeps the default icon.
-    val pluginIcon = (source as? CloudStreamSource)?.iconUrl
+    // repository states one per plugin, and that is what CloudStream itself draws. The row holds a
+    // source read off the database rather than the provider itself, so the icon is looked up by id -
+    // the same way an extension's is - and the cast is kept for the places that do hold the provider.
+    // A plugin whose repository states no icon keeps the default.
+    val bridgeIcons by CloudStreamBridge.iconUrls.collectAsState()
+    val pluginIcon = (source as? CloudStreamSource)?.iconUrl ?: bridgeIcons[source.id]
 
     when {
         source.isStub && icon == null -> {
