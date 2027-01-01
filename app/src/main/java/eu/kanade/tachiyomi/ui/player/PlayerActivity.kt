@@ -598,9 +598,13 @@ class PlayerActivity : BaseActivity() {
                             val pipOnExit = isPipSupportedAndEnabled &&
                                 viewModel.isPlaying &&
                                 playerPreferences.pipOnExit().get()
-                            if (pipOnExit) {
+                            // The request answers for itself: the framework sends no mode change
+                            // when it refuses one - permission off, split screen, another PiP already
+                            // up - so a mark set before the call stayed true for the rest of the
+                            // activity and leaving never paused again. Refused, the back press
+                            // finishes the player as it would with the setting off.
+                            if (pipOnExit && enterPictureInPictureMode(createPipParams())) {
                                 enteringPip = true
-                                enterPictureInPictureMode(createPipParams())
                             } else {
                                 finish()
                             }
@@ -911,8 +915,7 @@ class PlayerActivity : BaseActivity() {
 
     override fun onUserLeaveHint() {
         if (isPipSupportedAndEnabled && viewModel.isPlaying && playerPreferences.pipOnExit().get()) {
-            enteringPip = true
-            enterPictureInPictureMode()
+            enteringPip = enterPictureInPictureMode()
         }
         super.onUserLeaveHint()
     }
@@ -931,9 +934,10 @@ class PlayerActivity : BaseActivity() {
                 panelOpen -> viewModel.showPanel(Panels.None)
                 else -> viewModel.showDialog(Dialogs.None)
             }
-        } else if (isPipSupportedAndEnabled && viewModel.isPlaying && playerPreferences.pipOnExit().get()) {
-            enteringPip = true
+        } else if (isPipSupportedAndEnabled && viewModel.isPlaying && playerPreferences.pipOnExit().get() &&
             enterPictureInPictureMode()
+        ) {
+            enteringPip = true
         } else {
             super.onBackPressed()
         }
