@@ -4149,10 +4149,21 @@ class PlayerViewModel @JvmOverloads constructor(
 
         // Without a length there is no end to have reached.
         if (totalSeconds <= 0L) return
-        // Reaching the mark here decides nothing. He asked for the decision to be made when he
-        // leaves the player, from the position at that moment: an episode that reached the mark and
-        // was then rewound is not a watched episode, and latching it at the moment of crossing said
-        // it was. The download ahead still runs from this position, which is a separate question.
+        // Reaching the mark marks the episode watched here, at the moment it happens. The decision
+        // used to be deferred to leaving the player on his own earlier instruction, and he has
+        // overruled it from the phone: an episode he watched past the mark was not marked watched at
+        // all, and the row was never written. Once it is marked it stays marked - a rewind after the
+        // crossing does not take it back. Only the seen flag is written here: the rest of the
+        // end-of-episode work (the tracker, the duplicate mark, the deletions and the next episode)
+        // still runs as he leaves, so nothing deletes the file that is playing.
+        if (!currentEp.seen && reachedEnd(seconds, totalSeconds, watchedFraction())) {
+            currentEp.seen = true
+            val watched = currentEp
+            viewModelScope.launchNonCancellable {
+                runCatching { updateEpisode.await(EpisodeUpdate(id = watched.id!!, seen = true)) }
+            }
+        }
+        // The download ahead still runs from this position, which is a separate question.
         afterTheSecond(seconds, totalSeconds, completed = false)
     }
 
