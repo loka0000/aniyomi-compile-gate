@@ -7,7 +7,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.entries.anime.repository.AnimeRepository
 import tachiyomi.domain.feature.service.FeaturePreferences
+import tachiyomi.domain.items.episode.repository.EpisodeRepository
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
@@ -416,16 +418,47 @@ object PartialStreamServer {
             return take
         }
 
+        /**
+         * Whether this episode is a finished download and not a cancelled one.
+         *
+         * A state file that is gone means one of two things, and they must not be answered alike:
+         * the download finished and its bytes were moved into the downloads folder, where this
+         * stream's open handle still reads them, or it was cancelled and the partial directory was
+         * cleared under it, where the same handle reads the zeros the downloader preallocated up to
+         * the whole length. Asked only while the answer is no: a stream that has found out it is
+         * finished does not ask again.
+         */
+        private var finishedOnDisk = false
+
+        private fun downloadIsFinished(): Boolean = runCatching {
+            val episodeId = key.toLongOrNull() ?: return@runCatching false
+            val episode = runBlocking { Injekt.get<EpisodeRepository>().getEpisodeById(episodeId) }
+                ?: return@runCatching false
+            val anime = runBlocking { Injekt.get<AnimeRepository>().getAnimeById(episode.animeId) }
+            Injekt.get<AnimeDownloadManager>().isEpisodeDownloaded(
+                episode.name,
+                episode.scanlator,
+                anime.title,
+                anime.source,
+            )
+        }.getOrDefault(false)
+
         /** How far the file is fetched without a gap from [position]. */
         private fun frontier(): Long {
-            // No state file means the download's own bookkeeping is gone: it finished (and the file
-            // on disk is complete) or it was cancelled. Answering `position` here made the player
-            // wait the whole idle timeout for a frontier that could never move, and then read EOF
-            // and treat the episode as finished - which is what happened in the moment a download
-            // completed under a playing episode. The bytes come from the file itself, so claiming
-            // the whole length is safe: a file that really is short still reads to its own end.
-            val state = store.load(key) ?: return total
-            return state.coversFrom(position)
+            val state = store.load(key)
+            if (state != null) return state.coversFrom(position)
+            // No state file means the download's own bookkeeping is gone, and the two reasons for
+            // that read completely differently through this handle. A finished download moved its
+            // bytes into the downloads folder and the handle still reads them, so the whole length
+            // is the file's own. A cancelled one had its partial directory cleared under the handle,
+            // which then reads the zeros the downloader preallocated up to the whole length: claiming
+            // `total` served those zeros to the end of the episode with a matching Content-Length,
+            // so the picture froze and the audio went silent with no error and no stall to fall back
+            // on, while the position kept moving and downloadedBytes read zero. Answering the
+            // position instead sends the read into awaitFrontier, which sees a download that is no
+            // longer held and throws into the stream fallback where he stands.
+            if (!finishedOnDisk) finishedOnDisk = downloadIsFinished()
+            return if (finishedOnDisk) total else position
         }
 
         /** Waits for the download to move, and gives up when it has not moved for a long time. */
