@@ -60,8 +60,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.withTimeout
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import dev.vivvvek.seeker.Seeker
@@ -158,11 +156,14 @@ fun SeekbarWithTimers(
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = MaterialTheme.padding.small)
-                // The mark's gesture is taken here, on the Initial pass, so it can be taken before
-                // the bar's own: a touch near the mark that is held still becomes a drag of the
-                // mark, and anything else is left to the seeker untouched. A target of its own over
-                // the bar swallowed the bar's taps inside its strip, and taking the drag after the
-                // seeker had it scrubbed the video instead.
+                // The mark's gesture is taken here, on the Initial pass, so it is taken before the
+                // bar's own: a down that lands on the mark belongs to the mark from that first
+                // moment, and the playhead is never driven from it. A down anywhere else is left to
+                // the seeker untouched.
+                //
+                // A hold used to be required first, and that was the bug on his phone: the finger had
+                // to stay still for half a second, and any move before that became a scrub, so a
+                // press-and-drag always moved the playhead and the mark never moved at all.
                 .pointerInput(watchedFraction) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -179,10 +180,6 @@ fun SeekbarWithTimers(
                             lastResetAt = now
                             clickEvent()
                         }
-                        fun driveSeek(target: Float) {
-                            internalSeekPosition = target
-                            onValueChange(target)
-                        }
                         keepControlsAlive()
                         val inset = MARK_TRACK_INSET.toPx()
                         val barWidthPx = size.width.toFloat()
@@ -195,110 +192,50 @@ fun SeekbarWithTimers(
                         val markHere = watchedFraction.coerceAtMost(MARK_VISIBLE_MAX)
                         // Not the mark: this gesture is not ours, and nothing is consumed.
                         if (abs(at - markHere) > MARK_GRAB) return@awaitEachGesture
-                        // The band owns the down, so the seeker never starts underneath it - the two
-                        // of them were fighting for the same gesture. What the finger does next
-                        // decides which of the three it is: a tap seeks to where it landed, a drag
-                        // before the long-press timeout is the scrub the bar would have done, and a
-                        // finger that stays within reach of the down until the timeout grabs the
-                        // mark. The seek is driven here because the seeker was told nothing.
+                        // The mark owns the down from here, so the seeker never starts underneath it,
+                        // and he feels it at once: without that the first sign the grab landed would
+                        // be the mark moving, which needs a move he may not make.
                         down.consume()
-                        val holdSlop = MARK_HOLD_SLOP.toPx()
-                        var tap = false
-                        var scrubbing = false
-                        try {
-                            withTimeout(viewConfiguration.longPressTimeoutMillis) {
-                                while (!tap && !scrubbing) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    event.changes.forEach { it.consume() }
-                                    keepControlsAlive()
-                                    val change = event.changes.firstOrNull { it.id == down.id }
-                                        ?: return@withTimeout
-                                    if (change.changedToUpIgnoreConsumed()) {
-                                        tap = true
-                                    } else if (
-                                        (change.position - down.position).getDistance() > holdSlop
-                                    ) {
-                                        scrubbing = true
-                                        driveSeek(
-                                            markFraction(change.position.x, barWidthPx, inset) * currentDuration,
-                                        )
-                                    }
-                                }
-                            }
-                        } catch (e: TimeoutCancellationException) {
-                            // The hold landed; the mark is grabbed below.
-                        }
-                        if (tap) {
-                            // A tap inside the band seeks to that point, exactly as a tap anywhere
-                            // else on the bar does. Nothing is stored, so no mark is written by it.
-                            val target = at * currentDuration
-                            driveSeek(target)
-                            onValueChangeFinished(target)
-                            return@awaitEachGesture
-                        }
-                        if (scrubbing) {
-                            // A quick drag: follow it to the release, then commit the seek.
-                            var target = at * currentDuration
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                event.changes.forEach { it.consume() }
-                                keepControlsAlive()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                target = markFraction(change.position.x, barWidthPx, inset) * currentDuration
-                                driveSeek(target)
-                                if (change.changedToUpIgnoreConsumed()) break
-                            }
-                            onValueChangeFinished(target)
-                            return@awaitEachGesture
-                        }
-                        // The mark is grabbed, and he feels it: without this the first sign that the
-                        // hold landed was the mark moving, which needs a move he may never make.
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        // From here every move belongs to the mark, and is consumed so the bar does
-                        // not scrub underneath it. Nothing is shown as dragged until the finger
-                        // really moves: setting it when the hold completed made the label jump to
-                        // the snapped value before he had dragged anything.
-                        var raw = watchedFraction
                         // The mark moves over the seeker's own track, so a finger's travel is a
                         // fraction of that width and not of the whole bar.
                         val trackWidthPx = (size.width - 2 * inset).coerceAtLeast(1f)
+                        var raw = watchedFraction
+                        var moved: Float? = null
                         var released = false
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (change.changedToUpIgnoreConsumed()) {
-                                    event.changes.forEach { it.consume() }
-                                    released = true
-                                    break
-                                }
-                                // Read before the consume: Compose reports a consumed change's
-                                // movement as zero, so consuming first made every step 0 and the
-                                // mark never moved at all.
-                                val step = change.positionChange().x
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.changedToUpIgnoreConsumed()) {
                                 event.changes.forEach { it.consume() }
-                                keepControlsAlive()
-                                if (step != 0f) {
-                                    raw = (raw + step / trackWidthPx).coerceIn(0f, 1f)
-                                    draggedMark = snapMark(raw)
-                                }
+                                released = true
+                                break
                             }
-                        } finally {
-                            // Only a hold that moved writes, and only when it lands on a different
-                            // mark: a press released in place stores nothing, and what is compared is
-                            // the snapped mark, because the mark in force is not always on the grid -
-                            // an 87% app-wide mark snaps to 85%, and the 100% option to 95%. A pointer
-                            // that was cancelled writes nothing and leaves nothing drawn.
-                            val moved = draggedMark
-                            draggedMark = null
-                            if (released) {
-                                // From a 100% threshold the first step lands on the value the grid
-                                // already gives it, so it is written even when it matches: the series
-                                // mark he just made is the point of the drag.
-                                moved?.let {
-                                    if (it != snapMark(watchedFraction) || watchedFraction >= MARK_VISIBLE_MAX) {
-                                        onWatchedMarkChange(it)
-                                    }
+                            // Read before the consume: Compose reports a consumed change's movement
+                            // as zero, so consuming first made every step 0 and the mark never moved
+                            // at all.
+                            val step = change.positionChange().x
+                            event.changes.forEach { it.consume() }
+                            keepControlsAlive()
+                            if (step != 0f) {
+                                raw = (raw + step / trackWidthPx).coerceIn(0f, 1f)
+                                moved = snapMark(raw)
+                                draggedMark = moved
+                            }
+                        }
+                        // Only a drag that moved writes, and only when it lands on a different mark: a
+                        // press released where it landed stores nothing and seeks nowhere - a tap on
+                        // the mark is a tap on the mark, not on the bar. A pointer that was cancelled
+                        // writes nothing and leaves nothing drawn.
+                        val landed = moved
+                        draggedMark = null
+                        if (released) {
+                            // From a 100% threshold the first step lands on the value the grid already
+                            // gives it, so it is written even when it matches: the series mark he just
+                            // made is the point of the drag.
+                            landed?.let {
+                                if (it != snapMark(watchedFraction) || watchedFraction >= MARK_VISIBLE_MAX) {
+                                    onWatchedMarkChange(it)
                                 }
                             }
                         }
@@ -493,13 +430,6 @@ private fun markX(fraction: Float, width: Float, inset: Float): Float =
 /** The fraction a point on the bar stands for, on the same mapping [markX] draws with. */
 private fun markFraction(x: Float, width: Float, inset: Float): Float =
     ((x - inset) / (width - 2 * inset).coerceAtLeast(1f)).coerceIn(0f, 1f)
-
-/**
- * How far the finger may drift while it is held on the mark, before the hold is given up to the
- * bar's own seek. touchSlop was too strict for a thumb resting on glass: a few dp of drift ended the
- * hold and the seek took the gesture, which read as a long press that did nothing at all.
- */
-private val MARK_HOLD_SLOP = 24.dp
 
 /**
  * A fraction as the 5% step it is nearest to: what a drag of the mark moves in.
