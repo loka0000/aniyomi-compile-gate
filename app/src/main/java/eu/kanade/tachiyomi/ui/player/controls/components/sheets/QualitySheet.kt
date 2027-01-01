@@ -274,6 +274,23 @@ fun QualitySheet(
                     }
                 }
             }
+            // Which list he is arranging, said in words: with one column holding both, the chevrons
+            // alone did not say what was being moved.
+            if (movingServers || movingQualities) {
+                Text(
+                    text = stringResource(
+                        if (movingQualities) {
+                            AYMR.strings.player_order_qualities
+                        } else {
+                            AYMR.strings.player_order_servers
+                        },
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium),
+                )
+            }
+
             AnimatedVisibility(
                 visible = isLoadingHosters,
                 enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
@@ -327,6 +344,25 @@ fun QualitySheet(
                             workingQualityOrder = moved(qualityOrder, names, name, delta)
                         },
                     )
+                } else if (movingQualities) {
+                    // The qualities are not a list of their own in this sheet - they live inside each
+                    // server row and are drawn only when that server is expanded - so arranging them
+                    // used to change nothing he could see and the button read as the servers' one.
+                    // While they are being arranged the sheet is the qualities, all of them, and the
+                    // servers are out of the way until «تم».
+                    QualityOrderContent(
+                        hosterState = hosterState,
+                        qualityOrder = qualityOrder,
+                        onMove = { name, delta ->
+                            val names = hosterState.filterIsInstance<HosterState.Ready>()
+                                .flatMap { it.videoList }
+                                .map { it.videoTitle }
+                                .distinct()
+                                .inSavedOrder(qualityOrder) { it }
+                            workingQualityOrder = moved(qualityOrder, names, name, delta)
+                        },
+                        modifier = modifier.padding(paddingValues = qualitySheetPadding),
+                    )
                 } else {
                     QualitySheetHosterContent(
                         hosterState = hosterState,
@@ -358,6 +394,54 @@ fun QualitySheet(
             }
         }
 
+    }
+}
+
+/**
+ * The qualities, all of them, as one list to arrange.
+ *
+ * A quality is a name shared by every server that offers it - the order is kept by name, which is
+ * what makes one arrangement apply to all of them - so this list is the names themselves, in the
+ * order they are stored, and a move writes that order for the whole sheet.
+ */
+@Composable
+fun QualityOrderContent(
+    hosterState: List<HosterState>,
+    qualityOrder: String,
+    onMove: (name: String, delta: Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val names = hosterState.filterIsInstance<HosterState.Ready>()
+        .flatMap { it.videoList }
+        .map { it.videoTitle }
+        .distinct()
+        .inSavedOrder(qualityOrder) { it }
+    LazyColumn(modifier = modifier.fillMaxWidth()) {
+        itemsIndexed(names) { position, name ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .padding(horizontal = MaterialTheme.padding.small),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // The same eye the quality rows carry, so hiding is where it always was.
+                VisibilityButton(name = name, kind = Visibility.QUALITIES)
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = MaterialTheme.padding.small),
+                )
+                MoveButtons(
+                    onMoveUp = { onMove(name, -1) },
+                    onMoveDown = { onMove(name, 1) },
+                    canMoveUp = position > 0,
+                    canMoveDown = position < names.lastIndex,
+                )
+            }
+        }
     }
 }
 
