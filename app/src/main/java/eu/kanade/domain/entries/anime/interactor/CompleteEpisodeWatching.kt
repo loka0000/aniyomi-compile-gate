@@ -2,6 +2,7 @@ package eu.kanade.domain.entries.anime.interactor
 
 import android.app.Application
 import eu.kanade.domain.base.BasePreferences
+import eu.kanade.domain.source.anime.interactor.GetAnimeIncognitoState
 import eu.kanade.domain.track.anime.interactor.TrackEpisode
 import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadManager
@@ -84,7 +85,10 @@ class CompleteEpisodeWatching(
             }
             ?: return false
         val episode = episodes.firstOrNull { it.id == episodeId } ?: return false
-        val incognito = basePreferences.incognitoMode().get()
+        // The same answer the player uses: the global switch, or this series' extension being
+        // marked incognito. Read globally here, an extension marked incognito still wrote the seen
+        // flag, pushed the tracker and duplicated the mark on the other episodes.
+        val incognito = Injekt.get<GetAnimeIncognitoState>().await(anime.source)
 
         // 1. Seen before anything is queued: the download manager decides what to remove from the row
         // it reads, and an episode still unseen in a series set to keep what has been read can lose
