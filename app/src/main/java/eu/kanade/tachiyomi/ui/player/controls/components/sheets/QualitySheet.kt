@@ -154,6 +154,16 @@ fun QualitySheet(
         val qualityOrder = workingQualityOrder
             ?: (if (qualitiesLocal) siteQualityOrder.ifEmpty { allQualityOrder } else allQualityOrder)
         val serverNames = hosterState.inSavedOrder(serverOrder) { it.name }.map { it.name }
+        // Both lists can be arranged at once - a long press on the other kind of row turns its own
+        // flag on - so the servers are committed by every way out of the arrangement, not only by the
+        // branch that had no scope question to ask.
+        fun commitServers() {
+            workingServerOrder?.let {
+                playerPreferences.lastOrderNetwork().set(network)
+                serverOrderPreference.set(it)
+            }
+            workingServerOrder = null
+        }
 
         Column {
             Row(
@@ -222,6 +232,7 @@ fun QualitySheet(
                                 // would come back the moment the flag was set again.
                                 siteQualityOrderPreference.set("")
                                 qualitiesLocalPreference.set(false)
+                                commitServers()
                                 askingQualityScope = false
                                 workingQualityOrder = null
                                 movingQualities = false
@@ -234,6 +245,7 @@ fun QualitySheet(
                             onClick = {
                                 siteQualityOrderPreference.set(qualityOrder)
                                 qualitiesLocalPreference.set(true)
+                                commitServers()
                                 askingQualityScope = false
                                 workingQualityOrder = null
                                 movingQualities = false
@@ -307,7 +319,7 @@ fun QualitySheet(
                         videoSizes = videoSizes,
                         qualityOrder = qualityOrder,
                         moving = movingQualities,
-                        onLongPress = { movingQualities = true },
+                        onLongPress = { if (!movingServers) movingQualities = true },
                         onMove = { name, delta ->
                             val names = (hosterState.first() as HosterState.Ready).videoList
                                 .inSavedOrder(qualityOrder) { it.videoTitle }
@@ -329,11 +341,14 @@ fun QualitySheet(
                         qualityOrder = qualityOrder,
                         movingServers = movingServers,
                         movingQualities = movingQualities,
-                        onLongPressServer = { movingServers = true },
+                        // Only one list arranges at a time: a long press on the other kind of row
+                        // used to turn its flag on as well, and the arrangement that was not being
+                        // asked about was then the one that got written.
+                        onLongPressServer = { if (!movingQualities) movingServers = true },
                         onMoveServer = { name, delta ->
                             workingServerOrder = moved(serverOrder, serverNames, name, delta)
                         },
-                        onLongPressQuality = { movingQualities = true },
+                        onLongPressQuality = { if (!movingServers) movingQualities = true },
                         onMoveQuality = { name, delta, videos ->
                             val names = videos.inSavedOrder(qualityOrder) { it.videoTitle }.map { it.videoTitle }
                             workingQualityOrder = moved(qualityOrder, names, name, delta)
