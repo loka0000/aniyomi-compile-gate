@@ -56,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -81,11 +82,14 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import eu.kanade.presentation.components.DropdownMenu
+import eu.kanade.presentation.entries.anime.AiringTarget
+import eu.kanade.presentation.entries.anime.nextEpisodeBesideSiteText
 import eu.kanade.presentation.entries.components.DotSeparatorText
 import eu.kanade.presentation.entries.components.ItemCover
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.data.coil.useBackground
+import eu.kanade.presentation.theme.InstinctColors
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import tachiyomi.domain.entries.anime.model.Anime
 import tachiyomi.domain.entries.anime.model.AnimeRelationGroup
@@ -101,6 +105,7 @@ import tachiyomi.presentation.core.util.clickableNoIndication
 import tachiyomi.presentation.core.util.secondaryItemAlpha
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private val whitespaceLineRegex = Regex("[\\r\\n]{2,}", setOf(RegexOption.MULTILINE))
@@ -112,6 +117,7 @@ fun AnimeInfoBox(
     anime: Anime,
     sourceName: String,
     isStubSource: Boolean,
+    nextAiring: AiringTarget?,
     onCoverClick: () -> Unit,
     doSearch: (query: String, global: Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -150,6 +156,7 @@ fun AnimeInfoBox(
                     anime = anime,
                     sourceName = sourceName,
                     isStubSource = isStubSource,
+                    nextAiring = nextAiring,
                     onCoverClick = onCoverClick,
                     doSearch = doSearch,
                 )
@@ -159,6 +166,7 @@ fun AnimeInfoBox(
                     anime = anime,
                     sourceName = sourceName,
                     isStubSource = isStubSource,
+                    nextAiring = nextAiring,
                     onCoverClick = onCoverClick,
                     doSearch = doSearch,
                 )
@@ -389,6 +397,7 @@ private fun AnimeAndSourceTitlesLarge(
     anime: Anime,
     sourceName: String,
     isStubSource: Boolean,
+    nextAiring: AiringTarget?,
     onCoverClick: () -> Unit,
     doSearch: (query: String, global: Boolean) -> Unit,
 ) {
@@ -415,6 +424,7 @@ private fun AnimeAndSourceTitlesLarge(
             status = anime.status,
             sourceName = sourceName,
             isStubSource = isStubSource,
+            nextAiring = nextAiring,
             doSearch = doSearch,
             textAlign = TextAlign.Center,
         )
@@ -427,6 +437,7 @@ private fun AnimeAndSourceTitlesSmall(
     anime: Anime,
     sourceName: String,
     isStubSource: Boolean,
+    nextAiring: AiringTarget?,
     onCoverClick: () -> Unit,
     doSearch: (query: String, global: Boolean) -> Unit,
 ) {
@@ -458,6 +469,7 @@ private fun AnimeAndSourceTitlesSmall(
                 status = anime.status,
                 sourceName = sourceName,
                 isStubSource = isStubSource,
+                nextAiring = nextAiring,
                 doSearch = doSearch,
             )
         }
@@ -472,6 +484,7 @@ private fun ColumnScope.AnimeContentInfo(
     status: Long,
     sourceName: String,
     isStubSource: Boolean,
+    nextAiring: AiringTarget?,
     doSearch: (query: String, global: Boolean) -> Unit,
     textAlign: TextAlign? = LocalTextStyle.current.textAlign,
 ) {
@@ -606,6 +619,42 @@ private fun ColumnScope.AnimeContentInfo(
             )
         }
     }
+
+    // The next episode, right beside the site name he is looking at, in the red the page already uses
+    // for an episode that has not aired. Its own line and not inside the row above: that row is drawn
+    // at half opacity, which would have dulled the red, and a date with a count beside the site name
+    // does not fit on one line on a phone.
+    if (nextAiring != null) {
+        NextEpisodeBesideSite(nextAiring, textAlign)
+    }
+}
+
+/**
+ * The next episode beside the site name: the weekday and the date, and how long is left, in red.
+ *
+ * It ticks while the page is open - the count is what he is watching - and it stops existing the
+ * moment the episode is due, because a count that has run out is not a fact to keep on screen.
+ */
+@Composable
+private fun NextEpisodeBesideSite(
+    nextAiring: AiringTarget,
+    textAlign: TextAlign? = null,
+) {
+    // Half a minute, so the minute figure never sits on a value that has already gone by. Nothing
+    // here touches the player: it is one small state read and one text, on a screen that is idle.
+    val nowMs by produceState(System.currentTimeMillis(), nextAiring) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(30_000L)
+        }
+    }
+    val text = nextEpisodeBesideSiteText(nextAiring, nowMs) ?: return
+    Text(
+        text = text,
+        color = InstinctColors.UpcomingEpisode,
+        style = MaterialTheme.typography.bodyMedium,
+        textAlign = textAlign,
+    )
 }
 
 /** How many lines the entry header's description shows before it is opened. */

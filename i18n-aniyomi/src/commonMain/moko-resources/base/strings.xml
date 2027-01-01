@@ -1069,6 +1069,10 @@
     <string name="parts_wait_hours_two">2 hours</string>
     <string name="parts_wait_hours_few">%1$d hours</string>
     <string name="parts_wait_hours_many">%1$d hours</string>
+    <string name="parts_wait_minute_one">1 minute</string>
+    <string name="parts_wait_minutes_two">2 minutes</string>
+    <string name="parts_wait_minutes_few">%1$d minutes</string>
+    <string name="parts_wait_minutes_many">%1$d minutes</string>
     <string name="parts_started">started %1$s</string>
     <string name="guide_line_remove_title">Remove this line?</string>
     <string name="guide_line_remove_text">The line is taken out of the guide. The series itself is not changed.</string>

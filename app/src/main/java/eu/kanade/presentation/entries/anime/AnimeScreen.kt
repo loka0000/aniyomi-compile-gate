@@ -621,6 +621,7 @@ private fun AnimeScreenSmallImpl(
                             anime = state.anime,
                             sourceName = remember { state.source.getNameForAnimeInfo() },
                             isStubSource = remember { state.source is StubAnimeSource },
+                            nextAiring = nextAiringTarget(state, availabilityCard),
                             onCoverClick = onCoverClicked,
                             doSearch = onSearch,
                             modifier = Modifier.ignorePadding(offsetGridPaddingPx),
@@ -1074,6 +1075,7 @@ fun AnimeScreenLargeImpl(
                                 anime = state.anime,
                                 sourceName = remember { state.source.getNameForAnimeInfo() },
                                 isStubSource = remember { state.source is StubAnimeSource },
+                                nextAiring = nextAiringTarget(state, availabilityCard),
                                 onCoverClick = onCoverClicked,
                                 doSearch = onSearch,
                             )
@@ -2131,6 +2133,33 @@ private fun nextEpisodeCountdown(
     state: AnimeScreenModel.State.Success,
     card: Availability? = null,
 ): String? = resolveNextAiring(state, card).second
+
+/**
+ * The moment the next episode lands, in the same order the gold box resolves it, for the red line beside
+ * the site name: the drawn part the seasons come from, then the series' own airing value, then TMDB.
+ *
+ * The order is the box's, not a second opinion: the line and the box sit on one screen, and two answers
+ * about one episode is the complaint this whole block of work started from. A moment that has already
+ * gone by is not a next episode, so it falls through to the next source instead of being drawn as one.
+ */
+private fun nextAiringTarget(
+    state: AnimeScreenModel.State.Success,
+    card: Availability?,
+    nowMs: Long = System.currentTimeMillis(),
+): AiringTarget? {
+    val part = card?.parts
+        ?.flatMap { season -> season.parts }
+        ?.filter { part -> part.nextAirDate != null && !isPastDay(part.nextAirDate) }
+        ?.minByOrNull { part -> part.nextAirDate.orEmpty() }
+    part?.nextAirMillis?.takeIf { it > nowMs }?.let { return AiringTarget(it, dateOnly = false) }
+    part?.nextAirDate?.let { dateOnlyMillis(it) }?.let { return AiringTarget(it, dateOnly = true) }
+    if (state.airingAtMillis > 0L) {
+        return AiringTarget(state.airingAtMillis, state.nextAiringDateOnly)
+    }
+    card?.nextEpisodeAirDate?.takeIf { it.isNotBlank() }?.let { dateOnlyMillis(it) }
+        ?.let { return AiringTarget(it, dateOnly = true) }
+    return null
+}
 
 /**
  * The next episode's day and its countdown, resolved once and from the same step of one order, so the

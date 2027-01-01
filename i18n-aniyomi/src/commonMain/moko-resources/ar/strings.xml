@@ -959,6 +959,10 @@
     <string name="parts_wait_hours_two">ساعتين</string>
     <string name="parts_wait_hours_few">%1$d ساعات</string>
     <string name="parts_wait_hours_many">%1$d ساعة</string>
+    <string name="parts_wait_minute_one">دقيقة واحدة</string>
+    <string name="parts_wait_minutes_two">دقيقتين</string>
+    <string name="parts_wait_minutes_few">%1$d دقايق</string>
+    <string name="parts_wait_minutes_many">%1$d دقيقة</string>
     <string name="parts_started">بدأ %1$s</string>
     <string name="guide_line_remove_title">مسح السطر؟</string>
     <string name="guide_line_remove_text">السطر هيتشال من الدليل بس. المسلسل نفسه مش هيتغير.</string>

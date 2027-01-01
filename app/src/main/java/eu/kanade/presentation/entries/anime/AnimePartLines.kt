@@ -267,6 +267,101 @@ fun waitText(left: Duration): String {
     return stringResource(AYMR.strings.parts_wait_left, joined)
 }
 
+/**
+ * The red line beside the site name: when the next episode lands, and how long is left, in figures that
+ * go down while the page is open.
+ *
+ * The date is always there and the count is added only while there is something to count, so a line can
+ * never promise a moment it cannot name. What the count says depends on how far away the episode is,
+ * because the same unit is not useful at every distance: under a day it counts hours and minutes like a
+ * timer, under a week days and hours, and further out whole days - an episode eleven days away does not
+ * need its hours. A source that states a day and no time counts whole days only: the hour it would count
+ * to is an hour nobody stated.
+ *
+ * [nowMs] is passed in so the caller can tick it; the line goes down on its own while the page is open.
+ */
+@Composable
+fun nextEpisodeBesideSiteText(target: AiringTarget, nowMs: Long): String? {
+    val zone = ZoneId.systemDefault()
+    val airing = Instant.ofEpochMilli(target.atMillis).atZone(zone)
+    val dateText = besideSiteDate(airing)
+    if (target.dateOnly) {
+        val days = java.time.temporal.ChronoUnit.DAYS.between(
+            Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate(),
+            airing.toLocalDate(),
+        )
+        if (days < 0L) return null
+        if (days == 0L) {
+            return dateText + FACT_SEPARATOR + stringResource(AYMR.strings.next_episode_countdown_soon)
+        }
+        return dateText + FACT_SEPARATOR +
+            stringResource(AYMR.strings.parts_wait_left, countPhrase(days, days = true))
+    }
+    val left = target.atMillis - nowMs
+    if (left <= 0L) return null
+    val totalMinutes = left / 60_000L
+    if (totalMinutes <= 0L) {
+        return dateText + FACT_SEPARATOR + stringResource(AYMR.strings.next_episode_countdown_soon)
+    }
+    if (left < ONE_DAY_MS) {
+        val hours = totalMinutes / 60L
+        val minutes = totalMinutes % 60L
+        val hourPart = if (hours > 0L) countPhrase(hours, days = false) else null
+        val minutePart = if (minutes > 0L) minutePhrase(minutes) else null
+        val joined = when {
+            hourPart != null && minutePart != null -> stringResource(AYMR.strings.parts_wait_and, hourPart, minutePart)
+            hourPart != null -> hourPart
+            else -> minutePart.orEmpty()
+        }
+        return dateText + FACT_SEPARATOR + stringResource(AYMR.strings.parts_wait_left, joined)
+    }
+    val totalHours = left / 3_600_000L
+    val days = totalHours / 24L
+    // A week out, the hours stop being useful: the line says the day it lands and how many days away
+    // it is, and nothing finer.
+    if (totalHours >= SEVEN_DAYS_IN_HOURS) {
+        return dateText + FACT_SEPARATOR +
+            stringResource(AYMR.strings.parts_wait_left, countPhrase(days, days = true))
+    }
+    val hours = totalHours % 24L
+    val dayPart = countPhrase(days, days = true)
+    val joined = if (hours > 0L) {
+        stringResource(AYMR.strings.parts_wait_and, dayPart, countPhrase(hours, days = false))
+    } else {
+        dayPart
+    }
+    return dateText + FACT_SEPARATOR + stringResource(AYMR.strings.parts_wait_left, joined)
+}
+
+/** A day, and seven of them, in the unit the count above works in. */
+private const val ONE_DAY_MS = 24L * 60L * 60L * 1000L
+private const val SEVEN_DAYS_IN_HOURS = 7L * 24L
+
+/**
+ * The weekday and the date, in the form the rest of the page writes a date in: the weekday first as a
+ * word, then the day and the month. No year while it is this year - a next episode is never that far.
+ */
+private fun besideSiteDate(airing: java.time.ZonedDateTime): String {
+    val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0]
+        ?: java.util.Locale.getDefault()
+    val now = java.time.ZonedDateTime.now()
+    val pattern = when {
+        airing.year != now.year -> "EEEE d MMM yyyy"
+        airing.monthValue == now.monthValue -> "EEEE d/M"
+        else -> "EEEE d MMM"
+    }
+    return airing.format(java.time.format.DateTimeFormatter.ofPattern(pattern, locale))
+}
+
+/** The count of minutes with the noun that agrees with it, the same buckets the hours use. */
+@Composable
+private fun minutePhrase(count: Long): String = when {
+    count == 1L -> stringResource(AYMR.strings.parts_wait_minute_one)
+    count == 2L -> stringResource(AYMR.strings.parts_wait_minutes_two)
+    count <= 10L -> stringResource(AYMR.strings.parts_wait_minutes_few, count)
+    else -> stringResource(AYMR.strings.parts_wait_minutes_many, count)
+}
+
 /** The count with the noun that agrees with it, without the «باقي» prefix the season lines carry. */
 @Composable
 private fun countPhrase(count: Long, days: Boolean): String = when {
