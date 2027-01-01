@@ -143,7 +143,6 @@ fun TopRightPlayerControls(
                             formatEpisodeNumber(playbackSpeed.toDouble()),
                         ),
                         onClick = { onRunAction(action) },
-                        onLongClick = longPress,
                         color = when {
                             speedBoostActive -> MaterialTheme.colorScheme.primary
                             // Asked for, not yet answered: faint until the set says what it plays at.
@@ -177,7 +176,6 @@ fun TopRightPlayerControls(
                     ControlsButton(
                         icon = Icons.Default.CropLandscape,
                         onClick = { onRunAction(action) },
-                        onLongClick = longPress,
                         // Lit while the bar is on the screen, and lit the same way when it is locked:
                         // the button is the way back to moving it, so it never looks dead.
                         color = if (coverBarEnabled || coverBarLocked) {
