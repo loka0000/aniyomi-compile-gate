@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.download.anime
 
 import android.content.Context
+import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.delay
@@ -10,6 +11,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.entries.anime.repository.AnimeRepository
 import tachiyomi.domain.feature.service.FeaturePreferences
 import tachiyomi.domain.items.episode.repository.EpisodeRepository
+import tachiyomi.domain.source.anime.service.AnimeSourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
@@ -236,9 +238,13 @@ object PartialStreamServer {
             val state = store.load(key)
             if (state == null) {
                 // The download finished under the player and its bytes were moved into the downloads
-                // folder, so there is no partial left to serve - or it was cancelled and cleared. The
-                // segment path already answers this with the source's own address, and a 404 here
-                // made the player error and re-open over the network from a standing start on a seek.
+                // folder, or it was cancelled and cleared. A finished episode is answered from that
+                // file: a seek in a fully downloaded episode must not need the network - he may be on
+                // a train with no signal - and a redirect would not do it, because the player's http
+                // source cannot follow one out of http.
+                joinedFile(id)?.let { return serveLocal(session, it) }
+                // Nothing local to play: the source's own address, which is what the segment path
+                // answers with, and a 404 when even that is unknown.
                 val remote = online[id]
                     ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "no")
                 return newFixedLengthResponse(Response.Status.REDIRECT, MIME_PLAINTEXT, "").apply {
@@ -316,6 +322,108 @@ object PartialStreamServer {
             response.addHeader("Accept-Ranges", "bytes")
             return response
         }
+
+        /** Finished downloads by episode, so a seek does not ask the database on every request. */
+        private val joined = java.util.concurrent.ConcurrentHashMap<Long, UniFile>()
+
+        /**
+         * The joined file of [id] when it is a finished download, or null when it is not one.
+         *
+         * The positive answer is kept: a file does not stop being a finished download while the
+         * episode is open. A no is not kept, so a download that finishes while the player waits for
+         * it is still found by the next request.
+         */
+        private fun joinedFile(id: Long): UniFile? {
+            joined[id]?.let { return it }
+            val found = runCatching {
+                val episode = runBlocking { Injekt.get<EpisodeRepository>().getEpisodeById(id) }
+                    ?: return@runCatching null
+                val anime = runBlocking { Injekt.get<AnimeRepository>().getAnimeById(episode.animeId) }
+                val downloaded = Injekt.get<AnimeDownloadManager>().isEpisodeDownloaded(
+                    episode.name,
+                    episode.scanlator,
+                    anime.title,
+                    anime.source,
+                )
+                if (!downloaded) return@runCatching null
+                val source = Injekt.get<AnimeSourceManager>().getOrStub(anime.source)
+                Injekt.get<AnimeDownloadProvider>()
+                    .findEpisodeDir(episode.name, episode.scanlator, anime.title, source)
+                    ?.listFiles()
+                    ?.firstOrNull { "video" in it.type.orEmpty() }
+            }.getOrNull() ?: return null
+            joined[id] = found
+            return found
+        }
+
+        /**
+         * One finished download, answered from the phone's own file.
+         *
+         * The same range rules the partial path follows, over a file that is complete: nothing is
+         * waited for, because nothing more is coming.
+         */
+        private fun serveLocal(session: IHTTPSession, file: UniFile): Response {
+            val length = file.length()
+            if (length <= 0L) return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "no")
+            val spec = session.headers["range"]?.substringAfter("bytes=", "")?.substringBefore(',')
+            val start = spec?.substringBefore('-')?.toLongOrNull() ?: 0L
+            val requestedEnd = spec?.substringAfter('-', "")?.toLongOrNull()
+            val suffix = spec != null && spec.startsWith("-") && requestedEnd != null
+            val from = if (suffix) {
+                (length - requestedEnd!!).coerceIn(0L, (length - 1).coerceAtLeast(0L))
+            } else {
+                start
+            }
+            if (from >= length) {
+                val past = newFixedLengthResponse(Response.Status.RANGE_NOT_SATISFIABLE, MIME_PLAINTEXT, "")
+                past.addHeader("Content-Range", "bytes */$length")
+                return past
+            }
+            val to = (if (suffix) length - 1 else requestedEnd ?: (length - 1)).coerceIn(from, length - 1)
+            val stream = runCatching { file.openInputStream() }.getOrNull()
+                ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "no")
+            // The file opens at its start and the player asks from an offset: the bytes before it are
+            // read past, and a file that cannot give them is not a file to answer with.
+            if (!skipTo(stream, from)) {
+                runCatching { stream.close() }
+                return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "no")
+            }
+            val response = newFixedLengthResponse(
+                if (spec != null) Response.Status.PARTIAL_CONTENT else Response.Status.OK,
+                typeOf(file.name.orEmpty()),
+                stream,
+                to - from + 1,
+            )
+            if (spec != null) response.addHeader("Content-Range", "bytes $from-$to/$length")
+            response.addHeader("Accept-Ranges", "bytes")
+            return response
+        }
+
+        /** [stream] with the first [count] bytes read past, or false when they are not all there. */
+        private fun skipTo(stream: InputStream, count: Long): Boolean {
+            var left = count
+            val scratch = ByteArray(64 * 1024)
+            while (left > 0) {
+                val step = runCatching { stream.skip(left) }.getOrDefault(0L)
+                if (step > 0) {
+                    left -= step
+                    continue
+                }
+                val read = runCatching { stream.read(scratch, 0, minOf(left, scratch.size.toLong()).toInt()) }
+                    .getOrDefault(-1)
+                if (read <= 0) return false
+                left -= read
+            }
+            return true
+        }
+
+        /** The container the joined file is in: the app stores an episode as MP4 or as Matroska. */
+        private fun typeOf(name: String): String =
+            when (name.substringAfterLast('.', "").lowercase()) {
+                "mkv" -> "video/x-matroska"
+                "webm" -> "video/webm"
+                else -> "video/mp4"
+            }
 
         /** The playlist as it stands at this moment, so each segment that lands is picked up. */
         private fun servePlaylist(session: IHTTPSession): Response {
