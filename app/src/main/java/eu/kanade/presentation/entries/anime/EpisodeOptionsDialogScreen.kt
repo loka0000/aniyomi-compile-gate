@@ -344,8 +344,8 @@ class EpisodeOptionsDialogScreenModel(
             },
             readyFlags = hosterStateList.map { it is HosterState.Ready },
             skip = failedPairs(hosterStateList),
-            serverOrder = playerPreferences.serverOrder(network).get(),
-            qualityOrder = playerPreferences.qualityOrder(network).get(),
+            serverOrder = playerPreferences.serverOrderInForce(network, sourceId),
+            qualityOrder = playerPreferences.qualityOrderInForce(network, sourceId),
             hiddenServers = Visibility.hiddenNames(rules, Visibility.SERVERS, animeId, sourceId),
             hiddenQualities = Visibility.hiddenNames(rules, Visibility.QUALITIES, animeId, sourceId),
         )
@@ -768,12 +768,37 @@ private fun VideoList(
     // the list he opens from here reads the way he arranged it there.
     val playerPreferences = remember { Injekt.get<PlayerPreferences>() }
     val network = OrderNetwork.key(context, playerPreferences)
-    val serverOrderPreference = remember(network) { playerPreferences.serverOrder(network) }
-    val qualityOrderPreference = remember(network) { playerPreferences.qualityOrder(network) }
-    val serverOrder by remember(serverOrderPreference) { serverOrderPreference.changes() }
+    // Servers are arranged per extension and qualities for all of them together, exactly as in the
+    // player's own sheet: the same keys, the same fallback to the per-network order, so the two lists
+    // can never disagree.
+    val serverOrderPreference = remember(network, anime.source) {
+        playerPreferences.serverOrderAt(network, anime.source)
+    }
+    val allServerOrderPreference = remember(network) { playerPreferences.serverOrder(network) }
+    val siteServerOrder by remember(serverOrderPreference) { serverOrderPreference.changes() }
         .collectAsState(initial = serverOrderPreference.get())
-    val qualityOrder by remember(qualityOrderPreference) { qualityOrderPreference.changes() }
-        .collectAsState(initial = qualityOrderPreference.get())
+    val allServerOrder by remember(allServerOrderPreference) { allServerOrderPreference.changes() }
+        .collectAsState(initial = allServerOrderPreference.get())
+    val serverOrder = siteServerOrder.ifEmpty { allServerOrder }
+    val qualitiesLocalPreference = remember(anime.source) {
+        playerPreferences.qualityOrderLocal(anime.source)
+    }
+    val qualitiesLocal by remember(qualitiesLocalPreference) { qualitiesLocalPreference.changes() }
+        .collectAsState(initial = qualitiesLocalPreference.get())
+    val siteQualityOrderPreference = remember(network, anime.source) {
+        playerPreferences.qualityOrderAt(network, anime.source)
+    }
+    val allQualityOrderPreference = remember(network) { playerPreferences.qualityOrder(network) }
+    val siteQualityOrder by remember(siteQualityOrderPreference) { siteQualityOrderPreference.changes() }
+        .collectAsState(initial = siteQualityOrderPreference.get())
+    val allQualityOrder by remember(allQualityOrderPreference) { allQualityOrderPreference.changes() }
+        .collectAsState(initial = allQualityOrderPreference.get())
+    val qualityOrder = siteQualityOrder.ifEmpty { allQualityOrder }
+    val qualityOrderPreference = if (qualitiesLocal) {
+        siteQualityOrderPreference
+    } else {
+        allQualityOrderPreference
+    }
     // The same arrangement the player's sheet makes, made here too: a long press on a server or on a
     // quality turns the row into its two arrows, and the order is written for the network the phone
     // is on, so the two lists can never disagree.

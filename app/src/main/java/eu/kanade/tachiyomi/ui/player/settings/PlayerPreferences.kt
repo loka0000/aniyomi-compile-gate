@@ -155,6 +155,33 @@ class PlayerPreferences(
     fun qualityOrder(network: String) = preferenceStore.getString("pref_player_quality_order_$network", "")
 
     /**
+     * This site's own order. Servers differ from one extension to the next, so each site keeps its
+     * own; the per-network key above is the one every site used before orders had a site, and a site
+     * with no order of its own reads it, so nothing he already arranged is lost.
+     */
+    fun serverOrderAt(network: String, sourceId: Long?) =
+        preferenceStore.getString("pref_player_server_order_${network}_${sourceId ?: 0L}", "")
+
+    /** This site's own quality order, used only when he keeps qualities to this extension. */
+    fun qualityOrderAt(network: String, sourceId: Long?) =
+        preferenceStore.getString("pref_player_quality_order_${network}_${sourceId ?: 0L}", "")
+
+    /**
+     * Whether this site keeps its own quality order. Qualities are the same in every extension, so
+     * the order he sets is for all of them unless he says otherwise here.
+     */
+    fun qualityOrderLocal(sourceId: Long?) =
+        preferenceStore.getBoolean("pref_player_quality_order_local_${sourceId ?: 0L}", false)
+
+    /** The server order in force for a site: its own, or the per-network one when it has none. */
+    fun serverOrderInForce(network: String, sourceId: Long?): String =
+        serverOrderAt(network, sourceId).get().ifEmpty { serverOrder(network).get() }
+
+    /** The quality order in force for a site: its own when it keeps one, the shared one otherwise. */
+    fun qualityOrderInForce(network: String, sourceId: Long?): String =
+        qualityOrderAt(network, sourceId).get().ifEmpty { qualityOrder(network).get() }
+
+    /**
      * Which servers and qualities are hidden, one rule per line, at the level it was decided at.
      * [Visibility] reads and writes these.
      */

@@ -830,6 +830,7 @@ fun PlayerControls(
             onClickVideo = viewModel::onVideoClicked,
             displayHosters = Pair(showFailedHosters, emptyHosters),
             videoSizes = videoSizes,
+            sourceId = viewModel.currentAnime.value?.source,
 
             chapter = currentChapter?.toSegment(),
             chapters = chapters,

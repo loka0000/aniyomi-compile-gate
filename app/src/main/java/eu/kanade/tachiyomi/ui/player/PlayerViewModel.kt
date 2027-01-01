@@ -3471,8 +3471,8 @@ class PlayerViewModel @JvmOverloads constructor(
             },
             readyFlags = states.map { it is HosterState.Ready },
             skip = failedPairs(states),
-            serverOrder = playerPreferences.serverOrder(network).get(),
-            qualityOrder = playerPreferences.qualityOrder(network).get(),
+            serverOrder = playerPreferences.serverOrderInForce(network, sourceId),
+            qualityOrder = playerPreferences.qualityOrderInForce(network, sourceId),
             hiddenServers = Visibility.hiddenNames(rules, Visibility.SERVERS, animeId, sourceId),
             hiddenQualities = Visibility.hiddenNames(rules, Visibility.QUALITIES, animeId, sourceId),
         )

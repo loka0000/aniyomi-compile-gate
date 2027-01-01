@@ -91,6 +91,8 @@ fun PlayerSheets(
     onClickVideo: (Int, Int) -> Unit,
     displayHosters: Pair<Boolean, Boolean>,
     videoSizes: Map<String, Long?> = emptyMap(),
+    /** The extension the servers came from, so each site keeps its own order. */
+    sourceId: Long? = null,
 
     // chapters sheet
     chapter: Segment?,
@@ -202,6 +204,7 @@ fun PlayerSheets(
                 onClickVideo = onClickVideo,
                 displayHosters = displayHosters,
                 videoSizes = if (sizesEnabled) videoSizes else emptyMap(),
+                sourceId = sourceId,
                 onDismissRequest = onDismissRequest,
                 dismissSheet = dismissSheet,
             )

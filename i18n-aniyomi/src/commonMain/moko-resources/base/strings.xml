@@ -972,6 +972,10 @@
     <string name="permission_network_summary">Granted when the app is installed</string>
     <string name="permission_request">Ask</string>
     <string name="permission_page_note">What the app really needs is asked for on its own the first time it starts. This page takes back any permission that was refused.</string>
+    <string name="player_order_qualities">Arrange qualities</string>
+    <string name="player_order_servers">Arrange servers</string>
+    <string name="player_order_qualities_all">All extensions</string>
+    <string name="player_order_qualities_this">This extension only</string>
     <string name="player_order_done">Done</string>
     <string name="player_order_move_up">Move up</string>
     <string name="player_order_move_down">Move down</string>

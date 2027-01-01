@@ -33,6 +33,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -104,6 +105,8 @@ fun QualitySheet(
     dismissSheet: Boolean,
     modifier: Modifier = Modifier,
     videoSizes: Map<String, Long?> = emptyMap(),
+    /** The extension these servers came from: its own order, and where a local quality order goes. */
+    sourceId: Long? = null,
 ) {
     PlayerSheet(
         onDismissRequest = {
@@ -118,10 +121,32 @@ fun QualitySheet(
         val playerPreferences = remember { Injekt.get<PlayerPreferences>() }
         // Wi-Fi and mobile data keep their own order, and the one the phone is on now is the one read.
         val network = OrderNetwork.key(LocalContext.current, playerPreferences)
-        val serverOrderPreference = remember(network) { playerPreferences.serverOrder(network) }
-        val qualityOrderPreference = remember(network) { playerPreferences.qualityOrder(network) }
-        val serverOrder by serverOrderPreference.collectAsState()
-        val qualityOrder by qualityOrderPreference.collectAsState()
+        // Servers differ from one extension to the next, so each site keeps its own order; the
+        // per-network string is what every site used before, and a site with none of its own reads
+        // it, so nothing he arranged already is lost.
+        val serverOrderPreference = remember(network, sourceId) {
+            playerPreferences.serverOrderAt(network, sourceId)
+        }
+        val allServerOrderPreference = remember(network) { playerPreferences.serverOrder(network) }
+        val siteServerOrder by serverOrderPreference.collectAsState()
+        val allServerOrder by allServerOrderPreference.collectAsState()
+        val serverOrder = siteServerOrder.ifEmpty { allServerOrder }
+        // Qualities are the same in every extension, so their order is one for all of them unless he
+        // chose to keep it to this one - then it is this site's own key that is read and written.
+        val qualitiesLocalPreference = remember(sourceId) { playerPreferences.qualityOrderLocal(sourceId) }
+        val qualitiesLocal by qualitiesLocalPreference.collectAsState()
+        val siteQualityOrderPreference = remember(network, sourceId) {
+            playerPreferences.qualityOrderAt(network, sourceId)
+        }
+        val allQualityOrderPreference = remember(network) { playerPreferences.qualityOrder(network) }
+        val siteQualityOrder by siteQualityOrderPreference.collectAsState()
+        val allQualityOrder by allQualityOrderPreference.collectAsState()
+        val qualityOrder = siteQualityOrder.ifEmpty { allQualityOrder }
+        val qualityOrderPreference = if (qualitiesLocal) {
+            siteQualityOrderPreference
+        } else {
+            allQualityOrderPreference
+        }
         var movingServers by remember { mutableStateOf(false) }
         var movingQualities by remember { mutableStateOf(false) }
         val serverNames = hosterState.inSavedOrder(serverOrder) { it.name }.map { it.name }
@@ -151,6 +176,51 @@ fun QualitySheet(
                         },
                     ) {
                         Text(text = stringResource(AYMR.strings.player_order_done))
+                    }
+                }
+            }
+
+            // The two routes he asked for, visible without knowing a long press exists. They set the
+            // same flags the long press sets, so everything after the press is the interaction that
+            // already worked; «تم» takes their place while a list is being arranged.
+            val singleServer = hosterState.size == 1 && hosterState.first().name == Hoster.NO_HOSTER_LIST
+            if (!movingServers && !movingQualities) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = MaterialTheme.padding.medium),
+                    horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+                ) {
+                    OutlinedButton(onClick = { movingQualities = true }) {
+                        Text(text = stringResource(AYMR.strings.player_order_qualities))
+                    }
+                    if (!singleServer) {
+                        OutlinedButton(onClick = { movingServers = true }) {
+                            Text(text = stringResource(AYMR.strings.player_order_servers))
+                        }
+                    }
+                }
+            }
+            // Qualities are the same in every extension, so an order set here is for all of them
+            // unless he says otherwise; this is the only place that says it.
+            if (movingQualities && sourceId != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = MaterialTheme.padding.medium),
+                    horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+                ) {
+                    TextButton(onClick = { qualitiesLocalPreference.set(false) }) {
+                        Text(
+                            text = stringResource(AYMR.strings.player_order_qualities_all),
+                            fontWeight = if (qualitiesLocal) FontWeight.Normal else FontWeight.Bold,
+                        )
+                    }
+                    TextButton(onClick = { qualitiesLocalPreference.set(true) }) {
+                        Text(
+                            text = stringResource(AYMR.strings.player_order_qualities_this),
+                            fontWeight = if (qualitiesLocal) FontWeight.Bold else FontWeight.Normal,
+                        )
                     }
                 }
             }
@@ -450,7 +520,9 @@ fun HosterTrack(
         modifier = modifier
             .height(32.dp)
             .combinedClickable(
-                onClick = onClick,
+                // While the list is being arranged a tap on a row must not play it: the chevrons and
+                // the eye are the only things that act, so a mis-tap does not jump the video.
+                onClick = { if (!moving) onClick() },
                 onLongClick = onLongClick,
             ),
         verticalAlignment = Alignment.CenterVertically,
@@ -581,7 +653,7 @@ fun VideoTrack(
         modifier = modifier
             .fillMaxWidth()
             .combinedClickable(
-                onClick = onClick,
+                onClick = { if (!moving) onClick() },
                 onLongClick = onLongClick,
             ),
         verticalAlignment = Alignment.CenterVertically,
