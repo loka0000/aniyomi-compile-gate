@@ -38,12 +38,21 @@ data class AiringInfo(
 class AniChartApi {
     private val client = OkHttpClient()
 
+    private companion object {
+        /** A next episode further out than this is a broken value, not a date. */
+        const val FARTHEST_NEXT_EPISODE_SECONDS = 400L * 24L * 60L * 60L
+    }
+
     internal suspend fun loadAiringTime(
         anime: Anime,
         trackItems: List<AnimeTrackItem>,
         manualFetch: Boolean,
     ): AiringInfo {
+        // A stored moment years away is a broken value, not a next episode: his page counted to
+        // 7 February 2106 from a stored 4294967296 seconds. It is dropped here, so every surface falls
+        // back to the day the catalogue states instead of counting to it.
         val stored = AiringInfo(anime.nextEpisodeToAir, anime.nextEpisodeAiringAt)
+            .takeIf { it.isPlausible() } ?: AiringInfo(1, 0L)
         if (anime.status == SAnime.COMPLETED.toLong() && !manualFetch) return stored
 
         return withIOContext {
@@ -96,6 +105,13 @@ class AniChartApi {
             .atZone(ZoneId.systemDefault())
             .toEpochSecond()
         return AiringInfo(number, airsAt, dateOnly = true)
+    }
+
+    /** Whether a stored moment can be a next episode at all, or is a value that wrapped. */
+    private fun AiringInfo.isPlausible(): Boolean {
+        if (airsAt <= 0L) return false
+        val nowSeconds = System.currentTimeMillis() / 1000L
+        return airsAt - nowSeconds <= FARTHEST_NEXT_EPISODE_SECONDS
     }
 
     private suspend fun getAlIdFromMal(idMal: Long): Long {

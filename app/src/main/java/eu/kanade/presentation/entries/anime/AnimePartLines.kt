@@ -193,14 +193,46 @@ fun nextEpisodeText(date: String, nowMs: Long, airMillis: Long? = null): String?
 data class AiringTarget(val atMillis: Long, val dateOnly: Boolean)
 
 /**
+ * The farthest a next episode can be and still be a next episode, in days.
+ *
+ * A moment beyond this is not a date this app may print. His page counted to «الأحد 7 فبراير 2106» with
+ * «باقي ٢٨٨٩٠ يوم» under a box that said «الحلقة الجاية الأحد 10/01»: the part carried a day and a moment
+ * that named two different days, and the moment was a broken value - 4294967296 seconds is exactly
+ * 7 February 2106, which is what had been stored for it.
+ */
+private const val FARTHEST_NEXT_EPISODE_DAYS = 400L
+
+/** Whether a moment is near enough to be a next episode at all. */
+fun nextEpisodeIsPlausible(atMillis: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
+    if (atMillis <= 0L) return false
+    return atMillis - nowMs <= FARTHEST_NEXT_EPISODE_DAYS * ONE_DAY_MS
+}
+
+/**
+ * Whether a record's moment and its day name one day.
+ *
+ * They come from one record, so they must agree. When they do not, the day is the one both surfaces use:
+ * the line under the card prints the day, and a count to another day is the disagreement this removes.
+ * A record with no day at all has nothing to disagree with.
+ */
+fun momentAgreesWithDay(moment: Long, day: java.time.LocalDate?): Boolean {
+    if (day == null) return true
+    return Instant.ofEpochMilli(moment).atZone(ZoneId.systemDefault()).toLocalDate() == day
+}
+
+/**
  * The target from a date a catalogue or a tracker wrote. One that carries a time counts to that moment;
  * a bare day counts in days. Null when it cannot be read at all.
  */
 fun airingTargetOf(date: String, airMillis: Long? = null): AiringTarget? {
     // The moment wins when the record has one: a day string is what a catalogue prints, and counting
-    // whole days to it while the card above counts to the moment is the two answers this removes.
-    airMillis?.takeIf { it > 0L }?.let { return AiringTarget(it, dateOnly = false) }
+    // whole days to it while the card above counts to the moment is the two answers this removes. It
+    // wins only when it is the day the record states and near enough to be a next episode: a moment
+    // that names another day is a broken value, and counting to it printed a date in 2106.
     val trimmed = date.trim()
+    airMillis
+        ?.takeIf { it > 0L && nextEpisodeIsPlausible(it) && momentAgreesWithDay(it, parseDay(trimmed)) }
+        ?.let { return AiringTarget(it, dateOnly = false) }
     runCatching { java.time.OffsetDateTime.parse(trimmed) }.getOrNull()?.let {
         return AiringTarget(it.toInstant().toEpochMilli(), dateOnly = false)
     }
@@ -232,6 +264,21 @@ fun waitText(target: AiringTarget, nowMs: Long = System.currentTimeMillis()): St
         val days = java.time.temporal.ChronoUnit.DAYS.between(today, airingDay)
         if (days < 0L) return null
         if (days == 0L) return stringResource(AYMR.strings.next_episode_countdown_soon)
+        // Under a week the count is days and hours together, which is what he asked for and what a timed
+        // airing already does: the hours are the ones left in today, so the count goes down while the
+        // page is open instead of standing still from morning to night. A week out the hours stop being
+        // useful and the day alone is the answer.
+        if (days < 7L) {
+            val hoursLeftToday = 23L - Instant.ofEpochMilli(nowMs).atZone(zone).toLocalTime().hour.toLong()
+            if (hoursLeftToday > 0L) {
+                val joined = stringResource(
+                    AYMR.strings.parts_wait_and,
+                    countPhrase(days, days = true),
+                    countPhrase(hoursLeftToday, days = false),
+                )
+                return stringResource(AYMR.strings.parts_wait_left, joined)
+            }
+        }
         return stringResource(AYMR.strings.parts_wait_left, countPhrase(days, days = true))
     }
     val left = target.atMillis - nowMs
@@ -282,20 +329,17 @@ fun waitText(left: Duration): String {
  */
 @Composable
 fun nextEpisodeBesideSiteText(target: AiringTarget, nowMs: Long): String? {
+    // Nothing in the next century is a next episode: a target that far out says nothing rather than a
+    // date it cannot mean.
+    if (!nextEpisodeIsPlausible(target.atMillis, nowMs)) return null
     val zone = ZoneId.systemDefault()
     val airing = Instant.ofEpochMilli(target.atMillis).atZone(zone)
     val dateText = nextAirDateText(target.atMillis)
     if (target.dateOnly) {
-        val days = java.time.temporal.ChronoUnit.DAYS.between(
-            Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate(),
-            airing.toLocalDate(),
-        )
-        if (days < 0L) return null
-        if (days == 0L) {
-            return dateText + FACT_SEPARATOR + stringResource(AYMR.strings.next_episode_countdown_soon)
-        }
-        return dateText + FACT_SEPARATOR +
-            stringResource(AYMR.strings.parts_wait_left, countPhrase(days, days = true))
+        // The one count the card above and the lines under it read as well, so the bar and the box can
+        // never state two different counts of one episode.
+        val left = waitText(target, nowMs) ?: return null
+        return dateText + FACT_SEPARATOR + left
     }
     val left = target.atMillis - nowMs
     if (left <= 0L) {
@@ -490,7 +534,7 @@ private fun timeLeft(date: String, airMillis: Long?): String? {
 internal fun isPastDay(date: String): Boolean =
     parseDay(date)?.isBefore(java.time.LocalDate.now()) ?: true
 
-private fun parseDay(date: String): java.time.LocalDate? =
+internal fun parseDay(date: String): java.time.LocalDate? =
     runCatching { java.time.LocalDate.parse(date.take(10)) }.getOrNull()
 
 /**

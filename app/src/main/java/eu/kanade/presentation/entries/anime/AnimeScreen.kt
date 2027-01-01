@@ -2052,8 +2052,9 @@ private fun trackerNextEpisodeLine(
         return nextEpisodePhrase(part.nextEpisode?.toDouble(), day, null)
     }
 
-    // 2. the series' own value, which is the moment when it has one.
-    if (state.airingAtMillis > 0L) {
+    // 2. the series' own value, which is the moment when it has one - and only when that moment is near
+    // enough to be a next episode at all.
+    if (state.airingAtMillis > 0L && nextEpisodeIsPlausible(state.airingAtMillis)) {
         return nextEpisodePhrase(
             number = state.airingEpisodeNumber.takeIf { it > 0f }?.toDouble(),
             day = formatAirDate(state.airingAtMillis),
@@ -2146,13 +2147,22 @@ private fun nextAiringTarget(
         ?.flatMap { season -> season.parts }
         ?.filter { part -> part.nextAirDate != null && !isPastDay(part.nextAirDate) }
         ?.minByOrNull { part -> part.nextAirDate.orEmpty() }
-    part?.nextAirMillis?.takeIf { it > nowMs }?.let { return AiringTarget(it, dateOnly = false) }
+    // A part's moment is used only when it names the day the part itself states and is near enough to be
+    // a next episode. His page counted to 7 February 2106 under a box that said 10 January, and the two
+    // came from one part whose moment was a broken value, so the day wins when they disagree.
+    val partDay = part?.nextAirDate?.let { parseDay(it) }
+    part?.nextAirMillis
+        ?.takeIf { it > nowMs && nextEpisodeIsPlausible(it, nowMs) && momentAgreesWithDay(it, partDay) }
+        ?.let { return AiringTarget(it, dateOnly = false) }
     part?.nextAirDate?.let { dateOnlyMillis(it) }?.let { return AiringTarget(it, dateOnly = true) }
     // A moment that has already gone by is not a next episode here either, and these two branches
     // used to return one: the bar draws nothing for a past target, while the page had already
     // suppressed the gold box's own date line on the strength of it, so a finished series whose only
     // next-episode fact was a past date lost its date from both places.
-    if (state.airingAtMillis > 0L && airingStillAhead(state.airingAtMillis, state.nextAiringDateOnly, nowMs)) {
+    if (state.airingAtMillis > 0L &&
+        nextEpisodeIsPlausible(state.airingAtMillis, nowMs) &&
+        airingStillAhead(state.airingAtMillis, state.nextAiringDateOnly, nowMs)
+    ) {
         return AiringTarget(state.airingAtMillis, state.nextAiringDateOnly)
     }
     card?.nextEpisodeAirDate
@@ -2194,7 +2204,12 @@ private fun resolveNextAiring(
         ?.flatMap { season -> season.parts }
         ?.filter { part -> part.nextAirDate != null && !isPastDay(part.nextAirDate) }
         ?.minByOrNull { part -> part.nextAirDate.orEmpty() }
+    // The same rule as the bar: a moment that is not the day the part states, or that is years away, is
+    // a broken value, and the day below it is the answer.
     val partMillis = part?.nextAirMillis
+        ?.takeIf {
+            nextEpisodeIsPlausible(it) && momentAgreesWithDay(it, part?.nextAirDate?.let { day -> parseDay(day) })
+        }
     if (partMillis != null) {
         // The card's own date form - day of the month and weekday - and it is available here because the
         // part carries the moment: the line under the card prints the shorter form, the two must not
@@ -2211,8 +2226,9 @@ private fun resolveNextAiring(
     if (partDayMillis != null) {
         return formatAirDate(partDayMillis) to waitText(AiringTarget(partDayMillis, dateOnly = true))
     }
-    // 2. the series' own value, which is the moment when it has one.
-    if (state.airingAtMillis > 0L) {
+    // 2. the series' own value, which is the moment when it has one - and only when that moment is near
+    // enough to be a next episode at all.
+    if (state.airingAtMillis > 0L && nextEpisodeIsPlausible(state.airingAtMillis)) {
         return formatAirDate(state.airingAtMillis) to
             waitText(AiringTarget(state.airingAtMillis, state.nextAiringDateOnly))
     }
