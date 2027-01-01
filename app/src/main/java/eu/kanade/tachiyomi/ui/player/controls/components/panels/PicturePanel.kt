@@ -17,7 +17,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -48,6 +50,8 @@ fun PicturePanel(
     onDismissRequest: () -> Unit,
     /** Whether the engine can take them now: false on HDR, and false after they failed here. */
     available: Boolean,
+    /** Which of the two reasons applies, because they are not the same thing to say. */
+    failed: Boolean,
     onControlsChanged: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -67,7 +71,7 @@ fun PicturePanel(
                 .widthIn(max = CARDS_MAX_WIDTH),
             colors = panelCardsColors(),
         ) {
-            PictureCardContent(preferences, available, onDismissRequest, onControlsChanged)
+            PictureCardContent(preferences, available, failed, onDismissRequest, onControlsChanged)
         }
     }
 }
@@ -76,6 +80,7 @@ fun PicturePanel(
 private fun PictureCardContent(
     preferences: PlayerPreferences,
     available: Boolean,
+    failed: Boolean,
     onDismissRequest: () -> Unit,
     onControlsChanged: () -> Unit,
 ) {
@@ -95,7 +100,16 @@ private fun PictureCardContent(
         }
         if (!available) {
             Text(
-                text = stringResource(AYMR.strings.pref_player_picture_hdr),
+                // Two different facts: the controls are not offered on this video, or they were
+                // tried here and the device refused them. One line for both told him his SDR
+                // episode was HDR.
+                text = stringResource(
+                    if (failed) {
+                        AYMR.strings.picture_controls_unavailable
+                    } else {
+                        AYMR.strings.pref_player_picture_hdr
+                    },
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Start,
                 modifier = Modifier.fillMaxWidth(),
@@ -105,18 +119,35 @@ private fun PictureCardContent(
         PictureSlider(
             label = stringResource(AYMR.strings.pref_player_picture_brightness),
             preference = preferences.pictureBrightness(),
+            // Brightness is added to the picture, so the far end of its range is a black screen and
+            // a value that would outlive the episode. It stops short of it.
+            range = -50f..50f,
             onChange = onControlsChanged,
         )
         PictureSlider(
             label = stringResource(AYMR.strings.pref_player_picture_contrast),
             preference = preferences.pictureContrast(),
+            range = -100f..100f,
             onChange = onControlsChanged,
         )
         PictureSlider(
             label = stringResource(AYMR.strings.pref_player_picture_saturation),
             preference = preferences.pictureSaturation(),
+            range = -100f..100f,
             onChange = onControlsChanged,
         )
+        // The way back to the picture the stream says, in one tap: the three values persist, so a
+        // drag to an end would otherwise follow him into every later episode.
+        TextButton(
+            onClick = {
+                preferences.pictureBrightness().set(0)
+                preferences.pictureContrast().set(0)
+                preferences.pictureSaturation().set(0)
+                onControlsChanged()
+            },
+        ) {
+            Text(stringResource(AYMR.strings.picture_controls_reset))
+        }
     }
 }
 
@@ -124,24 +155,29 @@ private fun PictureCardContent(
 private fun PictureSlider(
     label: String,
     preference: tachiyomi.core.common.preference.Preference<Int>,
+    range: ClosedFloatingPointRange<Float>,
     onChange: () -> Unit,
 ) {
-    val value by preference.collectAsState()
+    val stored by preference.collectAsState()
+    // The drag is held here and written once, on release: a write and a flow emission per pixel of
+    // drag is a preference store hit per frame.
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val value = dragging ?: stored.toFloat()
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(text = label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Text(text = value.toString(), style = MaterialTheme.typography.bodySmall)
+            Text(text = value.toInt().toString(), style = MaterialTheme.typography.bodySmall)
         }
         Slider(
-            value = value.toFloat(),
-            onValueChange = { raw ->
-                // Whole percent steps: a value the pipeline can hold exactly, and a number he can
-                // read back.
-                preference.set(raw.toInt())
+            value = value,
+            onValueChange = { dragging = it },
+            onValueChangeFinished = {
+                dragging?.let { preference.set(it.toInt()) }
+                dragging = null
+                onChange()
             },
-            onValueChangeFinished = onChange,
-            valueRange = -100f..100f,
-            steps = 199,
+            valueRange = range,
+            steps = (range.endInclusive - range.start).toInt() - 1,
             modifier = Modifier.fillMaxWidth(),
         )
     }

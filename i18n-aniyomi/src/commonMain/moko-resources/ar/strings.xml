@@ -980,6 +980,7 @@
     <string name="pref_player_decoder_summary">فك ترميز الأجهزة، وتنسيق البكسل، وإزالة التشفير</string>
     <string name="pref_media3_decoder">مُفكِّك Media3</string>
     <string name="pref_media3_decoder_summary">على محرك Media3 فقط. السوفتوير أبطأ ويرسم اللي بيقوله الفيديو بالظبط - استخدمه لو الصورة باهتة أو مكسّرة. بيتطبّق من الفيديو اللي بعده.</string>
+    <string name="picture_controls_reset">رجّعها زي الأصل</string>
     <string name="picture_controls_unavailable">إعدادات الصورة مش شغالة على الجهاز ده</string>
     <string name="pref_player_picture">الصورة</string>
     <string name="pref_player_picture_brightness">السطوع</string>

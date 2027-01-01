@@ -2509,6 +2509,11 @@ class PlayerViewModel @JvmOverloads constructor(
         (playerEngine as? eu.kanade.tachiyomi.ui.player.engine.Media3PlayerEngine)
             ?.pictureControlsAvailable() ?: false
 
+    /** Whether they have already failed here, which is a different line from the HDR one. */
+    fun pictureControlsFailed(): Boolean =
+        (playerEngine as? eu.kanade.tachiyomi.ui.player.engine.Media3PlayerEngine)
+            ?.pictureControlsFailed() ?: false
+
     /** Puts a picture control on the pipeline the moment it is let go, not at the next video. */
     fun applyPictureControls() {
         (playerEngine as? eu.kanade.tachiyomi.ui.player.engine.Media3PlayerEngine)?.applyPictureControls()

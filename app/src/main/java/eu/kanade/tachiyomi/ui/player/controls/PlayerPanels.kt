@@ -57,6 +57,7 @@ fun PlayerPanels(
     onSubtitleScaleChange: (Float) -> Unit = {},
     onPictureControlsChanged: () -> Unit = {},
     pictureControlsAvailable: Boolean = false,
+    pictureControlsFailed: Boolean = false,
 ) {
     // The panel docks at the end of the row, so it has to slide in from that same side: a fixed
     // positive offset brought it in from the right in Arabic too, where it lands on the left. The
@@ -105,6 +106,7 @@ fun PlayerPanels(
                 PicturePanel(
                     onDismissRequest = onDismissRequest,
                     available = pictureControlsAvailable,
+                    failed = pictureControlsFailed,
                     onControlsChanged = onPictureControlsChanged,
                 )
             }

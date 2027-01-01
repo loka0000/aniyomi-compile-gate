@@ -1257,6 +1257,9 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
     /** Whether the picture controls can be used on what is playing: not HDR, and not failed here. */
     fun pictureControlsAvailable(): Boolean = !pictureEffectsFailed && !isHdrContent()
 
+    /** Whether they have already failed on this device, which the panel says in its own words. */
+    fun pictureControlsFailed(): Boolean = pictureEffectsFailed
+
     /**
      * Puts the picture controls on the pipeline, or takes them off.
      *

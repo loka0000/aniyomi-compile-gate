@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import eu.kanade.presentation.player.components.PlayerSheet
 import eu.kanade.presentation.util.formatEpisodeNumber
+import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import eu.kanade.tachiyomi.ui.player.PlayerAction
 import eu.kanade.tachiyomi.ui.player.controls.CastButton
 import eu.kanade.tachiyomi.ui.player.controls.openCastPicker
@@ -95,8 +96,12 @@ fun PlayerActionsSheet(
             // With casting turned off the row is not offered at all: it opened the picker whatever
             // the switch said, while the icon beside the sheet returned early.
             val castEnabled by remember { Injekt.get<FeaturePreferences>() }.cast().collectAsState()
+            val engine by remember { Injekt.get<PlayerPreferences>() }.playerEngine().collectAsState()
             PlayerAction.entries
                 .filterNot { it == PlayerAction.Cast && !castEnabled }
+                // The picture controls belong to the Media3 engine: under libmpv the row opened a
+                // card about a pipeline that engine does not have.
+                .filterNot { it == PlayerAction.Picture && engine != PlayerEngineType.MEDIA3 }
                 .forEach { action ->
                 // The cast button is Google's own MediaRoute button: its chooser needs the button
                 // itself, so this row carries the real one instead of a stand-in that opens nothing.
