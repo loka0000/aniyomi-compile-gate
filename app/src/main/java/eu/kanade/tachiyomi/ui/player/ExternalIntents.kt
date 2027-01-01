@@ -11,6 +11,7 @@ import android.os.Bundle
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import eu.kanade.domain.base.BasePreferences
+import eu.kanade.domain.source.anime.interactor.GetAnimeIncognitoState
 import eu.kanade.domain.track.anime.interactor.TrackEpisode
 import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.tachiyomi.animesource.AnimeSource
@@ -502,7 +503,9 @@ class ExternalIntents {
         lastSecondSeen: Long,
         totalSeconds: Long,
     ) {
-        if (basePreferences.incognitoMode().get()) return
+        // Per source, the way the player and the completion routine ask: an extension marked
+        // incognito writes nothing here either, instead of only the global switch counting.
+        if (Injekt.get<GetAnimeIncognitoState>().await(anime.source)) return
         val currEp = currentEpisode ?: return
 
         if (totalSeconds > 0L) {
