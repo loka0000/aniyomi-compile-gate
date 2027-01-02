@@ -49,6 +49,8 @@ import eu.kanade.presentation.track.TrackStatusSelector
 import eu.kanade.presentation.track.anime.AnimeTrackInfoDialogHome
 import eu.kanade.presentation.track.anime.AnimeTrackerSearch
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.data.anime.AnimeGuide
+import eu.kanade.tachiyomi.data.anime.AnimeParts
 import eu.kanade.tachiyomi.data.track.AnimeTracker
 import eu.kanade.tachiyomi.data.track.DeletableAnimeTracker
 import eu.kanade.tachiyomi.data.track.EnhancedAnimeTracker
@@ -874,12 +876,38 @@ data class TrackServiceSearchScreen(
                         totalEpisodes = item.total_episodes,
                         lastEpisodeSeen = 0.0,
                         title = item.title,
-                        season = seasonInTitle(item.title),
+                        // Placed the way «اربط الكل» places a part: the guide's own season for this
+                        // entry first, because a service's title names no season for exactly the
+                        // titles this matters for («… Part 2»). A null season sorted last and matched
+                        // no season line, so an entry added by hand was stored and never drawn.
+                        season = guideSeasonOf(item) ?: seasonInTitle(item.title) ?: nextSeason(),
                     ),
                 )
                 return
             }
             screenModelScope.launchNonCancellable { tracker.animeService.register(item, animeId) }
+        }
+
+        /** The guide's own season for one search result, or null when the guide holds no line for it. */
+        private fun guideSeasonOf(item: AnimeTrackSearch): Int? {
+            val key = AnimeParts.keyOf(tracker.id) ?: return null
+            return runCatching {
+                Injekt.get<AnimeGuide>().picks(animeId)
+                    .firstOrNull { it.source == key && it.remoteId == item.remote_id }
+                    ?.season
+            }.getOrNull()
+        }
+
+        /**
+         * The first season after the ones already linked.
+         *
+         * A part whose title names no season and that the guide does not hold has to land somewhere
+         * the box draws, and one past the last season he has keeps its episodes off season one's
+         * line, where they would have been counted into another part's total.
+         */
+        private fun nextSeason(): Int {
+            val stored = runCatching { ExtraTrackLink.get(animeId) }.getOrDefault(emptyList())
+            return (stored.mapNotNull { it.season }.maxOrNull() ?: 0) + 1
         }
 
         fun updateSelection(selected: AnimeTrackSearch) {
