@@ -39,7 +39,7 @@ object CloudStreamPluginLoader {
 
         val loader = runCatching { PathClassLoader(file.absolutePath, context.classLoader) }
             .getOrElse {
-                return Loaded(emptyList(), PluginProblem(PluginProblem.CLASSLOADER, it.javaClass.simpleName))
+                return Loaded(emptyList(), PluginProblem(PluginProblem.CLASSLOADER))
             }
 
         val manifest = runCatching {
@@ -47,12 +47,12 @@ object CloudStreamPluginLoader {
                 stream.bufferedReader().readText()
             }
         }.getOrElse {
-            return Loaded(emptyList(), PluginProblem(PluginProblem.MANIFEST, it.javaClass.simpleName))
+            return Loaded(emptyList(), PluginProblem(PluginProblem.MANIFEST))
         } ?: return Loaded(emptyList(), PluginProblem(PluginProblem.MANIFEST))
 
         val className = runCatching { JSONObject(manifest).optString("pluginClassName") }
             .getOrElse {
-                return Loaded(emptyList(), PluginProblem(PluginProblem.MANIFEST, it.javaClass.simpleName))
+                return Loaded(emptyList(), PluginProblem(PluginProblem.MANIFEST))
             }
             .takeIf { it.isNotBlank() }
             ?: return Loaded(emptyList(), PluginProblem(PluginProblem.NO_CLASS))
@@ -64,12 +64,12 @@ object CloudStreamPluginLoader {
                 if (it is LinkageError) {
                     return Loaded(emptyList(), PluginProblem(PluginProblem.NEEDS_CLOUDSTREAM))
                 }
-                return Loaded(emptyList(), PluginProblem(PluginProblem.CLASS_LOAD, it.javaClass.simpleName))
+                return Loaded(emptyList(), PluginProblem(PluginProblem.CLASS_LOAD))
             }
         val plugin = runCatching {
             pluginClass.getDeclaredConstructor().newInstance() as? Plugin
         }.getOrElse {
-            return Loaded(emptyList(), PluginProblem(PluginProblem.CREATE, it.javaClass.simpleName))
+            return Loaded(emptyList(), PluginProblem(PluginProblem.CREATE))
         } ?: return Loaded(emptyList(), PluginProblem(PluginProblem.NOT_A_PLUGIN))
 
         plugin.filename = file.absolutePath
@@ -97,7 +97,7 @@ object CloudStreamPluginLoader {
                 // it loads, and that class lives in CloudStream's app module, not in the plugin
                 // library this bridge carries.
                 thrown is LinkageError -> PluginProblem(PluginProblem.NEEDS_CLOUDSTREAM)
-                thrown != null -> PluginProblem(PluginProblem.LOAD_THREW, thrown.javaClass.simpleName)
+                thrown != null -> PluginProblem(PluginProblem.LOAD_THREW)
                 else -> PluginProblem(PluginProblem.NO_PROVIDER)
             },
         )

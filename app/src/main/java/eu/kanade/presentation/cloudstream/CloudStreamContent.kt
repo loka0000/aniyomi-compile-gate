@@ -514,24 +514,15 @@ private fun pluginFailureText(problem: PluginProblem): String = when (problem.co
 private fun pluginProblemText(problem: PluginProblem): String = when (problem.code) {
     PluginProblem.FILE_GONE -> stringResource(AYMR.strings.cloudstream_problem_file_gone)
     PluginProblem.FILE_WRITABLE -> stringResource(AYMR.strings.cloudstream_problem_file_writable)
-    PluginProblem.CLASSLOADER -> stringResource(
-        AYMR.strings.cloudstream_problem_classloader,
-        problem.detail.orEmpty(),
-    )
-    PluginProblem.MANIFEST -> stringResource(AYMR.strings.cloudstream_problem_manifest, problem.detail.orEmpty())
+    PluginProblem.CLASSLOADER -> stringResource(AYMR.strings.cloudstream_problem_classloader)
+    PluginProblem.MANIFEST -> stringResource(AYMR.strings.cloudstream_problem_manifest)
     PluginProblem.NO_CLASS -> stringResource(AYMR.strings.cloudstream_problem_no_class)
-    PluginProblem.CLASS_LOAD -> stringResource(
-        AYMR.strings.cloudstream_problem_class_load,
-        problem.detail.orEmpty(),
-    )
-    PluginProblem.CREATE -> stringResource(AYMR.strings.cloudstream_problem_create, problem.detail.orEmpty())
+    PluginProblem.CLASS_LOAD -> stringResource(AYMR.strings.cloudstream_problem_class_load)
+    PluginProblem.CREATE -> stringResource(AYMR.strings.cloudstream_problem_create)
     PluginProblem.NOT_A_PLUGIN -> stringResource(AYMR.strings.cloudstream_problem_not_a_plugin)
     PluginProblem.API_TOO_NEW -> stringResource(AYMR.strings.cloudstream_problem_api_too_new)
     PluginProblem.DISABLED -> stringResource(AYMR.strings.cloudstream_problem_disabled)
-    PluginProblem.LOAD_THREW -> stringResource(
-        AYMR.strings.cloudstream_problem_load_threw,
-        problem.detail.orEmpty(),
-    )
+    PluginProblem.LOAD_THREW -> stringResource(AYMR.strings.cloudstream_problem_load_threw)
     PluginProblem.DOWNLOAD -> stringResource(AYMR.strings.cloudstream_problem_download)
     PluginProblem.NEEDS_CLOUDSTREAM -> stringResource(AYMR.strings.cloudstream_problem_needs_cloudstream)
     else -> stringResource(AYMR.strings.cloudstream_problem_no_provider)
