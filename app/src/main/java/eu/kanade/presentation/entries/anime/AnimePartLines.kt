@@ -907,8 +907,12 @@ internal fun partLines(
                 part.state
             }
             when (state) {
+                // The day it lands: the day it starts when the catalogue states one, and otherwise
+                // the day its first episode is dated. Shikimori keeps that day in the entry itself
+                // and gives no start day at all for an entry it has not begun, so a part starting in
+                // April drew no date - the thing he asked for.
                 AnimeParts.State.NOT_YET ->
-                    part.startDate
+                    (part.startDate ?: part.nextAirDate)
                         ?.let { prettyShortDate(it) }
                         ?.let { tails += Tail(stringResource(AYMR.strings.parts_lands, it)) }
                 AnimeParts.State.FINISHED ->
