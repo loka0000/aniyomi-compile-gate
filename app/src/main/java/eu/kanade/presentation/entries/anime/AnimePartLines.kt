@@ -523,6 +523,14 @@ data class PartLineText(
      */
     val isExtra: Boolean = false,
     /**
+     * True when this line is drawn because a linked entry states no count.
+     *
+     * Such a line is a gap, not a fact: it must never hide a pick that does state the count, and it
+     * gives way to that pick instead. Without this the season he picked read «12 episodes» and became
+     * «حلقات مش معروفة» the moment the entry was linked.
+     */
+    val unknownCount: Boolean = false,
+    /**
      * True when this line's season is over.
      *
      * Set from the same state that appends the word «finished» to the line, so the strike and the word
@@ -556,7 +564,7 @@ private data class Tail(val text: String, val dim: Boolean = false, val error: B
  * line that only gives the date.
  */
 @Composable
-private fun timeLeft(date: String, airMillis: Long?): String? {
+internal fun timeLeft(date: String, airMillis: Long?): String? {
     val target = airingTargetOf(date, airMillis) ?: return null
     // Same retry as the sheet's row: a moment that cannot be counted falls back to its day.
     return waitText(target) ?: waitText(airingTargetOf(date, airMillis = null) ?: return null)
@@ -614,13 +622,22 @@ fun mergePartLines(guide: List<PartLineText>, seasons: List<PartLineText>): List
     // pick of one is stored as season 1, part 1, which the series' own season 1 line would otherwise
     // drop it against.
     val drawn = seasons
+        .filterNot { it.isExtra || it.unknownCount }
+        .mapNotNull { line -> line.season?.let { it to line.part } }
+        .toSet()
+    val keptGuide = guide.filter { line ->
+        line.isExtra || line.season == null || line.season to line.part !in drawn
+    }
+    // A count the line could not state is not a reason to take the count he already had off the
+    // page: the unknown-count line steps aside for a pick that covers the same season and part.
+    val stated = keptGuide
         .filterNot { it.isExtra }
         .mapNotNull { line -> line.season?.let { it to line.part } }
         .toSet()
-    val kept = guide.filter { line ->
-        line.isExtra || line.season == null || line.season to line.part !in drawn
-    } +
-        seasons
+    val keptSeasons = seasons.filterNot { line ->
+        line.unknownCount && !line.isExtra && line.season != null && (line.season to line.part) in stated
+    }
+    val kept = keptGuide + keptSeasons
     val merged = kept.filter { it.season != null }.sortedWith(compareBy({ it.season }, { it.part })) +
         kept.filter { it.season == null }
     return merged.mapIndexed { index, line ->
@@ -730,7 +747,7 @@ fun rememberGuidePartLines(
 }
 
 /** The catalogue's kinds that are a cour of a season rather than a line of their own. */
-private val TV_KINDS = setOf("part", "series")
+internal val TV_KINDS = setOf("part", "series")
 
 @Composable
 internal fun partLines(

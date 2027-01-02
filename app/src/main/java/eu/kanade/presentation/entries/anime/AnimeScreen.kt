@@ -727,7 +727,7 @@ private fun AnimeScreenSmallImpl(
                                     animeId = state.anime.id,
                                     availableEpisodes = availableEpisodesForCard(sourceEpisodeCount, card),
                                     totals = card.totals,
-                                    note = if (card.needsSeason && card.totals.isEmpty()) {
+                                    note = if (card.needsSeason && card.totals.none { it.episodes > 0L }) {
                                         stringResource(AYMR.strings.episode_count_pick_season)
                                     } else {
                                         null
@@ -756,7 +756,8 @@ private fun AnimeScreenSmallImpl(
                                             linkedName = state.trackItems
                                                 .firstOrNull { it.track != null || it.extra != null }
                                                 ?.tracker
-                                                ?.name,
+                                                ?.name
+                                                ?: TMDB_LINK_NAME.takeIf { TmdbLink.get(state.anime.id) != null },
                                         )
                                     },
                                     seasonLines = seasonLines(
@@ -1159,7 +1160,7 @@ fun AnimeScreenLargeImpl(
                                         animeId = state.anime.id,
                                         availableEpisodes = availableEpisodesForCard(sourceEpisodeCount, card),
                                         totals = card.totals,
-                                        note = if (card.needsSeason && card.totals.isEmpty()) {
+                                        note = if (card.needsSeason && card.totals.none { it.episodes > 0L }) {
                                             stringResource(AYMR.strings.episode_count_pick_season)
                                         } else {
                                             null
@@ -1184,7 +1185,8 @@ fun AnimeScreenLargeImpl(
                                                 linkedName = state.trackItems
                                                     .firstOrNull { it.track != null || it.extra != null }
                                                     ?.tracker
-                                                    ?.name,
+                                                    ?.name
+                                                    ?: TMDB_LINK_NAME.takeIf { TmdbLink.get(state.anime.id) != null },
                                             )
                                         },
                                         seasonLines = seasonLines(
@@ -1651,6 +1653,9 @@ private fun SignedOutTrackerNotice(names: List<String>) {
  */
 private fun cardSeasonNumber(anime: Anime, card: Availability): Double? =
     card.tmdbSeason?.toDouble() ?: anime.seasonNumber.takeIf { it > 0 }
+
+/** What the sentence calls a TMDB link: TMDB is a link, though it is not a tracker row. */
+private const val TMDB_LINK_NAME = "TMDB"
 
 /**
  * The season line of the card: the season the TMDB total counts when he picked one, otherwise the
@@ -2131,15 +2136,23 @@ private fun trackerNextEpisodeLine(
         return nextEpisodePhrase(card.nextEpisodeNumber?.toDouble(), tmdbDate, null)
     }
 
-    // 1b. a part that has not started yet: its first day is the only date there is, and a season
+    // 4. a part that has not started yet: its first day is the only date there is, and a season
     // linked in advance has exactly that and nothing else.
+    // Only a television part: a film or an OVA has a release day of its own, and printing it here
+    // named it as the series' next episode.
     val starting = card.parts
         .flatMap { season -> season.parts }
+        .filter { part -> part.kind in TV_KINDS }
         .filter { part -> part.startDate != null && !isPastDay(part.startDate) }
         .minByOrNull { part -> part.startDate.orEmpty() }
     starting?.startDate?.let { day ->
         val label = prettyDate(day) ?: day
-        return stringResource(AYMR.strings.parts_lands, label)
+        val countdown = timeLeft(day, starting?.nextAirMillis)
+        return if (countdown != null) {
+            stringResource(AYMR.strings.parts_lands, label) + FACT_SEPARATOR + countdown
+        } else {
+            stringResource(AYMR.strings.parts_lands, label)
+        }
     }
 
     // No date at all: a service that is linked and knows no date is a different fact from nothing

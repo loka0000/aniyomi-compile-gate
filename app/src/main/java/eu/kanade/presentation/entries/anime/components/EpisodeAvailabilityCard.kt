@@ -92,9 +92,14 @@ fun EpisodeAvailabilityCard(
     // against that tracker's total, the season, and where the number came from. Two trackers are two
     // boxes, and neither of them borrows the other's number.
     val stated = totals.filter { it.episodes > 0L }
+    // A service that is linked and states no count yet - a season linked before its first episode
+    // aired - still names itself. The row is kept for it, and filtering it out here put the box back
+    // to a nameless one, which is the blank gold bar he reported.
+    val onlyName = if (stated.isEmpty()) totals.firstOrNull() else null
     // The season cards are content of their own now that they sit behind the fold: a series whose
     // only answer is a tracker's seasons still draws its strip.
     val hasAvailability = stated.isNotEmpty() ||
+        onlyName != null ||
         note != null ||
         availableEpisodes > 0 ||
         guideLines.isNotEmpty() ||
@@ -154,7 +159,7 @@ fun EpisodeAvailabilityCard(
 
     val canPickSeasons = seasons.size > 1 && onSeasonPick != null
     // A card with no total still says what it knows: the count, or the reason there is no count.
-    val boxes: List<EpisodeTotal?> = stated.ifEmpty { listOf(null) }
+    val boxes: List<EpisodeTotal?> = stated.ifEmpty { listOf(onlyName) }
 
     Column(
         modifier = modifier.fillMaxWidth(),

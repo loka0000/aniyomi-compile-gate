@@ -178,7 +178,7 @@ class ShikimoriApi(
                             throw Exception("Too many manga in response")
                         }
                         entries
-                            .map { it.toMangaTrack(trackId, manga) }
+                            .map { it.toMangaTrack(trackId, manga, track) }
                             .firstOrNull()
                     }
             }
@@ -210,7 +210,7 @@ class ShikimoriApi(
                             throw Exception("Too many manga in response")
                         }
                         entries
-                            .map { it.toAnimeTrack(trackId, anime) }
+                            .map { it.toAnimeTrack(trackId, anime, track) }
                             .firstOrNull()
                     }
             }

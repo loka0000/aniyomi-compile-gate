@@ -26,7 +26,10 @@ data class SimklSearchResult(
         return AnimeTrackSearch.create(TrackerManager.SIMKL).apply {
             remote_id = ids.simklId
             title = titleRomaji ?: this@SimklSearchResult.title!!
-            total_episodes = epCount ?: 1
+            // An entry the service states no count for has no count: linked as one episode it put a
+            // wrong number in the box, in the offsets every later entry was counted from, and on his
+            // account. Zero is this app's "unknown" everywhere else.
+            total_episodes = epCount ?: 0L
             cover_url = poster?.let { "$POSTERS_URL${it}_m.webp" } ?: ""
             summary = allTitles?.joinToString("\n", prefix = "All titles:\n") ?: ""
             tracking_url = url
