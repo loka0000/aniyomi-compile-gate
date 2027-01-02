@@ -159,7 +159,11 @@ fun EpisodeAvailabilityCard(
 
     val canPickSeasons = seasons.size > 1 && onSeasonPick != null
     // A card with no total still says what it knows: the count, or the reason there is no count.
-    val boxes: List<EpisodeTotal?> = stated.ifEmpty { listOf(onlyName) }
+    // Every linked service names itself, whether or not it states a count yet: with one service at
+    // zero and another at twelve, the zero one used to disappear from the boxes - the same nameless
+    // gold bar in another shape.
+    val boxes: List<EpisodeTotal?> = (stated + totals.filter { it.episodes <= 0L })
+        .ifEmpty { listOf(onlyName) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
