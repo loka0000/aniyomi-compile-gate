@@ -1375,6 +1375,18 @@ private fun availability(state: AnimeScreenModel.State.Success): Availability {
                     tmdbSeasons = title.seasonCounts.size,
                     needsSeason = true,
                 )
+                // Every season he picked is still ahead of him: he did pick, so the card must not
+                // ask him to pick again - that is the same false «nothing is linked» in other words.
+                // Nothing has aired, and the seasons stay on the card with their own days.
+                started.isEmpty() -> Availability(
+                    totals = emptyList(),
+                    tmdbSeason = picked.minOrNull(),
+                    tmdbSeasonsPicked = picked,
+                    tmdbSeasons = title.seasonCounts.size,
+                    seasonAiring = title.seasonAiring,
+                    seasonCounts = title.seasonCounts,
+                    seasonNames = title.seasonNames,
+                )
                 seasonEpisodes > 0 -> Availability(
                     totals = listOf(EpisodeTotal("TMDB", seasonEpisodes.toLong())),
                     tmdbSeason = picked.minOrNull(),
@@ -1552,9 +1564,12 @@ private fun seasonLines(
         // An entry he linked beside the row still draws: the chain is one service's answer, and a
         // season he added on another service is his own link, not part of that answer. Without this
         // his finished season and the Part 2 he added read as one link and one season.
-        val covered = parts.mapNotNull { season -> season.number }.toSet()
+        // Keyed on the entry, not on the season number: a «… Part 2» the guide stores as season 1
+        // was filtered out by the chain's season 1 and never drawn, and an entry whose number did
+        // not collide was drawn twice - once from the chain and once from the store.
+        val covered = parts.flatMap { season -> season.parts.mapNotNull { it.remoteId } }.toSet()
         val extraLines = linked
-            .filter { entry -> entry.season != null && entry.season !in covered }
+            .filter { entry -> entry.remoteId !in covered }
             .sortedBy { entry -> entry.season ?: Int.MAX_VALUE }
             .map { entry ->
                 PartLineText(

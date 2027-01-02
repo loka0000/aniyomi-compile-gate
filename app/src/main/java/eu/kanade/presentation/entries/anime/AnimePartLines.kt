@@ -968,6 +968,11 @@ internal fun partLines(
                 continuesSeason = index > 0,
                 season = season.number,
                 part = partNumber,
+                // A line the catalogue states no count for is a gap, not a fact: it must never hide
+                // a pick that does state one, and it gives way to that pick instead. The flag was
+                // honoured by the merge and set only on the lines the series page invents, so a real
+                // tracker line with no count still dropped the pick and stood over it.
+                unknownCount = count == null,
                 // The same `state` the «finished» tail was chosen from, never a second test.
                 finished = state == AnimeParts.State.FINISHED,
             )
