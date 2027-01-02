@@ -652,7 +652,30 @@ data class GuideLine(
     val pick: AnimeGuide.Pick,
     /** Whether the line above this one is another part of the same season. */
     val continuesSeason: Boolean = false,
+    /**
+     * The service's name the line starts with, and whether it carries the «مختار» mark.
+     *
+     * Kept beside the words so a live count can be put into the line without losing either: taking
+     * the tracker's whole line in place of this one dropped the service's name and the mark.
+     */
+    val label: String = "",
+    val picked: Boolean = false,
 )
+
+/** One guide line's words: the service it came from, what it says, and the mark of the pick he made. */
+@Composable
+internal fun guideLineText(label: String, body: AnnotatedString, picked: Boolean): AnnotatedString =
+    buildAnnotatedString {
+        withStyle(SpanStyle(color = InstinctColors.AvailabilityGoldDim)) { append(label) }
+        append(FACT_SEPARATOR)
+        append(body)
+        if (picked) {
+            append(FACT_SEPARATOR)
+            withStyle(SpanStyle(color = InstinctColors.AvailabilityGoldDim)) {
+                append(stringResource(AYMR.strings.guide_picked))
+            }
+        }
+    }
 
 /**
  * «دليل المسلسلات»'s own lines: everything he picked in the guide, in one list, whichever service
@@ -725,22 +748,14 @@ fun rememberGuidePartLines(
                     ?: byTitle[partTitle]
                     ?: return@mapIndexedNotNull null
                 val label = names[pick.source] ?: GUIDE_SOURCE_NAMES[pick.source] ?: pick.source
+                // The line of the entry he ticked says so: the box holds its whole chain, and
+                // without this mark the one he chose is lost among the ones it brought with it.
                 GuideLine(
-                    text = buildAnnotatedString {
-                        withStyle(SpanStyle(color = InstinctColors.AvailabilityGoldDim)) { append(label) }
-                        append(FACT_SEPARATOR)
-                        append(line.text)
-                        // The line of the entry he ticked says so: the box holds its whole chain, and
-                        // without this mark the one he chose is lost among the ones it brought with it.
-                        if (pick.chosen) {
-                            append(FACT_SEPARATOR)
-                            withStyle(SpanStyle(color = InstinctColors.AvailabilityGoldDim)) {
-                                append(stringResource(AYMR.strings.guide_picked))
-                            }
-                        }
-                    },
+                    text = guideLineText(label, line.text, pick.chosen),
                     pick = pick,
                     continuesSeason = line.continuesSeason,
+                    label = label,
+                    picked = pick.chosen,
                 )
             }
     }

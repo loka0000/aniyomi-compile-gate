@@ -59,6 +59,7 @@ import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.entries.anime.FACT_SEPARATOR
 import eu.kanade.presentation.entries.anime.GuideLine
 import eu.kanade.presentation.entries.anime.PartLineText
+import eu.kanade.presentation.entries.anime.guideLineText
 import eu.kanade.presentation.entries.anime.guideSourceNamesOf
 import eu.kanade.presentation.entries.anime.nextEpisodeText
 import eu.kanade.presentation.entries.anime.rememberAnimePartLines
@@ -190,8 +191,17 @@ fun AnimeTrackInfoDialogHome(
             .groupBy { it.season to it.part }
             .filterValues { it.size == 1 }
             .mapValues { it.value.first() }
+        // The tracker's live line lends the guide's line its number, and nothing else: the guide's
+        // line keeps the service's name and the «مختار» mark, and a live line that states no count
+        // never replaces a count the pick does state - the pick read «12 episodes» and became
+        // «حلقات مش معروفة» the moment the entry was linked.
         val guideLines = storedGuideLines.map { line ->
-            liveByPart[line.pick.season to line.pick.part]?.let { live -> line.copy(text = live.text) } ?: line
+            val live = liveByPart[line.pick.season to line.pick.part]
+            if (live != null && !live.unknownCount) {
+                line.copy(text = guideLineText(line.label, live.text, line.picked))
+            } else {
+                line
+            }
         }
         // «اربط الكل» above the strips: one name box and one press links every season of the series
         // on every service, and the seasons come back as boxes with their services inside them.
