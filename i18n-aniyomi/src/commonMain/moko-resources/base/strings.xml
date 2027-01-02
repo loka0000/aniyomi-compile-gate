@@ -1274,8 +1274,8 @@
     <string name="cloudstream_no_repositories">No repository added yet</string>
     <string name="cloudstream_reading_plugins">Reading the repository...</string>
     <string name="cloudstream_repository_http">The repository answered with code %1$s</string>
-    <string name="cloudstream_repository_unreachable">The repository could not be reached (%1$s)</string>
-    <string name="cloudstream_repository_not_json">This file is not a CloudStream repository</string>
+    <string name="cloudstream_repository_unreachable">Nothing answered at that address. Type the repository's link or its short code.</string>
+    <string name="cloudstream_repository_not_json">That is not a CloudStream repository. Type its link or its short code.</string>
     <string name="cloudstream_repository_no_plugins">This repository lists no plugins</string>
     <string name="cloudstream_install_failed">This plugin could not be installed</string>
     <string name="tmdb_pick_failed">TMDB could not be reached. Check the key and the connection, then try again.</string>

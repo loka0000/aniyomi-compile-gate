@@ -132,8 +132,10 @@ class CloudStreamScreenModel(
         CloudStreamRepositoryResult.Failed.Cause.Http ->
             Message(AYMR.strings.cloudstream_repository_http, detail)
 
+        // The class name of whatever went wrong is not his answer: what he typed either named a
+        // repository or it did not, and the sentence says that.
         CloudStreamRepositoryResult.Failed.Cause.Unreachable ->
-            Message(AYMR.strings.cloudstream_repository_unreachable, detail)
+            Message(AYMR.strings.cloudstream_repository_unreachable)
 
         CloudStreamRepositoryResult.Failed.Cause.NotJson ->
             Message(AYMR.strings.cloudstream_repository_not_json)

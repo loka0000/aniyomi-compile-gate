@@ -130,27 +130,115 @@ object CloudStreamBridge {
 
     /** Reads one repository's manifest and remembers it. */
     suspend fun addRepository(url: String): CloudStreamRepositoryResult = withContext(Dispatchers.IO) {
-        val target = url.trim()
-        val fetched = fetch(target)
-        if (fetched is Fetch.Failed) {
-            return@withContext CloudStreamRepositoryResult.Failed(fetched.cause, fetched.detail)
-        }
-
-        val text = (fetched as Fetch.Ok).text
-        val repo = CloudStreamRepo.parse(target, text)
-            ?: return@withContext CloudStreamRepositoryResult.Failed(
+        val typed = url.trim()
+        if (typed.isEmpty()) {
+            return@withContext CloudStreamRepositoryResult.Failed(
                 CloudStreamRepositoryResult.Failed.Cause.NotJson,
             )
-        if (repo.pluginLists.isEmpty()) {
-            return@withContext CloudStreamRepositoryResult.Failed(
-                CloudStreamRepositoryResult.Failed.Cause.NoPlugins,
-            )
         }
+        // What he types is not always the manifest's own link: it can be one of CloudStream's short
+        // codes («cspr», «megarepo»), one of its install links, or the repository's web page, which is
+        // the link its list prints and the one he pasted. Each of those is turned into the file links
+        // it could mean, and the first one that parses as a manifest is the repository.
+        var lastFailure = CloudStreamRepositoryResult.Failed(
+            CloudStreamRepositoryResult.Failed.Cause.NotJson,
+        )
+        for (candidate in repositoryCandidates(typed)) {
+            val fetched = fetch(candidate)
+            if (fetched is Fetch.Failed) {
+                lastFailure = CloudStreamRepositoryResult.Failed(fetched.cause, fetched.detail)
+                continue
+            }
+            val text = (fetched as Fetch.Ok).text
+            val repo = CloudStreamRepo.parse(candidate, text) ?: continue
+            if (repo.pluginLists.isEmpty()) {
+                lastFailure = CloudStreamRepositoryResult.Failed(
+                    CloudStreamRepositoryResult.Failed.Cause.NoPlugins,
+                )
+                continue
+            }
+            val repositories = readRepositories().filterNot { it.url == repo.url } + repo
+            saveRepositories(repositories)
+            _repositories.value = repositories
+            return@withContext CloudStreamRepositoryResult.Added(repo)
+        }
+        lastFailure
+    }
 
-        val repositories = readRepositories().filterNot { it.url == repo.url } + repo
-        saveRepositories(repositories)
-        _repositories.value = repositories
-        CloudStreamRepositoryResult.Added(repo)
+    /**
+     * Every address the text in the repository field could mean, the most likely first.
+     *
+     * CloudStream's own field takes three shapes: a plain http(s) link, one of its install links
+     * (`cloudstreamrepo://…` or `https://cs.repo/?…`), and a short code it looks up on cutt.ly - or on
+     * py.md for a code written with a leading `!`. It has no handling for a repository's web page,
+     * which is the link the published list prints beside each code: that page is HTML, so the field
+     * fetched it and refused it as «not a CloudStream repository». A page's manifest is a file in the
+     * same repository, so a page link becomes the file links that hold it.
+     *
+     * A code is resolved by following its one redirect, exactly as CloudStream does, and not from a
+     * table written here: the codes are made and changed by the people publishing the repositories.
+     */
+    private suspend fun repositoryCandidates(typed: String): List<String> {
+        val input = typed.trim()
+        if (input.isEmpty()) return emptyList()
+        val unwrapped = when {
+            input.startsWith("cloudstreamrepo://", ignoreCase = true) -> input.substringAfter("://")
+            input.contains("cs.repo/?") -> runCatching {
+                java.net.URLDecoder.decode(input.substringAfter("cs.repo/?"), "UTF-8")
+            }.getOrDefault(input.substringAfter("cs.repo/?"))
+            else -> input
+        }.trim()
+        if (unwrapped.isEmpty()) return emptyList()
+        if (unwrapped.matches(Regex("^[a-zA-Z0-9!_-]+$"))) {
+            val landed = shortCodeTarget(unwrapped) ?: return emptyList()
+            return candidatesFor(landed)
+        }
+        return candidatesFor(unwrapped)
+    }
+
+    /** Where one of CloudStream's short codes leads, or null when it leads nowhere. */
+    private fun shortCodeTarget(code: String): String? = runCatching {
+        val link = if (code.startsWith("!")) {
+            "https://py.md/${code.removePrefix("!")}"
+        } else {
+            "https://cutt.ly/$code"
+        }
+        client.newCall(Request.Builder().url(link).header("User-Agent", USER_AGENT).build())
+            .execute().use { response ->
+                if (!response.isSuccessful) return null
+                val landed = response.request.url.toString()
+                // A code the shortener does not know answers with its own page, and a link that
+                // leads back to the shortener itself is not a repository either.
+                if (landed.contains("py.md/404") || landed.removeSuffix("/") == "https://py.md") return null
+                if (landed.contains("cutt.ly/404") || landed.removeSuffix("/") == "https://cutt.ly") return null
+                landed
+            }
+    }.getOrNull()
+
+    /** The manifest addresses one link could name, the one it names first. */
+    private fun candidatesFor(link: String): List<String> {
+        val withScheme = if (link.startsWith("http://", true) || link.startsWith("https://", true)) {
+            link
+        } else {
+            "https://$link"
+        }
+        val url = withScheme.trim().trimEnd('/')
+        val github = Regex(
+            "^https?://(?:www\\.)?github\\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(?:/(?:blob|raw|tree)/(.+))?$",
+        ).find(url) ?: return listOf(url)
+        val owner = github.groupValues[1]
+        val repo = github.groupValues[2].removeSuffix(".git")
+        val rest = github.groupValues[3]
+        // A file inside the repository is that file, read raw.
+        if (rest.isNotEmpty() && !url.contains("/tree/")) {
+            return listOf("https://raw.githubusercontent.com/$owner/$repo/$rest")
+        }
+        // The page itself: its manifest is a file in the repository's root, and HEAD is whatever
+        // branch that repository calls its default one.
+        return listOf(
+            "https://raw.githubusercontent.com/$owner/$repo/HEAD/repo.json",
+            "https://cdn.jsdelivr.net/gh/$owner/$repo@HEAD/repo.json",
+        )
     }
 
     /**
