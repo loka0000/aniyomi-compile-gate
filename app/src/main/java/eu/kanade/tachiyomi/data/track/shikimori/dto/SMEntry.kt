@@ -10,8 +10,8 @@ import kotlinx.serialization.Serializable
 data class SMEntry(
     val id: Long,
     val name: String,
-    val chapters: Long?,
-    val episodes: Long?,
+    val chapters: Long? = null,
+    val episodes: Long? = null,
     val image: SUEntryCover,
     /**
      * Shikimori states null for an entry nobody has scored, a music video for one: as a plain double
@@ -31,7 +31,7 @@ data class SMEntry(
             total_chapters = chapters ?: 0L
             cover_url = ShikimoriApi.BASE_URL + image.preview
             summary = ""
-            score = this@SMEntry.score ?: 0.0
+            score = this@SMEntry.score ?: -1.0
             tracking_url = ShikimoriApi.BASE_URL + url
             publishing_status = this@SMEntry.status
             publishing_type = kind
@@ -46,7 +46,7 @@ data class SMEntry(
             total_episodes = episodes ?: 0L
             cover_url = ShikimoriApi.BASE_URL + image.preview
             summary = ""
-            score = this@SMEntry.score ?: 0.0
+            score = this@SMEntry.score ?: -1.0
             tracking_url = ShikimoriApi.BASE_URL + url
             publishing_status = this@SMEntry.status
             publishing_type = kind

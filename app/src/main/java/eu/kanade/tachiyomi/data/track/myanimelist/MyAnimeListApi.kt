@@ -361,7 +361,9 @@ class MyAnimeListApi(
         return track.apply {
             val isRereading = listStatus.isRereading == true
             status = if (isRereading) MyAnimeList.REREADING else getStatus(listStatus.status)
-            last_chapter_read = listStatus.numChaptersRead ?: 0.0
+            // A service that states no progress is not a service saying the progress is zero: the
+            // number this device already had stands rather than being wiped by a null.
+            last_chapter_read = listStatus.numChaptersRead ?: last_chapter_read
             score = (listStatus.score ?: 0).toDouble()
             listStatus.startDate?.let { started_reading_date = parseDate(it) }
             listStatus.finishDate?.let { finished_reading_date = parseDate(it) }
@@ -372,7 +374,7 @@ class MyAnimeListApi(
         return track.apply {
             val isRewatching = listStatus.isRewatching == true
             status = if (isRewatching) MyAnimeList.REWATCHING else getStatus(listStatus.status)
-            last_episode_seen = listStatus.numEpisodesWatched ?: 0.0
+            last_episode_seen = listStatus.numEpisodesWatched ?: last_episode_seen
             score = (listStatus.score ?: 0).toDouble()
             listStatus.startDate?.let { started_watching_date = parseDate(it) }
             listStatus.finishDate?.let { finished_watching_date = parseDate(it) }
