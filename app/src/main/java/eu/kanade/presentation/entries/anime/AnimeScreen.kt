@@ -722,6 +722,12 @@ private fun AnimeScreenSmallImpl(
                             // One clock for the card, its line and the season lines under it: built once at
                             // composition they sat an hour behind the bar while the strip was open.
                             val airingClock = rememberAiringClock()
+                            // The store is watched, not read once: a season he links or removes while the page is open has
+                            // to reach the box without a reload, the same way the picker's own list does.
+                            val extraRevision by ExtraTrackLink.revision.collectAsState()
+                            val linkedEntries = remember(state.anime.id, extraRevision) {
+                                ExtraTrackLink.get(state.anime.id)
+                            }
                             CompositionLocalProvider(LocalAiringClock provides airingClock) {
                                 EpisodeAvailabilityCard(
                                     animeId = state.anime.id,
@@ -762,7 +768,7 @@ private fun AnimeScreenSmallImpl(
                                     },
                                     seasonLines = seasonLines(
                                         from = card,
-                                        linked = ExtraTrackLink.get(state.anime.id),
+                                        linked = linkedEntries,
                                         seriesSeasonNumber = state.anime.seasonNumber.toInt(),
                                         availableHere = availableEpisodesForCard(sourceEpisodeCount, card),
                                         nextAiringDay = if (state.airingTime > 0L) {
@@ -1155,6 +1161,12 @@ fun AnimeScreenLargeImpl(
                                 // One clock for the card, its line and the season lines under it: built once at
                                 // composition they sat an hour behind the bar while the strip was open.
                                 val airingClock = rememberAiringClock()
+                                // The store is watched, not read once: a season he links or removes while the page is open has
+                                // to reach the box without a reload, the same way the picker's own list does.
+                                val extraRevision by ExtraTrackLink.revision.collectAsState()
+                                val linkedEntries = remember(state.anime.id, extraRevision) {
+                                    ExtraTrackLink.get(state.anime.id)
+                                }
                                 CompositionLocalProvider(LocalAiringClock provides airingClock) {
                                     EpisodeAvailabilityCard(
                                         animeId = state.anime.id,
@@ -1191,7 +1203,7 @@ fun AnimeScreenLargeImpl(
                                         },
                                         seasonLines = seasonLines(
                                             from = card,
-                                            linked = ExtraTrackLink.get(state.anime.id),
+                                            linked = linkedEntries,
                                             seriesSeasonNumber = state.anime.seasonNumber.toInt(),
                                             availableHere = availableEpisodesForCard(sourceEpisodeCount, card),
                                             nextAiringDay = if (state.airingTime > 0L) {
@@ -1454,10 +1466,11 @@ private fun availability(state: AnimeScreenModel.State.Success): Availability {
     // The season-scoped TMDB number leads when there is one: it is the one the season line counts.
     // A tracker's own total follows. One service counts once: the seasons he linked on it add up, so
     // the line counts the whole series instead of its first season alone.
-    // With parts on screen the lines themselves are the numbers, so TMDB's own total is not added
-    // beside them: two counts of the same series in one box read as a contradiction.
+    // TMDB's own number stays when parts are on screen: it is another source's count of the same
+    // series, and dropping it left a TMDB-only link with no number in the box at all - the nameless
+    // gold box beside the schedule line. Two services are two lines, as they are everywhere else.
     val ordered = when {
-        fromParts.seasons.isNotEmpty() -> fromTrackers
+        fromParts.seasons.isNotEmpty() -> fromTmdbTotals + fromTrackers
         fromTmdb?.tmdbSeason != null -> fromTmdbTotals + fromTrackers
         else -> fromTrackers + fromTmdbTotals
     }
@@ -1536,7 +1549,33 @@ private fun seasonLines(
         val lines = partLines(parts, from?.partsApproximate == true, libraryMaxEpisode, from?.partsPartial == true)
         // Every line the parts drew, with nothing taken out of them: the pick that used to suppress one
         // is a snapshot nothing refreshes, so the live line is the one drawn (see mergePartLines).
-        return lines
+        // An entry he linked beside the row still draws: the chain is one service's answer, and a
+        // season he added on another service is his own link, not part of that answer. Without this
+        // his finished season and the Part 2 he added read as one link and one season.
+        val covered = parts.mapNotNull { season -> season.number }.toSet()
+        val extraLines = linked
+            .filter { entry -> entry.season != null && entry.season !in covered }
+            .sortedBy { entry -> entry.season ?: Int.MAX_VALUE }
+            .map { entry ->
+                PartLineText(
+                    AnnotatedString(
+                        listOfNotNull(
+                            stringResource(
+                                AYMR.strings.upcoming_season_default_name,
+                                entry.season.toString(),
+                            ),
+                            entry.title.takeIf { it.isNotBlank() },
+                            entry.totalEpisodes.takeIf { it > 0L }
+                                ?.let { episodesText(it.toInt()) }
+                                ?: stringResource(AYMR.strings.parts_episodes_unknown),
+                        ).joinToString(FACT_SEPARATOR),
+                    ),
+                    season = entry.season,
+                    part = 1,
+                    unknownCount = entry.totalEpisodes <= 0L,
+                )
+            }
+        return lines + extraLines
     }
     val numbers = (from?.seasonAiring?.keys.orEmpty() + linked.mapNotNull { it.season })
         .toSortedSet()
@@ -1574,6 +1613,10 @@ private fun seasonLines(
                     ),
                     season = number,
                     part = 1,
+                    // The flag the merge reads: a gap in the count must never hide a pick that
+                    // states one. Without it this line drew over the pick and «12 episodes» became
+                    // «حلقات مش معروفة».
+                    unknownCount = true,
                 )
             }
             // The season that is running now: what has aired of it, and when the next episode lands.
