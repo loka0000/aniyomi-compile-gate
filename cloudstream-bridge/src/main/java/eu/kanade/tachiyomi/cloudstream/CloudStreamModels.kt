@@ -109,6 +109,16 @@ data class PluginProblem(val code: String, val detail: String? = null) {
 
         /** The plugin's own repository has it disabled. */
         const val DISABLED = "disabled"
+
+        /**
+         * The plugin calls into CloudStream's own application code, which this bridge does not carry.
+         *
+         * A repository-loading plugin (the one that adds every other repository) is written against
+         * CloudStream's app module - its repository manager and its data classes - and this bridge is
+         * built on the plugin library alone, so the plugin can never load here. Said plainly, instead
+         * of a load that failed for a reason he cannot act on.
+         */
+        const val NEEDS_CLOUDSTREAM = "needs_cloudstream"
         const val LOAD_THREW = "load_threw"
         const val NO_PROVIDER = "no_provider"
 
@@ -196,6 +206,12 @@ sealed interface CloudStreamRepositoryResult {
 
             /** A manifest, but it names no plugin lists. */
             NoPlugins,
+
+            /** A short code the shortener does not know, so it leads nowhere. */
+            CodeUnknown,
+
+            /** A repository's page was found, and no manifest file inside it. */
+            NoManifest,
         }
     }
 }

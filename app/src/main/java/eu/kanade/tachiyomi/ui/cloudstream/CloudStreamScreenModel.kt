@@ -142,6 +142,16 @@ class CloudStreamScreenModel(
 
         CloudStreamRepositoryResult.Failed.Cause.NoPlugins ->
             Message(AYMR.strings.cloudstream_repository_no_plugins)
+
+        // A code the shortener does not know is not a repository that went missing, and saying so
+        // stopped him retrying a code that was simply mistyped.
+        CloudStreamRepositoryResult.Failed.Cause.CodeUnknown ->
+            Message(AYMR.strings.cloudstream_repository_code_unknown)
+
+        // The page answered and no manifest was found in it: a different sentence from a file that
+        // answered 404, because the thing to fix is the address, not the network.
+        CloudStreamRepositoryResult.Failed.Cause.NoManifest ->
+            Message(AYMR.strings.cloudstream_repository_no_manifest)
     }
 
     /** Reads the plugin lists again, for the row that could not be read. */

@@ -1204,6 +1204,7 @@
     <string name="cloudstream_plugin_language_hidden">الإضافة دي لغتها %1$s، ومش مفعّلة عندك، فمصادرها مش بتظهر في التصفح ولا البحث.</string>
     <string name="cloudstream_plugin_providers">%1$s مزوّد</string>
     <string name="cloudstream_problem_download">ملف الإضافة ما اتحمّلش</string>
+    <string name="cloudstream_problem_needs_cloudstream">الإضافة دي مكتوبة لكلاود ستريم نفسه، فمش هتشتغل هنا</string>
     <string name="cloudstream_install_failed_reason">ما اتنصّبتش: %1$s</string>
     <string name="cloudstream_problem_file_gone">ملف الإضافة مش موجود</string>
     <string name="cloudstream_problem_file_writable">ملف الإضافة لسه قابل للكتابة، وأندرويد ١٤ ما بيحمّلش منه</string>
@@ -1223,7 +1224,7 @@
     <string name="cloudstream_reading_repository">بقرأ %1$s…</string>
     <string name="cloudstream_retry">إعادة المحاولة</string>
     <string name="cloudstream_plugins_http">ما قدرتش أقرأ إضافات المستودع: كود %1$s</string>
-    <string name="cloudstream_plugins_unreachable">ما اتوصلتش لقائمة إضافات المستودع (%1$s)</string>
+    <string name="cloudstream_plugins_unreachable">ما اتوصلتش لقائمة إضافات المستودع</string>
     <string name="cloudstream_plugins_not_a_list">الملف اللي المستودع بيشاور عليه مش قائمة إضافات</string>
     <string name="cloudstream_orphaned_plugins">إضافات من غير مستودع</string>
     <string name="cloudstream_remove_repository_title">تشيل المستودع %1$s؟</string>
@@ -1238,6 +1239,8 @@
     <string name="cloudstream_repository_unreachable">مفيش حاجة ردّت على العنوان ده. اكتب رابط المستودع أو الكود بتاعه.</string>
     <string name="cloudstream_repository_not_json">ده مش مستودع كلاود ستريم. اكتب رابط المستودع أو الكود بتاعه.</string>
     <string name="cloudstream_repository_no_plugins">المستودع ده ما فيهوش إضافات</string>
+    <string name="cloudstream_repository_code_unknown">الكود ده مش بيوصل لحاجة. راجع الكود، أو اكتب رابط المستودع.</string>
+    <string name="cloudstream_repository_no_manifest">الصفحة دي مستودع، بس ملف المستودع مش موجود جواها.</string>
     <string name="cloudstream_install_failed">الإضافة دي ما اتنصّبتش</string>
     <string name="tmdb_pick_failed">مش قادر أوصل TMDB. راجع المفتاح والاتصال وجرّب تاني.</string>
     <string name="upcoming_bell_on">الجرس شغّال: هقولك لما ينزل</string>

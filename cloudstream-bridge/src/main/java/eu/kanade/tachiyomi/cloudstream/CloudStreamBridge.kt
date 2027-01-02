@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
+import logcat.logcat
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -140,10 +141,14 @@ object CloudStreamBridge {
         // codes («cspr», «megarepo»), one of its install links, or the repository's web page, which is
         // the link its list prints and the one he pasted. Each of those is turned into the file links
         // it could mean, and the first one that parses as a manifest is the repository.
+        val input = repositoryInput(typed)
+            ?: return@withContext CloudStreamRepositoryResult.Failed(
+                CloudStreamRepositoryResult.Failed.Cause.CodeUnknown,
+            )
         var lastFailure = CloudStreamRepositoryResult.Failed(
             CloudStreamRepositoryResult.Failed.Cause.NotJson,
         )
-        for (candidate in repositoryCandidates(typed)) {
+        for (candidate in input.urls) {
             val fetched = fetch(candidate)
             if (fetched is Fetch.Failed) {
                 lastFailure = CloudStreamRepositoryResult.Failed(fetched.cause, fetched.detail)
@@ -157,12 +162,47 @@ object CloudStreamBridge {
                 )
                 continue
             }
-            val repositories = readRepositories().filterNot { it.url == repo.url } + repo
+            // Two addresses for one manifest - a page resolved to HEAD and its install link to
+            // refs/heads/master - used to sit in the list as two rows, and the second drew «٠ إضافة»
+            // with nothing installable, because the plugins it lists are already held by the first.
+            val repositories = readRepositories().filterNot { existing ->
+                existing.url == repo.url || sameManifest(existing, repo)
+            } + repo
             saveRepositories(repositories)
             _repositories.value = repositories
+            // A repository removed and added again in the same run is asked for its plugins' icons
+            // again: the record of the ones already asked for outlived the removal.
+            iconRepositoriesTried.remove(repo.url)
             return@withContext CloudStreamRepositoryResult.Added(repo)
         }
-        lastFailure
+        // A page was found and no manifest in it, which is a different thing to say than a code that
+        // leads nowhere or an address that answered nothing.
+        if (input.form == RepositoryInput.Form.Page) {
+            CloudStreamRepositoryResult.Failed(CloudStreamRepositoryResult.Failed.Cause.NoManifest)
+        } else {
+            lastFailure
+        }
+    }
+
+    /** Whether two rows are the same repository, by what its manifest says rather than by its address. */
+    private fun sameManifest(a: CloudStreamRepo, b: CloudStreamRepo): Boolean =
+        a.name == b.name && a.pluginLists.sorted() == b.pluginLists.sorted()
+
+    /** What the text in the field turned out to be, and every address it could name. */
+    private data class RepositoryInput(
+        val urls: List<String>,
+        val form: Form,
+    ) {
+        enum class Form {
+            /** A link to a file, an install link, or a short code that led somewhere. */
+            Link,
+
+            /** One of CloudStream's short codes. */
+            Code,
+
+            /** A repository's own page, whose manifest is a file inside it. */
+            Page,
+        }
     }
 
     /**
@@ -177,10 +217,12 @@ object CloudStreamBridge {
      *
      * A code is resolved by following its one redirect, exactly as CloudStream does, and not from a
      * table written here: the codes are made and changed by the people publishing the repositories.
+     * Null means the code itself leads nowhere, which is not the same answer as a repository that
+     * could not be read.
      */
-    private suspend fun repositoryCandidates(typed: String): List<String> {
+    private suspend fun repositoryInput(typed: String): RepositoryInput? {
         val input = typed.trim()
-        if (input.isEmpty()) return emptyList()
+        if (input.isEmpty()) return null
         val unwrapped = when {
             input.startsWith("cloudstreamrepo://", ignoreCase = true) -> input.substringAfter("://")
             input.contains("cs.repo/?") -> runCatching {
@@ -188,12 +230,14 @@ object CloudStreamBridge {
             }.getOrDefault(input.substringAfter("cs.repo/?"))
             else -> input
         }.trim()
-        if (unwrapped.isEmpty()) return emptyList()
+        if (unwrapped.isEmpty()) return null
         if (unwrapped.matches(Regex("^[a-zA-Z0-9!_-]+$"))) {
-            val landed = shortCodeTarget(unwrapped) ?: return emptyList()
-            return candidatesFor(landed)
+            val landed = shortCodeTarget(unwrapped) ?: return null
+            val page = candidatesFor(landed)
+            return RepositoryInput(page.first, if (page.second) RepositoryInput.Form.Page else RepositoryInput.Form.Code)
         }
-        return candidatesFor(unwrapped)
+        val page = candidatesFor(unwrapped)
+        return RepositoryInput(page.first, if (page.second) RepositoryInput.Form.Page else RepositoryInput.Form.Link)
     }
 
     /** Where one of CloudStream's short codes leads, or null when it leads nowhere. */
@@ -215,30 +259,49 @@ object CloudStreamBridge {
             }
     }.getOrNull()
 
-    /** The manifest addresses one link could name, the one it names first. */
-    private fun candidatesFor(link: String): List<String> {
+    /**
+     * The manifest addresses one link could name, the one it names first, and whether the link was a
+     * repository's page rather than a file.
+     */
+    private fun candidatesFor(link: String): Pair<List<String>, Boolean> {
         val withScheme = if (link.startsWith("http://", true) || link.startsWith("https://", true)) {
             link
         } else {
             "https://$link"
         }
-        val url = withScheme.trim().trimEnd('/')
+        // A copied address bar carries the page's own query and fragment, and a host written with a
+        // capital letter is the same host: neither used to match the page form at all.
+        val url = runCatching {
+            val uri = java.net.URI(withScheme.trim())
+            val host = uri.host?.lowercase()
+            if (host == null) {
+                withScheme.trim()
+            } else {
+                java.net.URI(uri.scheme, uri.userInfo, host, uri.port, uri.path, null, null).toString()
+            }
+        }.getOrDefault(withScheme.trim()).trimEnd('/')
         val github = Regex(
             "^https?://(?:www\\.)?github\\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(?:/(?:blob|raw|tree)/(.+))?$",
-        ).find(url) ?: return listOf(url)
+        ).find(url) ?: return listOf(url) to false
         val owner = github.groupValues[1]
         val repo = github.groupValues[2].removeSuffix(".git")
         val rest = github.groupValues[3]
         // A file inside the repository is that file, read raw.
         if (rest.isNotEmpty() && !url.contains("/tree/")) {
-            return listOf("https://raw.githubusercontent.com/$owner/$repo/$rest")
+            return listOf("https://raw.githubusercontent.com/$owner/$repo/$rest") to false
         }
-        // The page itself: its manifest is a file in the repository's root, and HEAD is whatever
-        // branch that repository calls its default one.
+        // The page itself. A repository's manifest sits in the root of the branch it publishes from,
+        // or on the `builds` branch the install links point at, or in a folder beside the plugin
+        // lists it builds - the three places the repositories on the published list actually keep
+        // it. Only the first was tried, so eighteen of that list's pages found nothing.
         return listOf(
             "https://raw.githubusercontent.com/$owner/$repo/HEAD/repo.json",
+            "https://raw.githubusercontent.com/$owner/$repo/builds/repo.json",
+            "https://raw.githubusercontent.com/$owner/$repo/main/repo.json",
+            "https://raw.githubusercontent.com/$owner/$repo/master/repo.json",
+            "https://raw.githubusercontent.com/$owner/$repo/HEAD/repo/repo.json",
             "https://cdn.jsdelivr.net/gh/$owner/$repo@HEAD/repo.json",
-        )
+        ) to true
     }
 
     /**
@@ -250,6 +313,7 @@ object CloudStreamBridge {
      * it, so both go together; the screen asks before either does.
      */
     suspend fun removeRepository(url: String) {
+        iconRepositoriesTried.remove(url)
         val repositories = readRepositories().filterNot { it.url == url }
         saveRepositories(repositories)
         _repositories.value = repositories
@@ -601,10 +665,10 @@ object CloudStreamBridge {
             }
         }
     } catch (throwable: Throwable) {
-        Fetch.Failed(
-            CloudStreamRepositoryResult.Failed.Cause.Unreachable,
-            throwable.javaClass.simpleName,
-        )
+        // No class name here: what went wrong is the app's business, and the screen says in his own
+        // words that nothing answered.
+        logcat(LogPriority.DEBUG, throwable) { "cloudstream: fetch $url" }
+        Fetch.Failed(CloudStreamRepositoryResult.Failed.Cause.Unreachable)
     }
 
     private sealed interface Fetch {

@@ -503,8 +503,9 @@ private fun InstalledPluginRow(installed: InstalledCloudStreamPlugin, onRemove: 
 @Composable
 private fun pluginFailureText(problem: PluginProblem): String = when (problem.code) {
     PluginProblem.HTTP -> stringResource(AYMR.strings.cloudstream_plugins_http, problem.detail.orEmpty())
-    PluginProblem.UNREACHABLE ->
-        stringResource(AYMR.strings.cloudstream_plugins_unreachable, problem.detail.orEmpty())
+    // No class name reaches him here either: what he can act on is that the list's own address did
+    // not answer.
+    PluginProblem.UNREACHABLE -> stringResource(AYMR.strings.cloudstream_plugins_unreachable)
     else -> stringResource(AYMR.strings.cloudstream_plugins_not_a_list)
 }
 
@@ -532,6 +533,7 @@ private fun pluginProblemText(problem: PluginProblem): String = when (problem.co
         problem.detail.orEmpty(),
     )
     PluginProblem.DOWNLOAD -> stringResource(AYMR.strings.cloudstream_problem_download)
+    PluginProblem.NEEDS_CLOUDSTREAM -> stringResource(AYMR.strings.cloudstream_problem_needs_cloudstream)
     else -> stringResource(AYMR.strings.cloudstream_problem_no_provider)
 }
 

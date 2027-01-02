@@ -1243,6 +1243,7 @@
     <string name="cloudstream_plugin_language_hidden">This plugin is in %1$s, which you have not enabled, so its sources do not appear in browse or search.</string>
     <string name="cloudstream_plugin_providers">%1$s providers</string>
     <string name="cloudstream_problem_download">the plugin could not be downloaded</string>
+    <string name="cloudstream_problem_needs_cloudstream">This plugin is written against CloudStream itself, so it cannot load here</string>
     <string name="cloudstream_install_failed_reason">Not installed: %1$s</string>
     <string name="cloudstream_problem_file_gone">the plugin file is gone</string>
     <string name="cloudstream_problem_file_writable">the plugin file is still writable, and Android 14 will not load it</string>
@@ -1262,7 +1263,7 @@
     <string name="cloudstream_reading_repository">Reading %1$s…</string>
     <string name="cloudstream_retry">Retry</string>
     <string name="cloudstream_plugins_http">Could not read this repository plugin list: HTTP %1$s</string>
-    <string name="cloudstream_plugins_unreachable">Could not reach this repository plugin list (%1$s)</string>
+    <string name="cloudstream_plugins_unreachable">Could not reach the plugin list of this repository</string>
     <string name="cloudstream_plugins_not_a_list">The file this repository names is not a plugin list</string>
     <string name="cloudstream_orphaned_plugins">Plugins with no repository</string>
     <string name="cloudstream_remove_repository_title">Remove the repository %1$s?</string>
@@ -1277,6 +1278,8 @@
     <string name="cloudstream_repository_unreachable">Nothing answered at that address. Type the repository's link or its short code.</string>
     <string name="cloudstream_repository_not_json">That is not a CloudStream repository. Type its link or its short code.</string>
     <string name="cloudstream_repository_no_plugins">This repository lists no plugins</string>
+    <string name="cloudstream_repository_code_unknown">That short code leads nowhere. Check the code, or type the repository link.</string>
+    <string name="cloudstream_repository_no_manifest">That page is a repository, but its manifest file was not found in it.</string>
     <string name="cloudstream_install_failed">This plugin could not be installed</string>
     <string name="tmdb_pick_failed">TMDB could not be reached. Check the key and the connection, then try again.</string>
     <string name="upcoming_bell_on">Ringing: you will be told when this comes out</string>

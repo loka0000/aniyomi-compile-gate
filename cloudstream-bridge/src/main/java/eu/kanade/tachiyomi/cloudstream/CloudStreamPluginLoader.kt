@@ -59,6 +59,11 @@ object CloudStreamPluginLoader {
 
         val pluginClass = runCatching { loader.loadClass(className) }
             .getOrElse {
+                // A class this bridge cannot see is a plugin written against CloudStream's own app
+                // module, which is not here: that is not a broken plugin and not a mystery.
+                if (it is LinkageError) {
+                    return Loaded(emptyList(), PluginProblem(PluginProblem.NEEDS_CLOUDSTREAM))
+                }
                 return Loaded(emptyList(), PluginProblem(PluginProblem.CLASS_LOAD, it.javaClass.simpleName))
             }
         val plugin = runCatching {
@@ -88,6 +93,10 @@ object CloudStreamPluginLoader {
             providers = providers,
             problem = when {
                 providers.isNotEmpty() -> null
+                // A repository-loading plugin reaches for CloudStream's own repository manager while
+                // it loads, and that class lives in CloudStream's app module, not in the plugin
+                // library this bridge carries.
+                thrown is LinkageError -> PluginProblem(PluginProblem.NEEDS_CLOUDSTREAM)
                 thrown != null -> PluginProblem(PluginProblem.LOAD_THREW, thrown.javaClass.simpleName)
                 else -> PluginProblem(PluginProblem.NO_PROVIDER)
             },
