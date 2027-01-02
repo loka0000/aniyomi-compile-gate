@@ -12,7 +12,7 @@ data class BGMCollectionResponse(
     val epStatus: Int? = 0,
     @SerialName("vol_status")
     val volStatus: Int? = 0,
-    val private: Boolean = false,
+    val private: Boolean? = null,
     val subject: BGMSlimSubject? = null,
 ) {
     fun getStatus(): Long = when (type) {

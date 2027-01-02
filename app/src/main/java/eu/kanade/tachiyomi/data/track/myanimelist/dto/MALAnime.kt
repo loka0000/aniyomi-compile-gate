@@ -9,8 +9,8 @@ data class MALAnime(
     val title: String,
     val synopsis: String = "",
     @SerialName("num_episodes")
-    val numEpisodes: Long,
-    val mean: Double = -1.0,
+    val numEpisodes: Long? = null,
+    val mean: Double? = null,
     @SerialName("main_picture")
     val covers: MALAnimeCovers?,
     val status: String,

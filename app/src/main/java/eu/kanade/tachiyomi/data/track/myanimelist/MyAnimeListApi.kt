@@ -135,8 +135,8 @@ class MyAnimeListApi(
                             remote_id = it.id
                             title = it.title
                             summary = it.synopsis
-                            total_chapters = it.numChapters
-                            score = it.mean
+                            total_chapters = it.numChapters ?: 0L
+                            score = it.mean ?: -1.0
                             cover_url = it.covers?.large.orEmpty()
                             tracking_url = "https://myanimelist.net/manga/$remote_id"
                             publishing_status = it.status.replace("_", " ")
@@ -181,8 +181,8 @@ class MyAnimeListApi(
                             remote_id = it.id
                             title = it.title
                             summary = it.synopsis
-                            total_episodes = it.numEpisodes
-                            score = it.mean
+                            total_episodes = it.numEpisodes ?: 0L
+                            score = it.mean ?: -1.0
                             cover_url = it.covers?.large.orEmpty()
                             tracking_url = "https://myanimelist.net/anime/$remote_id"
                             publishing_status = it.status.replace("_", " ")
@@ -275,7 +275,7 @@ class MyAnimeListApi(
                     .awaitSuccess()
                     .parseAs<MALListMangaItem>()
                     .let { item ->
-                        track.total_chapters = item.numChapters
+                        track.total_chapters = item.numChapters ?: 0L
                         item.myListStatus?.let { parseMangaItem(it, track) }
                     }
             }
@@ -293,7 +293,7 @@ class MyAnimeListApi(
                     .awaitSuccess()
                     .parseAs<MALListAnimeItem>()
                     .let { item ->
-                        track.total_episodes = item.numEpisodes
+                        track.total_episodes = item.numEpisodes ?: 0L
                         item.myListStatus?.let { parseAnimeItem(it, track) }
                     }
             }
@@ -359,10 +359,10 @@ class MyAnimeListApi(
 
     private fun parseMangaItem(listStatus: MALListMangaItemStatus, track: MangaTrack): MangaTrack {
         return track.apply {
-            val isRereading = listStatus.isRereading
+            val isRereading = listStatus.isRereading == true
             status = if (isRereading) MyAnimeList.REREADING else getStatus(listStatus.status)
-            last_chapter_read = listStatus.numChaptersRead
-            score = listStatus.score.toDouble()
+            last_chapter_read = listStatus.numChaptersRead ?: 0.0
+            score = (listStatus.score ?: 0).toDouble()
             listStatus.startDate?.let { started_reading_date = parseDate(it) }
             listStatus.finishDate?.let { finished_reading_date = parseDate(it) }
         }
@@ -370,10 +370,10 @@ class MyAnimeListApi(
 
     private fun parseAnimeItem(listStatus: MALListAnimeItemStatus, track: AnimeTrack): AnimeTrack {
         return track.apply {
-            val isRewatching = listStatus.isRewatching
+            val isRewatching = listStatus.isRewatching == true
             status = if (isRewatching) MyAnimeList.REWATCHING else getStatus(listStatus.status)
-            last_episode_seen = listStatus.numEpisodesWatched
-            score = listStatus.score.toDouble()
+            last_episode_seen = listStatus.numEpisodesWatched ?: 0.0
+            score = (listStatus.score ?: 0).toDouble()
             listStatus.startDate?.let { started_watching_date = parseDate(it) }
             listStatus.finishDate?.let { finished_watching_date = parseDate(it) }
         }

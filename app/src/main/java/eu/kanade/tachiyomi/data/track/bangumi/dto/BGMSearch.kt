@@ -23,8 +23,8 @@ data class BGMSubject(
     val summary: String?,
     val date: String?, // YYYY-MM-DD
     val images: BGMSubjectImages?,
-    val volumes: Long = 0,
-    val eps: Long = 0,
+    val volumes: Long? = null,
+    val eps: Long? = null,
     val rating: BGMSubjectRating?,
     val platform: String?,
 ) {

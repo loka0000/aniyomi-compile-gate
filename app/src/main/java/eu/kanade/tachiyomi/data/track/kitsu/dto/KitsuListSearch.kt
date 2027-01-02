@@ -42,8 +42,8 @@ data class KitsuListSearchResult(
                 else -> throw Exception("Unknown status")
             }
             score = userDataAttrs.ratingTwenty?.let { it / 2.0 } ?: 0.0
-            last_chapter_read = userDataAttrs.progress.toDouble()
-            private = userDataAttrs.private
+            last_chapter_read = (userDataAttrs.progress ?: 0).toDouble()
+            private = userDataAttrs.private ?: false
         }
     }
 
@@ -76,8 +76,8 @@ data class KitsuListSearchResult(
                 else -> throw Exception("Unknown status")
             }
             score = userDataAttrs.ratingTwenty?.let { it / 2.0 } ?: 0.0
-            last_episode_seen = userDataAttrs.progress.toDouble()
-            private = userDataAttrs.private
+            last_episode_seen = (userDataAttrs.progress ?: 0).toDouble()
+            private = userDataAttrs.private ?: false
         }
     }
 }
@@ -94,8 +94,8 @@ data class KitsuListSearchItemDataAttributes(
     val startedAt: String?,
     val finishedAt: String?,
     val ratingTwenty: Int?,
-    val progress: Int,
-    val private: Boolean,
+    val progress: Int? = null,
+    val private: Boolean? = null,
 )
 
 @Serializable

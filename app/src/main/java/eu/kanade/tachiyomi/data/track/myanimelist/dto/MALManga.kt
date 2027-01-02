@@ -9,8 +9,8 @@ data class MALManga(
     val title: String,
     val synopsis: String = "",
     @SerialName("num_chapters")
-    val numChapters: Long,
-    val mean: Double = -1.0,
+    val numChapters: Long? = null,
+    val mean: Double? = null,
     @SerialName("main_picture")
     val covers: MALMangaCovers?,
     val status: String,
