@@ -1037,9 +1037,14 @@ internal fun libraryCountFor(
  */
 @Composable
 internal fun prettyShortDate(isoDate: String): String? {
-    val date = runCatching { java.time.LocalDate.parse(isoDate) }.getOrNull() ?: return null
     val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0]
         ?: java.util.Locale.getDefault()
+    // A month and a year is all some catalogues state for a series that is not out yet. «04/2027» is
+    // the date he can use, and drawing nothing there was the missing date he reported.
+    runCatching { java.time.YearMonth.parse(isoDate) }.getOrNull()?.let { month ->
+        return month.format(java.time.format.DateTimeFormatter.ofPattern("MM/yyyy", locale))
+    }
+    val date = runCatching { java.time.LocalDate.parse(isoDate) }.getOrNull() ?: return null
     // Not isolated as a whole: the weekday is a word, and «dd/MM» is a single number run - the slash
     // between two digits of the same type is a common separator, so it stays in order by itself. An
     // LRI around the whole thing would put the weekday at the wrong end of an Arabic date.

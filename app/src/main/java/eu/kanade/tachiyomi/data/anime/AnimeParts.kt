@@ -133,6 +133,14 @@ object AnimeParts {
         val seasons: List<Season>,
         val approximate: Boolean = false,
         /**
+         * The catalogue this answer came from, as AnimeParts names it («mal», «shikimori», …).
+         *
+         * The answer is the fullest one of the linked services, and the caller has to know which
+         * service's entries these are: MAL, Shikimori and Simkl all number their entries from small
+         * integers, so the ids alone cannot tell a chain part from a linked entry on another service.
+         */
+        val service: String? = null,
+        /**
          * True when some entry behind this answer could not be read.
          *
          * A chain cut by failed reads looks exactly like a short series, and the difference matters:
@@ -223,6 +231,7 @@ object AnimeParts {
             // A read that never came back is not a series with no parts: marked, so the strip says
             // so and the retry fires.
             val only = withTimeoutOrNull(deadlineMs) { seasons("anilist", null, title) }
+                ?.copy(service = "anilist")
                 ?: Answer(emptyList(), partial = true)
             onAnswer?.invoke(only)
             return only
@@ -242,6 +251,7 @@ object AnimeParts {
                     val left = deadline - System.currentTimeMillis()
                     val answer = if (left > 0L) {
                         withTimeoutOrNull(left) { seasons(service.source, service.remoteId, title) }
+                            ?.copy(service = service.source)
                     } else {
                         null
                     }
@@ -1006,6 +1016,9 @@ object AnimeParts {
                         nextAirMillis = node.nextAirMillis,
                         seasonKey = node.seasonKey,
                         kind = node.kind,
+                        // A film, an OVA or a special is its own entry, and it needs its own id for
+                        // the same reason a season's part does.
+                        remoteId = node.id,
                     )
                 },
             )
@@ -1139,6 +1152,7 @@ object AnimeParts {
         kind: String,
         seasonKey: String,
         dates: List<EpisodeDate>,
+        remoteId: Long? = null,
     ): List<Part>? {
         if (dates.isEmpty()) return null
         val sorted = dates.sortedBy { it.number }
@@ -1186,6 +1200,9 @@ object AnimeParts {
                 kind = kind,
                 partNumber = half + 1,
                 aired = aired,
+                // The entry the half came from: an extra linked beside it is the same entry, and
+                // without this the half had no identity for the two to be compared by.
+                remoteId = remoteId,
             )
         }
     }
@@ -1212,6 +1229,7 @@ object AnimeParts {
                 kind = node.kind,
                 seasonKey = node.seasonKey,
                 dates = dates(node),
+                remoteId = node.id,
             ) ?: return@map node
             node.copy(cours = cours)
         }
@@ -1492,11 +1510,14 @@ object AnimeParts {
             val month = date.optInt("month")
             val day = date.optInt("day")
             // A year on its own is not a day. It used to be written as 1 January, and a series
-            // that has not come out yet then printed that made-up day as the day it lands.
-            if (year > 0 && month > 0 && day > 0) {
-                String.format(java.util.Locale.ROOT, "%04d-%02d-%02d", year, month, day)
-            } else {
-                null
+            // that has not come out yet then printed that made-up day as the day it lands. A year and
+            // a month is what AniList states for a series it has not dated a day for, and that is a
+            // date he can use - dropping it left the part he asked about with no date at all.
+            when {
+                year > 0 && month > 0 && day > 0 ->
+                    String.format(java.util.Locale.ROOT, "%04d-%02d-%02d", year, month, day)
+                year > 0 && month > 0 -> String.format(java.util.Locale.ROOT, "%04d-%02d", year, month)
+                else -> null
             }
         }
         val next = optJSONObject("nextAiringEpisode")
@@ -2044,6 +2065,24 @@ object AnimeParts {
     }
 
     /**
+     * A date as a catalogue writes it, as yyyy-mm-dd, or as yyyy-mm when the day is the part it does
+     * not know, or null when it names nothing.
+     */
+    private fun partialDay(value: String): String? {
+        val text = value.trim()
+        if (text.length < 7 || text[4] != '-' || text[5] !in '0'..'9' || text[6] !in '0'..'9') return null
+        val year = text.substring(0, 4).toIntOrNull() ?: return null
+        val month = text.substring(5, 7).toIntOrNull() ?: return null
+        if (year < 1900 || month !in 1..12) return null
+        val day = if (text.length >= 10 && text[7] == '-') text.substring(8, 10).toIntOrNull() ?: 0 else 0
+        return if (day in 1..31) {
+            String.format(java.util.Locale.ROOT, "%04d-%02d-%02d", year, month, day)
+        } else {
+            String.format(java.util.Locale.ROOT, "%04d-%02d", year, month)
+        }
+    }
+
+    /**
      * A day as a catalogue writes it, as yyyy-mm-dd, or null when it names no whole day.
      *
      * Bangumi writes dates as 2022年9月28日, MAL and the rest as 2022-09-28: the three numbers are
@@ -2494,7 +2533,9 @@ object AnimeParts {
     ): Node? {
         val details = api.getAnimeDetails(id.toInt())
         val relations = api.getAnimeRelations(id)
-        val start = details.start_date.takeIf { it.isNotBlank() }
+        // MAL writes a day it does not know as 00 («2027-04-00»): the month and the year are still
+        // the date it states, and it used to be taken as ten characters and then refused as a day.
+        val start = partialDay(details.start_date)
         return Node(
             id = id,
             title = details.title,
