@@ -907,7 +907,13 @@ data class TrackServiceSearchScreen(
          */
         private fun nextSeason(): Int {
             val stored = runCatching { ExtraTrackLink.get(animeId) }.getOrDefault(emptyList())
-            return (stored.mapNotNull { it.season }.maxOrNull() ?: 0) + 1
+            // The guide's own seasons too: on a series whose only link is the tracking row, the
+            // store is empty, so a first hand-added part was numbered season 1, landed inside the
+            // chain's own season, and was then dropped as one the chain already draws.
+            val fromGuide = runCatching {
+                Injekt.get<AnimeGuide>().picks(animeId).map { it.season }
+            }.getOrDefault(emptyList())
+            return (stored.mapNotNull { it.season } + fromGuide).maxOrNull()?.plus(1) ?: 1
         }
 
         fun updateSelection(selected: AnimeTrackSearch) {
