@@ -1686,6 +1686,14 @@ private fun seasonLines(
 /** «2027-04-04» as «04/04/2027», or null when the text is not a date this can read. */
 private fun prettyDate(isoDate: String): String? {
     val parts = isoDate.split('-')
+    // A month and a year, which is all some catalogues state for a season that is not out yet: the
+    // bar said the date was unknown while the line above it said «ينزل 04/2027».
+    if (parts.size == 2) {
+        val year = parts[0].toIntOrNull() ?: return null
+        val month = parts[1].toIntOrNull() ?: return null
+        if (year <= 0 || month !in 1..12) return null
+        return isolateLtr("%02d/%04d".format(month, year))
+    }
     if (parts.size != 3) return null
     val year = parts[0].toIntOrNull() ?: return null
     val month = parts[1].toIntOrNull() ?: return null

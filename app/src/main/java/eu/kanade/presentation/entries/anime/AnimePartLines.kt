@@ -571,8 +571,14 @@ internal fun timeLeft(date: String, airMillis: Long?): String? {
 }
 
 /** Whether a day string is one that has already gone, so nothing is counted to it. */
-internal fun isPastDay(date: String): Boolean =
-    parseDay(date)?.isBefore(java.time.LocalDate.now()) ?: true
+internal fun isPastDay(date: String): Boolean {
+    parseDay(date)?.let { return it.isBefore(java.time.LocalDate.now()) }
+    // A month and a year, with no day: it has gone only when the whole month has. Read as past
+    // because it is not a whole day, «2027-04» was thrown out and the bar under a season line that
+    // said «ينزل 04/2027» said the date was unknown.
+    val month = runCatching { java.time.YearMonth.parse(date) }.getOrNull() ?: return true
+    return month.isBefore(java.time.YearMonth.now())
+}
 
 internal fun parseDay(date: String): java.time.LocalDate? =
     runCatching { java.time.LocalDate.parse(date.take(10)) }.getOrNull()

@@ -1767,7 +1767,7 @@ object AnimeParts {
             java.time.OffsetDateTime.parse(nextAt).atZoneSameInstant(java.time.ZoneId.systemDefault())
                 .toLocalDate().toString()
         }.getOrNull()
-        val start = details.optString("aired_on").takeIf { it.isNotBlank() }?.take(10)
+        val start = partialDay(details.optString("aired_on"))
         return Node(
             id = id,
             title = details.optString("name").ifBlank { details.optString("russian") },
@@ -1902,7 +1902,7 @@ object AnimeParts {
                 }
             }
         }
-        val start = attributes.optString("startDate").takeIf { it.isNotBlank() }?.take(10)
+        val start = partialDay(attributes.optString("startDate"))
         return Node(
             id = id,
             title = attributes.optString("canonicalTitle"),
@@ -2026,7 +2026,7 @@ object AnimeParts {
                 }
             }
         }
-        val start = subject.optString("date").takeIf { it.isNotBlank() }?.take(10)
+        val start = partialDay(subject.optString("date"))
         val end = subject.optJSONArray("infobox")?.let { box ->
             (0 until box.length())
                 .mapNotNull { box.optJSONObject(it) }
@@ -2200,7 +2200,7 @@ object AnimeParts {
                 }
             }
         }
-        val start = entry.optString("first_aired").takeIf { it.isNotBlank() }?.take(10)
+        val start = partialDay(entry.optString("first_aired"))
         return Node(
             id = id,
             title = entry.optString("title_en").ifBlank { entry.optString("title") },
