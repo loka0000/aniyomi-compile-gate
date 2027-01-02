@@ -1239,12 +1239,11 @@ object AnimeParts {
         val today = java.time.LocalDate.now().toString()
         val aired = dates.count { it.day <= today }
         val next = dates.filter { it.day > today }.minByOrNull { it.number }
+        // The state stays the service's own. Worked out from the days it struck an entry through as
+        // finished whenever no dated episode was ahead, and a catalogue that has simply not dated
+        // its future episodes was called over while it still says it is airing - a season called
+        // finished is the kind of wrong that stops him looking for the next episode.
         return copy(
-            state = when {
-                aired == 0 -> State.NOT_YET
-                next == null -> State.FINISHED
-                else -> State.AIRING
-            },
             aired = aired,
             nextEpisode = next?.number,
             nextAirDate = next?.day,
@@ -1334,6 +1333,35 @@ object AnimeParts {
             if (number <= 0 || aired.length != 10) return@mapNotNull null
             EpisodeDate(number, aired)
         }
+    }
+
+    /**
+     * The episode days of several entries at once, keyed by entry.
+     *
+     * Read one entry after another inside the answer's deadline, a chain of six entries spent the
+     * whole budget on dates and the bar came back with nothing; read together, a slow catalogue costs
+     * the slowest entry and not their sum. The cours split below asks for the same days, and is handed
+     * these instead of asking again.
+     */
+    private suspend fun datesOf(
+        ids: List<Long>,
+        read: suspend (Long) -> List<EpisodeDate>,
+    ): Map<Long, List<EpisodeDate>> = coroutineScope {
+        val out = LinkedHashMap<Long, List<EpisodeDate>>()
+        ids.distinct().chunked(NEIGHBOURS_AT_ONCE).forEach { chunk ->
+            val results = chunk.map { id ->
+                async {
+                    runCatching { read(id) }
+                        .onFailure { error ->
+                            if (error is CancellationException) throw error
+                            logcat(LogPriority.DEBUG, error) { "parts: dates $id" }
+                        }
+                        .getOrDefault(emptyList())
+                }
+            }.awaitAll()
+            chunk.forEachIndexed { index, id -> out[id] = results[index] }
+        }
+        out
     }
 
     /** Every episode Bangumi dates for one entry, as its number and its day. */
@@ -1908,19 +1936,14 @@ object AnimeParts {
         }
         if (nodes.isEmpty()) return emptyList()
         // Bangumi dates every episode and the entry itself says neither how many have aired nor when
-        // the next one lands, so a running season was drawn with no aired count, no next day and the
-        // state «unknown» while the days it needed were one request away.
-        val dated = nodes.mapValues { (_, node) ->
-            node.withEpisodeDays(
-                enriching("bangumi:dates:${node.id}") { bangumiEpisodeDates(node.id) } ?: emptyList(),
-            )
-        }
+        // the next one lands, so a running season was drawn with no aired count and no next day while
+        // the days it needed were one request away. Read together and once: the cours split below
+        // needs the same days.
+        val days = enriching("bangumi:dates") { datesOf(nodes.keys.toList()) { bangumiEpisodeDates(it) } }
+            .orEmpty()
+        val dated = nodes.mapValues { (_, node) -> node.withEpisodeDays(days[node.id].orEmpty()) }
         // A season aired in two cours is one entry here, and only its own episode dates say so.
-        val ordered = splitCours(chain(dated, start)) { node ->
-            // Same as Kitsu: the cours split is a detail, and a failed date read cost the service's
-            // whole answer.
-            enriching("bangumi:dates:${node.id}") { bangumiEpisodeDates(node.id) } ?: emptyList()
-        }
+        val ordered = splitCours(chain(dated, start)) { node -> days[node.id].orEmpty() }
         // The films, the OVAs and the specials of the series are parts of it too, and they are not
         // on the chain: they are gathered beside it, in the order they came out.
         val extras = dated.values
@@ -1998,7 +2021,10 @@ object AnimeParts {
             start == null -> State.UNKNOWN
             start > today -> State.NOT_YET
             end != null && end < today -> State.FINISHED
-            else -> State.UNKNOWN
+            // A day it started and no day it ended: an entry still running, which is what Bangumi's
+            // own fields say. It used to answer «unknown» here, so a running season never reached
+            // the state its next episode is drawn from.
+            else -> State.AIRING
         }
         val total = subject.optInt("eps").takeIf { it > 0 }
             ?: subject.optInt("total_episodes").takeIf { it > 0 }
@@ -2069,12 +2095,10 @@ object AnimeParts {
         if (nodes.isEmpty()) return emptyList()
         // Simkl dates every episode and states neither how many have aired nor the day of the next
         // one, so a running season was drawn with no aired count and no next day while both were a
-        // request away.
-        val dated = nodes.mapValues { (_, node) ->
-            node.withEpisodeDays(
-                enriching("simkl:dates:${node.id}") { simklEpisodeDates(node.id) } ?: emptyList(),
-            )
-        }
+        // request away. Read together, not one entry after another inside the answer's deadline.
+        val days = enriching("simkl:dates") { datesOf(nodes.keys.toList()) { simklEpisodeDates(it) } }
+            .orEmpty()
+        val dated = nodes.mapValues { (_, node) -> node.withEpisodeDays(days[node.id].orEmpty()) }
         val ordered = chain(dated, start)
         // The films, the OVAs and the specials of the series are parts of it too, and they are not
         // on the chain: they are gathered beside it, in the order they came out.
