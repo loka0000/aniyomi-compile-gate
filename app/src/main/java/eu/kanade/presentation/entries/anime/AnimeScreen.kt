@@ -750,7 +750,14 @@ private fun AnimeScreenSmallImpl(
                                     scheduleLine = if (showAiring || state.airingTime > 0L) {
                                         null
                                     } else {
-                                        trackerNextEpisodeLine(state, card)
+                                        trackerNextEpisodeLine(
+                                            state = state,
+                                            card = card,
+                                            linkedName = state.trackItems
+                                                .firstOrNull { it.track != null || it.extra != null }
+                                                ?.tracker
+                                                ?.name,
+                                        )
                                     },
                                     seasonLines = seasonLines(
                                         from = card,
@@ -1171,7 +1178,14 @@ fun AnimeScreenLargeImpl(
                                         scheduleLine = if (showAiring || state.airingTime > 0L) {
                                             null
                                         } else {
-                                            trackerNextEpisodeLine(state, card)
+                                            trackerNextEpisodeLine(
+                                                state = state,
+                                                card = card,
+                                                linkedName = state.trackItems
+                                                    .firstOrNull { it.track != null || it.extra != null }
+                                                    ?.tracker
+                                                    ?.name,
+                                            )
                                         },
                                         seasonLines = seasonLines(
                                             from = card,
@@ -1544,7 +1558,22 @@ private fun seasonLines(
                     part = 1,
                 )
             }
-            total == null -> null
+            // A linked entry whose catalogue states no count yet - a season linked before its first
+            // episode aired - is still a line of its own. It drew nothing, so a link he had just made
+            // was invisible on the page.
+            total == null -> linked.firstOrNull { it.season == number }?.let { entry ->
+                PartLineText(
+                    AnnotatedString(
+                        listOfNotNull(
+                            name,
+                            entry.title.takeIf { it.isNotBlank() },
+                            stringResource(AYMR.strings.parts_episodes_unknown),
+                        ).joinToString(FACT_SEPARATOR),
+                    ),
+                    season = number,
+                    part = 1,
+                )
+            }
             // The season that is running now: what has aired of it, and when the next episode lands.
             from?.runningSeason == number -> {
                 val line = stringResource(
@@ -1670,7 +1699,7 @@ private fun seasonLabel(anime: Anime, card: Availability): String? {
  */
 private fun availableEpisodesForCard(available: Int, card: Availability): Int {
     if (card.tmdbSeason == null) return available
-    val seasonTotal = card.totals.firstOrNull()?.episodes?.toInt() ?: return available
+    val seasonTotal = card.totals.firstOrNull { it.episodes > 0L }?.episodes?.toInt() ?: return available
     return available.coerceAtMost(seasonTotal)
 }
 
@@ -1680,7 +1709,9 @@ private fun availableEpisodesForCard(available: Int, card: Availability): Int {
  */
 private fun trackerTotals(items: List<AnimeTrackItem>): List<EpisodeTotal> = items.mapNotNull { item ->
     val track = item.track ?: return@mapNotNull null
-    if (track.totalEpisodes <= 0L) return@mapNotNull null
+    // A row with no total yet is still a link: an entry linked before its first episode aired states
+    // zero episodes, and dropping it here left the box with no service name at all - a bar that said
+    // nothing, which reads as nothing being linked.
     EpisodeTotal(item.tracker.name, track.totalEpisodes)
 }
 
@@ -2044,6 +2075,8 @@ private fun onEpisodeItemClick(
 private fun trackerNextEpisodeLine(
     state: AnimeScreenModel.State.Success,
     card: Availability,
+    /** The name of a service this series is linked on, so a link with no date is not read as no link. */
+    linkedName: String? = null,
 ): String {
     // 1. the drawn part: the same service the seasons under this box are drawn from.
     val part = card.parts
@@ -2098,9 +2131,22 @@ private fun trackerNextEpisodeLine(
         return nextEpisodePhrase(card.nextEpisodeNumber?.toDouble(), tmdbDate, null)
     }
 
-    // None of the linked trackers knows: the line says that, instead of falling back to the episode
-    // that already aired.
-    return stringResource(AYMR.strings.next_episode_unknown)
+    // 1b. a part that has not started yet: its first day is the only date there is, and a season
+    // linked in advance has exactly that and nothing else.
+    val starting = card.parts
+        .flatMap { season -> season.parts }
+        .filter { part -> part.startDate != null && !isPastDay(part.startDate) }
+        .minByOrNull { part -> part.startDate.orEmpty() }
+    starting?.startDate?.let { day ->
+        val label = prettyDate(day) ?: day
+        return stringResource(AYMR.strings.parts_lands, label)
+    }
+
+    // No date at all: a service that is linked and knows no date is a different fact from nothing
+    // being linked, and saying the second when the first is true is what made a link he had just made
+    // look as though it had never happened.
+    return linkedName?.let { stringResource(AYMR.strings.next_episode_linked_no_date, it) }
+        ?: stringResource(AYMR.strings.next_episode_unknown)
 }
 
 /** The number, the day and what is left, as one phrase with the dot that belongs to each fact. */
