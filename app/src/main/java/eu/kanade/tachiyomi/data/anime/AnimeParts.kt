@@ -1227,6 +1227,30 @@ object AnimeParts {
      */
     private data class EpisodeDate(val number: Int, val day: String, val atMillis: Long? = null)
 
+    /**
+     * An entry with what its own episode days say about it.
+     *
+     * Bangumi and Simkl both date every episode and both entries state neither how many have aired
+     * nor when the next one lands. The state here is the days' own: nothing out yet, some out with
+     * more to come, or all out.
+     */
+    private fun Node.withEpisodeDays(dates: List<EpisodeDate>): Node {
+        if (dates.isEmpty()) return this
+        val today = java.time.LocalDate.now().toString()
+        val aired = dates.count { it.day <= today }
+        val next = dates.filter { it.day > today }.minByOrNull { it.number }
+        return copy(
+            state = when {
+                aired == 0 -> State.NOT_YET
+                next == null -> State.FINISHED
+                else -> State.AIRING
+            },
+            aired = aired,
+            nextEpisode = next?.number,
+            nextAirDate = next?.day,
+        )
+    }
+
     /** Every episode AniList dates for one entry. */
     private suspend fun anilistEpisodeDates(id: Long): List<EpisodeDate> {
         val body = JSONObject()
@@ -1293,6 +1317,23 @@ object AnimeParts {
             offset += data.length()
         }
         return out
+    }
+
+    /**
+     * Every episode Simkl dates for one entry.
+     *
+     * Simkl answers one flat list of episodes, each with its number and the day it lands, and no
+     * season of its own: an entry is a season there, the way it is on MAL.
+     */
+    private suspend fun simklEpisodeDates(id: Long): List<EpisodeDate> {
+        val data = getJson("$SIMKL_URL/anime/episodes/$id?client_id=$simklKey") ?: return emptyList()
+        return (0 until data.length()).mapNotNull { index ->
+            val item = data.optJSONObject(index) ?: return@mapNotNull null
+            val number = item.optInt("episode")
+            val aired = item.optString("date").take(10)
+            if (number <= 0 || aired.length != 10) return@mapNotNull null
+            EpisodeDate(number, aired)
+        }
     }
 
     /** Every episode Bangumi dates for one entry, as its number and its day. */
@@ -1866,15 +1907,23 @@ object AnimeParts {
             readNeighbours(wanted, failures, source = "bangumi") { id -> readBangumi(id) }.forEach { nodes[it.id] = it }
         }
         if (nodes.isEmpty()) return emptyList()
+        // Bangumi dates every episode and the entry itself says neither how many have aired nor when
+        // the next one lands, so a running season was drawn with no aired count, no next day and the
+        // state «unknown» while the days it needed were one request away.
+        val dated = nodes.mapValues { (_, node) ->
+            node.withEpisodeDays(
+                enriching("bangumi:dates:${node.id}") { bangumiEpisodeDates(node.id) } ?: emptyList(),
+            )
+        }
         // A season aired in two cours is one entry here, and only its own episode dates say so.
-        val ordered = splitCours(chain(nodes, start)) { node ->
+        val ordered = splitCours(chain(dated, start)) { node ->
             // Same as Kitsu: the cours split is a detail, and a failed date read cost the service's
             // whole answer.
             enriching("bangumi:dates:${node.id}") { bangumiEpisodeDates(node.id) } ?: emptyList()
         }
         // The films, the OVAs and the specials of the series are parts of it too, and they are not
         // on the chain: they are gathered beside it, in the order they came out.
-        val extras = nodes.values
+        val extras = dated.values
             .filter { node -> node.kind != "series" && ordered.none { it.id == node.id } }
             .sortedBy { it.startDate.orEmpty() }
         // A series of a single entry still has one part, and it is answered like any other: the
@@ -2018,10 +2067,18 @@ object AnimeParts {
             readNeighbours(wanted, failures, source = "simkl") { id -> readSimkl(id) }.forEach { nodes[it.id] = it }
         }
         if (nodes.isEmpty()) return emptyList()
-        val ordered = chain(nodes, start)
+        // Simkl dates every episode and states neither how many have aired nor the day of the next
+        // one, so a running season was drawn with no aired count and no next day while both were a
+        // request away.
+        val dated = nodes.mapValues { (_, node) ->
+            node.withEpisodeDays(
+                enriching("simkl:dates:${node.id}") { simklEpisodeDates(node.id) } ?: emptyList(),
+            )
+        }
+        val ordered = chain(dated, start)
         // The films, the OVAs and the specials of the series are parts of it too, and they are not
         // on the chain: they are gathered beside it, in the order they came out.
-        val extras = nodes.values
+        val extras = dated.values
             .filter { node -> node.kind != "series" && ordered.none { it.id == node.id } }
             .sortedBy { it.startDate.orEmpty() }
         // A series of a single entry still has one part, and it is answered like any other: the
@@ -2088,6 +2145,9 @@ object AnimeParts {
             state = when (entry.optString("status")) {
                 "airing" -> State.AIRING
                 "ended" -> State.FINISHED
+                // Simkl files an entry it has not started yet as «tba»: a day not reached, not a
+                // state nobody knows.
+                "tba" -> State.NOT_YET
                 else -> State.UNKNOWN
             },
             startDate = start,
