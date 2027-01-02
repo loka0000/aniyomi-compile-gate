@@ -9,9 +9,11 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class SMUserListEntry(
     val id: Long,
-    val chapters: Double,
-    val episodes: Double,
-    val score: Int,
+    // The same tolerance as an entry's own numbers: a list row with no score, or one whose progress
+    // was never stated, is a row without that number and not a failed read of his whole list.
+    val chapters: Double? = null,
+    val episodes: Double? = null,
+    val score: Int? = null,
     val status: String,
 ) {
     fun toMangaTrack(trackId: Long, manga: SMEntry): MangaTrack {
@@ -20,8 +22,8 @@ data class SMUserListEntry(
             remote_id = this@SMUserListEntry.id
             total_chapters = manga.chapters ?: 0L
             library_id = this@SMUserListEntry.id
-            last_chapter_read = this@SMUserListEntry.chapters
-            score = this@SMUserListEntry.score.toDouble()
+            last_chapter_read = this@SMUserListEntry.chapters ?: 0.0
+            score = (this@SMUserListEntry.score ?: 0).toDouble()
             status = toTrackStatus(this@SMUserListEntry.status)
             tracking_url = ShikimoriApi.BASE_URL + manga.url
         }
@@ -33,8 +35,8 @@ data class SMUserListEntry(
             remote_id = this@SMUserListEntry.id
             total_episodes = anime.episodes ?: 0L
             library_id = this@SMUserListEntry.id
-            last_episode_seen = this@SMUserListEntry.episodes
-            score = this@SMUserListEntry.score.toDouble()
+            last_episode_seen = this@SMUserListEntry.episodes ?: 0.0
+            score = (this@SMUserListEntry.score ?: 0).toDouble()
             status = toTrackStatus(this@SMUserListEntry.status)
             tracking_url = ShikimoriApi.BASE_URL + anime.url
         }
