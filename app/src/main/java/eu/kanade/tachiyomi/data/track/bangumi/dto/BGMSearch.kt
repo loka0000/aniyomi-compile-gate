@@ -39,7 +39,7 @@ data class BGMSubject(
         }
         score = rating?.score ?: -1.0
         tracking_url = "https://bangumi.tv/subject/${this@BGMSubject.id}"
-        total_chapters = eps
+        total_chapters = eps ?: 0L
         start_date = date ?: ""
     }
 
@@ -54,7 +54,7 @@ data class BGMSubject(
         }
         score = rating?.score ?: -1.0
         tracking_url = "https://bangumi.tv/subject/${this@BGMSubject.id}"
-        total_episodes = eps
+        total_episodes = eps ?: 0L
         start_date = date ?: ""
     }
 }
