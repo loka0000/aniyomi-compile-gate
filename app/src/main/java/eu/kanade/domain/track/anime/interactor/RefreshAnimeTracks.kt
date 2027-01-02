@@ -69,17 +69,21 @@ class RefreshAnimeTracks(
                     // already had.
                     val rowTotal = rowsAfterRefresh.firstOrNull { it.trackerId == trackerId }?.totalEpisodes
                         ?: return@mapNotNull null
-                    if (rowTotal <= 0L) return@mapNotNull null
                     // Season order, not store order: the counting is the same one due() does, and a
                     // demoted row is appended to the store - read in store order, the season before it
                     // borrowed the numbers of the season after it.
+                    // A row that states no total yet - an entry linked before its first episode aired,
+                    // which is what a season linked in advance is - cannot place the entries after it,
+                    // and that is all it cannot do. Refusing the whole service here skipped every read
+                    // below, so each entry kept the total it was linked with and a season the service
+                    // later dated never got a number at all: the bar drew a link with nothing in it.
                     var offset = rowTotal
                     // An entry that states no total cannot place the ones after it, so those are read
                     // but never written a number - the same rule due() applies before it offers an
                     // update. Counting from an offset that treated the unknown total as zero shifted
                     // every later entry's recorded number down, and the sheet and the next prompt
                     // drew that wrong number.
-                    var unplaceable = false
+                    var unplaceable = rowTotal <= 0L
                     val reads = ofService.sortedBy { it.resolvedSeason ?: Int.MAX_VALUE }.map { entry ->
                         val at = if (unplaceable) null else offset
                         offset += entry.totalEpisodes
