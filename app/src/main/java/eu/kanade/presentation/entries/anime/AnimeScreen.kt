@@ -1335,6 +1335,8 @@ private data class Availability(
     val partsApproximate: Boolean = false,
     /** Some entries behind the parts could not be read: the lines are not the whole story. */
     val partsPartial: Boolean = false,
+    /** The catalogue the parts came from, so a linked entry is compared with its own service. */
+    val partsService: String? = null,
 )
 
 @Composable
@@ -1507,6 +1509,7 @@ private fun availability(state: AnimeScreenModel.State.Success): Availability {
         parts = fromParts.seasons,
         partsApproximate = fromParts.approximate,
         partsPartial = fromParts.partial,
+        partsService = fromParts.service,
     )
 }
 
@@ -1564,12 +1567,18 @@ private fun seasonLines(
         // An entry he linked beside the row still draws: the chain is one service's answer, and a
         // season he added on another service is his own link, not part of that answer. Without this
         // his finished season and the Part 2 he added read as one link and one season.
-        // Keyed on the entry, not on the season number: a «… Part 2» the guide stores as season 1
-        // was filtered out by the chain's season 1 and never drawn, and an entry whose number did
-        // not collide was drawn twice - once from the chain and once from the store.
+        // Keyed on the service and the entry, not on the season number: a «… Part 2» the guide stores
+        // as season 1 was filtered out by the chain's season 1 and never drawn, and an entry whose
+        // number did not collide was drawn twice - once from the chain and once from the store. The
+        // service has to be part of the key: MAL, Shikimori and Simkl all number their entries from
+        // small integers, so an extra on one service matched a chain part on another and was dropped.
+        val chainService = from?.partsService
         val covered = parts.flatMap { season -> season.parts.mapNotNull { it.remoteId } }.toSet()
         val extraLines = linked
-            .filter { entry -> entry.remoteId !in covered }
+            .filter { entry ->
+                val sameService = chainService != null && AnimeParts.keyOf(entry.trackerId) == chainService
+                !(sameService && entry.remoteId in covered)
+            }
             .sortedBy { entry -> entry.season ?: Int.MAX_VALUE }
             .map { entry ->
                 PartLineText(
